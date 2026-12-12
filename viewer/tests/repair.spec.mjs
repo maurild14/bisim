@@ -28,6 +28,7 @@ const enabled = {
 };
 const preview = {
   proof: "preview",
+  launch_proof: "launch-preview",
   failure: {
     flow: "wholesale",
     step: "Save",
@@ -123,7 +124,7 @@ test("keyboard authorization binds client and file before a separate patch confi
     }),
     repairpreview: ({ provider }) => ({
       ...preview,
-      proof: "proof-" + provider,
+      launch_proof: "proof-" + provider,
     }),
     repairstart: () => {
       started = true;
@@ -445,7 +446,7 @@ for (const launched of [true, false]) {
             ...scope,
             provider: "codex",
             file: attempt.file,
-            proof: preview.proof,
+            proof: preview.launch_proof,
             launch: true,
           },
         ],

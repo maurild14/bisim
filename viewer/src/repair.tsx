@@ -47,6 +47,7 @@ type State = {
 };
 type Preview = {
   proof: string;
+  launch_proof: string;
   source: string;
   failure: {
     flow: string;
@@ -110,7 +111,7 @@ function Authorize({
           file,
           provider,
           launch,
-          proof: preview.proof,
+          proof: launch ? preview.launch_proof : preview.proof,
         }),
       );
     });

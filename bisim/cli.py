@@ -155,6 +155,10 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
         previous = reg.get(args.id)
         parent = previous["id"]
         old = previous["plan"]
+        if old["mode"] == "repair":
+            raise ConfigurationError(
+                "This was a disposable proposal. Compare the reviewed working copy instead."
+            )
         if old["mode"] == "capture" and args.candidate:
             raise ConfigurationError("A capture has no candidate.")
         stores, settings = restore(root, old, args.candidate)
@@ -296,6 +300,8 @@ def _display(report: dict) -> str:
     if "id" not in report:
         return json.dumps(report, indent=2)
     lines = [f"{report['id']}  {report['state']}"]
+    if report.get("repair"):
+        lines.append("Disposable proposal. This result covers only the proposed file.")
     result = report.get("result") or {}
     for case in result.get("cases", []):
         line = f"{case['flow']} · {case['verdict'] or 'pending review'}"

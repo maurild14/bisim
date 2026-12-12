@@ -16,6 +16,7 @@ _FIELDS = frozenset(
     [
         "id",
         "run_id",
+        "repair",
         "state",
         "stage",
         "parent_id",
@@ -192,7 +193,7 @@ def _plan(plan):
         }
     )
     _require(
-        plan["mode"] in ("compare", "capture")
+        plan["mode"] in ("compare", "capture", "repair")
         and plan["contract"] == CONTRACT
         and plan["steps"] == STEPS
     )
@@ -224,6 +225,8 @@ def _plan(plan):
 def public_summary(row: dict) -> dict:
     """Only release bounded queue metadata, even for historical records."""
     summary = {k: row[k] for k in ("id", "state", "stage", "created_at", "exit_code")}
+    if row["plan"].get("mode") == "repair":
+        summary["repair"] = True
     check_payload(summary)
     return summary
 
@@ -233,6 +236,8 @@ def public_report(row: dict) -> dict:
         report = {k: v for k, v in row.items() if k != "plan"}
         check_payload(report)
         report["plan"] = _plan(row["plan"])
+        if report["plan"]["mode"] == "repair":
+            report["repair"] = True
         return report
     except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
         raise ConfigurationError(BLOCKED) from None

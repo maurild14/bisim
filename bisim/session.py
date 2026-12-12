@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from threading import Thread
 
@@ -114,7 +115,7 @@ def _terminal(root, env):
     raise ConfigurationError("No supported desktop terminal is available. Copy the task instead.")
 
 
-def launch_session(root: Path, provider: str, prompt: str) -> None:
+def launch_session(root: Path, provider: str, prompt: str, *, permission=nullcontext) -> None:
     """Hand one server-generated task to a visible client. The user controls its lifetime."""
     if provider not in ("codex", "claude") or not prompt.strip() or prompt.lstrip().startswith("-"):
         raise ConfigurationError("Invalid session request.")
@@ -124,14 +125,20 @@ def launch_session(root: Path, provider: str, prompt: str) -> None:
         if not binary:
             raise ConfigurationError("Install the selected client outside the project.")
         env = {key: value for key, value in os.environ.items() if key.upper() in _ENV}
+        # An absolute invocation of the viewer can run outside an activated venv.
+        scripts = Path(sys.executable).parent
+        if (scripts / ("bisim.exe" if _WINDOWS else "bisim")).is_file():
+            env["PATH"] = str(scripts) + os.pathsep + env.get("PATH", "")
         terminal, options = _terminal(root, env)
         if not _signed_in(binary, provider, root, env):
             raise ConfigurationError("Sign in with ChatGPT or Claude.ai in the selected client.")
         # Use the built-in provider for this launch even if Codex has a custom default.
         flags = ["-c", 'model_provider="openai"'] if provider == "codex" else []
-        process = subprocess.Popen(
-            [*terminal, binary, *flags, prompt], cwd=root, env=env, **options
-        )
+        # A login check can take seconds. Serialize the actual launch with Stop.
+        with permission():
+            process = subprocess.Popen(
+                [*terminal, binary, *flags, prompt], cwd=root, env=env, **options
+            )
         try:
             process.wait(timeout=0.25)
         except subprocess.TimeoutExpired:

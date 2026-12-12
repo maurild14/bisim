@@ -133,6 +133,12 @@ def handoff(root, registry, scope, key, content=None):
     base = stores["candidate"]
     with _history(registry, scope) as (current, attempts, _, audit, _):
         a = _find(attempts, key)
+        if (
+            content is not None
+            and a.get("content") == content
+            and a["state"] in ("checking", "suite", "verified", "applied", "failed", "conflict")
+        ):
+            return {"submitted": True}
         _require(
             current == row and a["state"] == "proposing",
             "This task is closed. Return to the local viewer.",
@@ -257,18 +263,21 @@ class Repairs:
             blocked = _limit(attempts, now)
             _require(not blocked, blocked)
             context = [scope, provider, name, row["plan"], failure, len(attempts)]
-            proof = hmac.digest(
-                self.key, json.dumps(context, sort_keys=True).encode(), "sha256"
-            ).hex()
+
+            def proof(launch):
+                scope_bytes = json.dumps([context, launch], sort_keys=True).encode()
+                return hmac.digest(self.key, scope_bytes, "sha256").hex()
+
             if not start:
                 return {
-                    "proof": proof,
+                    "proof": proof(False),
+                    "launch_proof": proof(True),
                     "source": source,
                     "failure": failure,
                     "remaining_seconds": _remaining(attempts, now),
                 }
             _require(
-                secrets.compare_digest(data["proof"], proof),
+                secrets.compare_digest(data["proof"], proof(data["launch"])),
                 "Review the current repair scope again.",
             )
             key = secrets.token_hex(16)
@@ -277,7 +286,7 @@ class Repairs:
                 "provider": provider,
                 "file": name,
                 "id": key,
-                "proof": proof,
+                "proof": data["proof"],
                 "launch": data["launch"],
                 "launched": False,
                 "state": "proposing",
@@ -335,7 +344,7 @@ class Repairs:
                         == make_plan(
                             {**stores, "candidate": patch.candidate},
                             DEFAULT_STORE,
-                            "compare",
+                            "repair",
                             flows,
                             [],
                             row["plan"]["runtime"],
@@ -374,8 +383,18 @@ class Repairs:
             if launch:
                 from .session import launch_session
 
+                @contextmanager
+                def permission():
+                    with self._live(scope, key) as current:
+                        _require(
+                            current
+                            and current[0]["state"] == "proposing"
+                            and not current[0].get("content")
+                        )
+                        yield
+
                 try:
-                    launch_session(self.root, provider, _prompt(scope, key))
+                    launch_session(self.root, provider, _prompt(scope, key), permission=permission)
                     message = None
                 except ConfigurationError:
                     message = (
@@ -411,8 +430,12 @@ class Repairs:
                 pass  # The parent was purged or the controller lost its lease.
 
     def _verify(self, scope, key, stores, plan):
+        child_id = None
+
         def cancelled():
             try:
+                if child_id and self.registry.cancelled(child_id):
+                    return True
                 with self._live(scope, key) as live:
                     return not live
             except (ConfigurationError, RegistryError):
@@ -423,7 +446,7 @@ class Repairs:
         for stage, flows in (("check", [scope[1]]), ("suite", FLOWS)):
             if cancelled():
                 return
-            child = make_plan(stores, DEFAULT_STORE, "compare", flows, [], plan["runtime"])
+            child = make_plan(stores, DEFAULT_STORE, "repair", flows, [], plan["runtime"])
             row, _ = self.registry.register(
                 child, "repair-" + key + "-" + stage, scope[0], actor="viewer"
             )
