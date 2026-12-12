@@ -1,0 +1,146 @@
+"""Simulate login checks and desktop launches without accessing an account or opening a window."""
+
+import os
+import stat
+import subprocess
+import tempfile
+import unittest
+from contextlib import ExitStack
+from pathlib import Path
+from unittest.mock import patch
+
+from bisim import session
+from bisim.source import ConfigurationError
+
+TASK = "Review the approved order. Run bisim proposal abc wholesale def --json."
+
+
+def _status(stdout=b"", stderr=b"", code=0):
+    return subprocess.CompletedProcess([], code, stdout, stderr)
+
+
+class SessionTests(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.root = Path(stack.enter_context(tempfile.TemporaryDirectory())).resolve()
+        stack.enter_context(
+            patch.dict(
+                os.environ,
+                {
+                    "DISPLAY": ":1",
+                    "OPENAI_API_KEY": "private",
+                    "ANTHROPIC_API_KEY": "private",
+                    "CODEX_API_KEY": "private",
+                    "CLAUDE_CODE_OAUTH_TOKEN": "private",
+                    "ANTHROPIC_BASE_URL": "private",
+                    "UNRELATED": "private",
+                    "BISIM_STATE_HOME": "test-state",
+                },
+            )
+        )
+        self.exe = stack.enter_context(
+            patch.object(session, "_executable", side_effect=lambda name, _: name)
+        )
+        self.check = stack.enter_context(patch.object(subprocess, "run"))
+        self.start = stack.enter_context(patch.object(subprocess, "Popen"))
+        self.start.return_value.wait.side_effect = subprocess.TimeoutExpired([], 0.25)
+        stack.enter_context(patch.object(session, "Thread"))
+
+    def test_codex_new_console_uses_project_and_one_prompt_argument(self):
+        self.check.return_value = _status(stderr=b"Logged in using ChatGPT\n")
+        with (
+            patch.object(session, "_WINDOWS", True),
+            patch.object(subprocess, "CREATE_NEW_CONSOLE", 16, create=True),
+        ):
+            session.launch_session(self.root, "codex", TASK)
+        self.assertEqual(self.check.call_args.args[0], ["codex", "login", "status"])
+        self.assertTrue(self.check.call_args.kwargs["capture_output"])
+        self.assertEqual(
+            self.start.call_args.args[0], ["codex", "-c", 'model_provider="openai"', TASK]
+        )
+        self.assertEqual(self.start.call_args.kwargs["creationflags"], 16)
+        for call in [self.start, self.check]:
+            options = call.call_args.kwargs
+            self.assertEqual(options["cwd"], self.root)
+            self.assertNotIn("private", options["env"].values())
+            self.assertEqual(options["env"]["BISIM_STATE_HOME"], "test-state")
+            self.assertFalse(options.get("shell"))
+
+    def test_claude_opens_interactive_linux_terminal(self):
+        self.check.return_value = _status(
+            b'{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty"}'
+        )
+        with (
+            patch.object(session, "_WINDOWS", False),
+            patch.object(session.sys, "platform", "linux"),
+        ):
+            session.launch_session(self.root, "claude", TASK)
+        self.assertEqual(self.check.call_args.args[0], ["claude", "auth", "status", "--json"])
+        self.assertEqual(
+            self.start.call_args.args[0], ["gnome-terminal", "--wait", "--", "claude", TASK]
+        )
+        self.assertTrue(self.start.call_args.kwargs["start_new_session"])
+
+    def test_api_key_unknown_and_missing_sign_in_leave_session_closed(self):
+        for client, status in [
+            ("codex", _status(stderr=b"API key configured - private")),
+            ("codex", _status(stderr=b"Logged in using ChatGPT", code=1)),
+            ("claude", _status(b'{"loggedIn":true,"authMethod":"api_key"}')),
+            (
+                "claude",
+                _status(b'{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"bedrock"}'),
+            ),
+            ("claude", _status(b'{"loggedIn":false}')),
+            ("claude", _status(b"private")),
+        ]:
+            self.check.return_value = status
+            with (
+                patch.object(session, "_terminal", return_value=([], {})),
+                self.assertRaises(ConfigurationError) as rejected,
+            ):
+                session.launch_session(self.root, client, TASK)
+            self.assertNotIn("private", str(rejected.exception))
+        self.start.assert_not_called()
+
+    def test_no_unattended_fallback_or_prompt_flags(self):
+        with (
+            patch.object(session, "_WINDOWS", False),
+            patch.object(session.sys, "platform", "linux"),
+            patch.dict(os.environ, {"DISPLAY": "", "WAYLAND_DISPLAY": ""}),
+        ):
+            for client, text in [("codex", TASK), ("other", TASK), ("claude", "--print")]:
+                with self.assertRaises(ConfigurationError):
+                    session.launch_session(self.root, client, text)
+        self.check.assert_not_called()
+        self.start.assert_not_called()
+
+    def test_failed_launch_and_login_timeout_are_sanitized(self):
+        self.check.side_effect = [
+            subprocess.TimeoutExpired("private", 1),
+            _status(b"Logged in using ChatGPT"),
+        ]
+        self.start.side_effect = OSError("private")
+        with patch.object(session, "_terminal", return_value=([], {})):
+            for _ in range(2):
+                with self.assertRaises(ConfigurationError) as rejected:
+                    session.launch_session(self.root, "codex", TASK)
+                self.assertNotIn("private", str(rejected.exception))
+        self.start.assert_called_once()
+
+
+class ExecutableDiscovery(unittest.TestCase):
+    def test_ignore_shims_relative_paths_and_project_binaries(self):
+        with tempfile.TemporaryDirectory() as folder, patch.object(session, "_WINDOWS", True):
+            root = Path(folder).resolve() / "checkout"
+            root.mkdir()
+            (root / "codex.exe").touch()
+            (Path(folder) / "codex.cmd").touch()
+            with patch.object(os, "get_exec_path", return_value=[".", str(root), folder]):
+                self.assertIsNone(session._executable("codex", root))
+                package = Path(folder) / "node_modules/@openai/codex/node_modules/@openai"
+                exe = package / "codex-win32-x64/vendor/platform/bin/codex.exe"
+                exe.parent.mkdir(parents=True)
+                exe.touch()
+                exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+                self.assertEqual(session._executable("codex", root), str(exe))

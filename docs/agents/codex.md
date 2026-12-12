@@ -12,15 +12,15 @@
 
 ## P1 · Bisim requests a patch
 
-Enable [supervised repair](repair.md) only on a trusted host with the approved Codex executable on an absolute search path. Supply an [authorized service credential](https://developers.openai.com/codex/auth/) to the launcher through `BISIM_OPENAI_API_KEY`. Leave personal sessions in their own clients. The project skill and MCP connection grant no repair access.
+From a trusted project with `bisim` on the search path, run `bisim view --session codex`. Open [supervised repair](repair.md), review the file and failure, and choose **Start Codex session**. The [launcher](../../bisim/session.py) opens a new interactive terminal in the project and supplies the task as the initial prompt.
 
-The [adapter](../../bisim/repair_providers.py) launches [`codex exec`](https://developers.openai.com/codex/noninteractive/) with a fresh home, an empty working directory, a read-only sandbox and no project registration. It supplies the task over standard input. A single-use loopback relay holds the API key. It rebuilds the request for `https://api.openai.com/v1/responses` with `store=false`, the fixed instruction, approved file path and contents, and the normalized failure. It omits client metadata, tool definitions and local paths. The relay rejects redirects and tool requests.
+Install the official Codex CLI outside the project. The launcher checks [`codex login status`](https://developers.openai.com/codex/cli/reference/) for an existing ChatGPT login. It suppresses the status output and selects the built-in OpenAI provider for this session. API-key logins and unrecognized status responses block automatic launch. Manage your account directly in Codex.
 
-The response must contain one [structured replacement](https://developers.openai.com/api/docs/guides/structured-outputs) for the approved file. The adapter requires a completed turn, a successful exit, and token counts. It hashes the thread identifier for the private record. Ephemeral threads cannot resume. An interruption requires fresh authorization. Check the provider account for any usage still pending.
+The prompt instructs Codex to fetch the approved source and normalized failure using `bisim proposal`, then pipe one complete UTF-8 replacement to the same command with `--submit`. The handoff gives Codex no permission to edit the checkout or approve the result. The interactive client retains its normal project access. Review its trust prompts, instructions, enabled tools, and account limits before use. Other files it reads can reach the provider.
 
-The adapter limits a turn to 180 seconds and 8,192 output tokens. It estimates cost from [GPT-5.2 standard rates](https://developers.openai.com/api/docs/models/gpt-5.2) of USD 1.75 per million input tokens and USD 14 per million output tokens, rounding up to cents. A single request can exceed the remaining budget. Use an external spending control if a hard limit is required.
+Automatic launch supports a Windows console or a Linux desktop with GNOME Terminal, Konsole, or xterm. Choose **Use existing chat** or copy the task into a signed-in project session if launch fails. Keep the viewer open during verification. Stopping the attempt closes the proposal in Bisim. Stop the interactive client separately.
 
-To test the [pinned client](../../tests/clients/package.json) without an account or Docker, run the following in the [test environment](../../CONTRIBUTING.md#test-native-clients). The scripted upstream exercises client behavior and error handling. Hosted model quality and billing remain untested.
+The [client tests](../../tests/test_repair_providers.py) use an isolated Codex profile with a scripted loopback response. The [launcher tests](../../tests/test_session.py) simulate account checks and terminal creation. Neither uses a personal account. See the [native test environment](../../CONTRIBUTING.md#test-native-clients).
 
 ```sh
 BISIM_CLIENT_E2E=1 python -m unittest discover -s tests -p test_repair_providers.py -k codex -v

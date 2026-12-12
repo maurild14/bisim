@@ -1,0 +1,142 @@
+"""Open an ordinary interactive client after the user authorizes a project handoff."""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from threading import Thread
+
+from .source import ConfigurationError
+
+# Leave authentication and project configuration in the installed client. Pass
+# desktop and shell essentials, never inherited API credentials or endpoint overrides.
+_ENV = {
+    "HOME",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "PATH",
+    "PATHEXT",
+    "COMSPEC",
+    "SYSTEMROOT",
+    "SYSTEMDRIVE",
+    "WINDIR",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "PROGRAMDATA",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "SHELL",
+    "USER",
+    "USERNAME",
+    "LANG",
+    "LC_ALL",
+    "TERM",
+    "COLORTERM",
+    "DISPLAY",
+    "WAYLAND_DISPLAY",
+    "XAUTHORITY",
+    "DBUS_SESSION_BUS_ADDRESS",
+    "XDG_RUNTIME_DIR",
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_STATE_HOME",
+    "VIRTUAL_ENV",
+    "BISIM_STATE_HOME",
+    "CODEX_HOME",
+    "CLAUDE_CONFIG_DIR",
+}
+_WINDOWS = sys.platform == "win32"
+
+
+def _executable(name: str, root: Path) -> str | None:
+    # Never search cwd, invoke a .cmd shim, or launch a client from the checkout.
+    for entry in os.get_exec_path():
+        folder = Path(entry)
+        if not folder.is_absolute():
+            continue
+        candidates = [folder / (name + ".exe" if _WINDOWS else name)]
+        if _WINDOWS and name == "codex":
+            # npm ships a native executable behind its PowerShell and .cmd shims.
+            npm = folder / "node_modules/@openai/codex/node_modules/@openai"
+            candidates.extend(npm.glob("codex-win32-*/vendor/*/bin/codex.exe"))
+        for file in candidates:
+            if (
+                file.is_file()
+                and os.access(file, os.X_OK)
+                and not file.resolve().is_relative_to(root)
+            ):
+                return str(file)
+    return None
+
+
+def _signed_in(binary, provider, root, env):
+    command = ["login", "status"] if provider == "codex" else ["auth", "status", "--json"]
+    status = subprocess.run(
+        [binary, *command],
+        cwd=root,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        check=False,
+        timeout=10,
+    )
+    # Status may include personal identifiers. Never print it or record it in history.
+    if status.returncode:
+        return False
+    if provider == "codex":
+        return (status.stdout + status.stderr).strip() == b"Logged in using ChatGPT"
+    fields = json.loads(status.stdout)
+    return (
+        isinstance(fields, dict)
+        and fields.get("loggedIn") is True
+        and fields.get("authMethod") == "claude.ai"
+        and fields.get("apiProvider", "firstParty") == "firstParty"
+    )
+
+
+def _terminal(root, env):
+    if _WINDOWS:
+        return [], {"creationflags": subprocess.CREATE_NEW_CONSOLE}
+    if sys.platform == "linux" and (env.get("DISPLAY") or env.get("WAYLAND_DISPLAY")):
+        for name, flags in [
+            ("gnome-terminal", ["--wait", "--"]),
+            ("konsole", ["--separate", "-e"]),
+            ("xterm", ["-e"]),
+        ]:
+            binary = _executable(name, root)
+            if binary:
+                return [binary, *flags], {"start_new_session": True}
+    raise ConfigurationError("No supported desktop terminal is available. Copy the task instead.")
+
+
+def launch_session(root: Path, provider: str, prompt: str) -> None:
+    """Hand one server-generated task to a visible client. The user controls its lifetime."""
+    if provider not in ("codex", "claude") or not prompt.strip() or prompt.lstrip().startswith("-"):
+        raise ConfigurationError("Invalid session request.")
+    try:
+        root = root.resolve(strict=True)
+        binary = _executable(provider, root)
+        if not binary:
+            raise ConfigurationError("Install the selected client outside the project.")
+        env = {key: value for key, value in os.environ.items() if key.upper() in _ENV}
+        terminal, options = _terminal(root, env)
+        if not _signed_in(binary, provider, root, env):
+            raise ConfigurationError("Sign in with ChatGPT or Claude.ai in the selected client.")
+        # Use the built-in provider for this launch even if Codex has a custom default.
+        flags = ["-c", 'model_provider="openai"'] if provider == "codex" else []
+        process = subprocess.Popen(
+            [*terminal, binary, *flags, prompt], cwd=root, env=env, **options
+        )
+        try:
+            process.wait(timeout=0.25)
+        except subprocess.TimeoutExpired:
+            Thread(target=process.wait, daemon=True).start()
+            return
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
+        pass
+    raise ConfigurationError("Could not open the selected client. Copy the task instead.")
