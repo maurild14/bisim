@@ -1,6 +1,6 @@
 # CLI and automation
 
-The CLI must work without an AI account or global integrations. Developers, agents, and CI use the same contract. The pilot will validate the proposed executable name `bisim` and command syntax. The IDs below specify operations independently of command names.
+The local [CLI](../../bisim/cli.py) works without an AI account or global integrations. Run `python -m bisim` from a trusted clone or use the installed `bisim` command. Start with the [checkout quickstart](../quickstart.md). The operations below define P0. C3, viewer integration, and event streaming are future work.
 
 ## Operations
 
@@ -14,6 +14,26 @@ The CLI must work without an AI account or global integrations. Developers, agen
 | C6 | Inspect | Retrieve status and the report, open the viewer, export a sanitized reproduction, or repeat a case on the same revision or a new candidate. |
 | C7 | Interrupt | Cancel a run the caller owns, release resources, and record incomplete steps. Allow deletion of local evidence under the retention policy. |
 
+## Available commands
+
+Set `--project PATH` before the command to select another compatible Git checkout. The default is the current project. Use `--help` on each command for its arguments.
+
+| Operation | Example after `python -m bisim` | Effect |
+| --- | --- | --- |
+| C1 | `doctor` | Check the Git root, probe container restrictions and browser, and report versions, space, and adapters. |
+| C2 | `init --reference 4968138 --candidate 9944233` | Preview each lifecycle. Add `--write` to save full commit IDs in a private profile. Repeating the same write preserves the file. |
+| C4 | `capture --reference 4968138 --import-flow examples/wholesale.json` | Import the exact [checkout/v1 steps](../../examples/wholesale.json) or choose built-in flows with `--flow`. A stable capture returns `pending_review` with a null verdict. |
+| C5 | `compare --reference 4968138 --candidate 1c9ef49 --flow wholesale` | Repeat `--flow` to select additional flows. Omitting the flag selects wholesale and retail. |
+| C5 | `compare --reference 4968138 --worktree` | Include the local store with uncommitted changes. Its fingerprint replaces the candidate commit. Do not combine with `--candidate`. |
+| C6 | `list` or `inspect RUN_ID --json` | Retrieve this project's queue or a single record. Use `inspect RUN_ID --export PATH.json` to create a new report outside the project. |
+| C6 | `repeat RUN_ID --candidate 9944233` | Start a linked attempt with the original flows and reader settings. Omit the candidate to repeat the original input. Changed worktree content requires a new plan. |
+| C7 | `cancel RUN_ID` | Request cancellation. Inspect until the worker releases its slot. Repeated requests are safe. |
+| C7 | `purge RUN_ID --confirm` | Remove a terminal result and retain its plan for [safe retries](state.md#safe-retries). |
+
+Without a profile, supply `--reference`. The default candidate is `HEAD`. The store defaults to `examples/store`. The `--store` option selects a relative directory with the same [supported source layout](../../bisim/source.py). Use `--without-reader reference` or `--without-reader candidate` to test incomplete evidence.
+
+Capture, compare, and repeat accept `--defer` and `--request-id KEY`. Pick a non-sensitive key per intended request. An identical retry returns the registered ID. Changing the plan or parent with the same key is an error. A deferred request starts a separate local worker and returns a receipt.
+
 ## Output
 
 **Terminal output** shows progress, the first confirmed difference, and the next action. Support a color-free mode. A wholesale checkout failure might read “Save · Expected USD 90 · Stored USD 100 · View evidence”.
@@ -22,7 +42,9 @@ The CLI must work without an AI account or global integrations. Developers, agen
 
 **Deferred mode** returns a receipt with the run ID for later queries. The receipt confirms registration only. A verdict becomes available after evaluation.
 
-## Proposed synchronous comparison exit codes
+Use `--json` for a single object with `schema_version: 1`. Completed runs include `plan`, `state`, `stage`, `exit_code`, and `result`. Inspect `result.first_difference` for the checkpoint and values, `result.coverage` for omitted and unfinished flows, and `result.cases` for per-side gaps and normalized evidence. Before evaluation, the result can be null or absent. Errors use a sanitized `error` field. Human output is color-free and accepts `--no-color`.
+
+## Synchronous comparison exit codes
 
 | Code | Meaning |
 | ---: | --- |
@@ -32,5 +54,7 @@ The CLI must work without an AI account or global integrations. Developers, agen
 | 3 | Insufficient configuration or denied permission |
 | 4 | Internal error |
 | 5 | Cancellation |
+
+Successful registration, capture pending review, and retrieval return 0 for the operation. Read the stored comparison's exit code and coverage before interpreting its outcome.
 
 Keep [operational state and verdict](state.md) separate. For a subset of flows, report which checks fell outside the executed plan. The [CI gate](github.md) requires the full mandatory suite.

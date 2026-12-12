@@ -1,6 +1,6 @@
 # Verifying a pull request
 
-P0 must produce a reproducible decision for the exact change under review. The checks below apply to applications being migrated. This repository's documentation workflow checks the project files themselves.
+P0 must produce a reproducible decision for the exact change under review. The checks below apply to applications being migrated. Bisim's [own CI](../../.github/workflows/ci.yml) checks the repository, unit tests, and installed CLI on Python 3.10 and 3.12. It runs the [isolated checkout suite](../quickstart.md#run-the-acceptance-suite) on pushes to `main`. Jobs use read-only repository access and checkout without persisted credentials. This workflow has no authority to approve a migration.
 
 ## Chain of trust
 

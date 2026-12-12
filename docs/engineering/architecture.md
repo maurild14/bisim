@@ -2,6 +2,17 @@
 
 Bisim verifies a business operation across two runnable versions of a web application. The CLI, MCP server, viewer, and CI must report the same decision for a given run. The comparator applies one set of approved rules even when the two versions use different languages, frameworks, and storage systems.
 
+## Phase 1 implementation
+
+The [CLI](../../bisim/cli.py) calls an [in-process coordinator](../../bisim/coordinator.py) or starts a local worker for a deferred request. The [project module](../../bisim/project.py) owns settings and plans. The queue uses [SQLite transactions](../../bisim/registry.py). There is no server, control socket, model call, or publisher in this phase.
+
+1. The [source adapter](../../bisim/source.py) resolves Git objects and copies only the bounded, regular JavaScript files for one supported router into a deterministic archive. An opted-in worktree receives its own content hash. No branch switch or repository install is needed.
+2. The [sandbox](../../bisim/sandbox.py) probes the trusted image and pins its ID. For each flow it runs the reference, a fresh reference, then the candidate sequentially. Each observation gets a Next.js process, scratch space, SQLite volume, and browser container.
+3. The [observer](../../runtime/observer.cjs) waits for HTTP readiness and drives Chromium. The [reader](../../runtime/reader.cjs) queries stored rows through a read-only volume. The runner tears down these resources before the next observation.
+4. The [comparator](../../bisim/comparison.py) receives normalized observations. Reference failures block the candidate for that flow. The coordinator combines results and records the terminal state before returning it. See the [A3 and A4 matrix](../quickstart.md#a3-and-a4-results).
+
+The remaining sections describe the broader P0 design.
+
 ## Responsibilities
 
 | Component | Responsibility and authority |

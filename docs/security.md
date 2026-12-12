@@ -2,6 +2,17 @@
 
 Protect the developer's machine, credentials, private code, evidence, and verdict. Treat candidate code, dependencies, web pages, images, instructions, traces, and model responses as untrusted input. Enforce permissions outside the model, starting before any unfamiliar code runs. The [repository security policy](../SECURITY.md) also covers documentation.
 
+## Phase 1 boundary
+
+Use the reviewed synthetic [checkout](quickstart.md) and a trusted local verifier, runtime image, Docker engine, Git installation, and project metadata. Keep the tool outside an unfamiliar candidate checkout. The pilot has no independent isolation assessment for arbitrary third-party applications or multi-user workloads.
+
+- The Docker build has network access and uses an allowlisted build context, a digest-pinned base image, and a locked npm tree with install scripts disabled. The local operator controls the image tag. The worker checks its resolved ID. Image identity alone cannot prove that the builder is trustworthy.
+- Application execution uses a non-root user, dropped capabilities, no new privileges, read-only container roots, resource limits, temporary storage, and a loopback-only network namespace. The controller joins that namespace and mounts the synthetic order volume read-only. Neither container receives a host directory or Docker socket.
+- The CLI retains bounded normalized fields, revisions, environment identifiers, and hashes. Raw pages, screenshots, order databases, store code, and container logs are excluded from reports. A malicious fixture could encode sensitive data in apparently valid fields. Use synthetic inputs only and inspect exports before sharing them.
+- Local state relies on account isolation. POSIX ownership and mode checks supplement the operating system. On Windows, use a directory protected by your account's access controls. The [current storage rules](engineering/state.md#current-local-storage) require manual deletion. A hard process or engine failure can leave disposable resources behind. Inspect only resources labeled `org.bisim.pilot=1` after all workers stop.
+
+The controls and acceptance tests below are the target for the complete pilot.
+
 ## Required pilot controls
 
 | Risk | Control | Acceptance test |

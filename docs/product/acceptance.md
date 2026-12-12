@@ -2,6 +2,8 @@
 
 These are proposed release criteria. The [initial experiments](experiments.md) and [Python-to-TypeScript trial](compatibility.md#what-the-cross-language-trial-established) are the observations recorded in PRD 0.4. Before measuring a release, fix the reference machine, browser versions, data, revisions, and test suite. Preserve a sanitized description of the setup and results.
 
+The [Phase 1 evidence](../quickstart.md#a3-and-a4-results) covers A3 and A4 on the bundled store. The [executable cases](../../tests/test_pilot.py) use the CLI, real browser actions, and persisted orders. Their results do not establish the pilot thresholds or the other delivery tests.
+
 ## Delivery tests
 
 | ID | Scenario | Passing condition |

@@ -2,6 +2,18 @@
 
 During the pilot, each project can run **one reference and candidate pair at a time**. Additional requests wait in a visible queue that supports cancellation. Store local metadata transactionally in SQLite. Keep evidence outside the repository and restrict access to the current user.
 
+## Current local storage
+
+The [project settings](../../bisim/project.py) use an absolute `BISIM_STATE_HOME` when set. The default base is `LOCALAPPDATA` on Windows or `XDG_STATE_HOME` on Linux, falling back to `.local/state` under the home directory. Defaults add a `bisim` subdirectory. Each project gets a directory keyed by a digest of the canonical root. Keep it outside the repository and accessible only to your account.
+
+- `project.json` holds optional pinned revisions and the store directory. A run stores its own plan, independent of later profile edits.
+- `runs.sqlite3` holds the queue, hashed request keys, parent IDs, effective plan, timestamps, state, stage, and sanitized result. A unique index permits a single running row. A transaction claims the oldest queued request.
+- Workers refresh their leases during queue polling and stage changes. On the next registry transaction, 15 minutes of inactivity expire an abandoned request. A late worker cannot turn that record into a pass.
+- Local states are `queued`, `running`, `finished`, `cancelled`, `error`, and `purged`. A request to cancel an active run holds its slot until the worker finishes or expires. Inspect the case gaps and unfinished flows before repeating.
+- Results persist until manually purged. Purging invalidates the result and retains the plan, request hash, and timestamps. Exports are separate files. Automated retention, forensic erasure, crash cleanup of Docker resources, and numbered events are outside Phase 1.
+
+The following sections describe the full target record and recovery behavior.
+
 ## Minimum private record
 
 | Entity | Required fields |

@@ -1,6 +1,6 @@
 # What a migration must preserve
 
-Bisim will check whether the same business operation produces the agreed outcome on two runnable versions of a web application. The team chooses the destination and approves the rules. A developer or a coding agent rewrites the candidate. Bisim runs both versions and identifies the first observable difference.
+Bisim checks whether the same business operation produces the agreed outcome on two runnable versions of a web application. The team chooses the destination and approves the rules. A developer or a coding agent rewrites the candidate. Bisim runs both versions and identifies the first observable difference.
 
 A pass covers the approved cases, rules, and environment recorded for that run. It leaves untested behavior explicitly uncovered. It cannot establish that two applications are equivalent in every respect.
 
@@ -14,6 +14,8 @@ A pass covers the approved cases, rules, and environment recorded for that run. 
 | Platform and security teams | Which process executed code, which data left the environment, and who authorized each operation. |
 
 ## First pilot
+
+The [runnable checkout](../quickstart.md) implements this sequence with the published synthetic order. Real teams supply their own approved rules and evidence sources.
 
 The first test case follows a store migrating from Next.js Pages Router to App Router using the [incremental migration path](https://nextjs.org/docs/app/guides/migrating/app-router-migration). Other destinations must meet the [compatibility requirements](compatibility.md). A redesign or a different number of HTTP calls is acceptable for this flow.
 
