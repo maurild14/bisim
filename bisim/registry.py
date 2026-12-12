@@ -363,7 +363,8 @@ class Registry:
                 return linked
 
             def audit(action, actor="viewer"):
-                _record(db, now, linked["id"] if linked else None, actor, action)
+                key = linked["id"] if linked and item["id"] == row["id"] else None
+                _record(db, now, key, actor, action)
 
             yield item, linked, generation, enqueue, audit
             if item and (not row or item["id"] != row["id"]):
