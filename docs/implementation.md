@@ -1,6 +1,6 @@
 # Implementation in five phases
 
-**Current status** · Phase 4 [supervised repair](agents/repair.md) is available by explicit choice on the bundled store. Both clients passed [A7](product/acceptance.md#supervised-repair-results). The interactive launch check, independent repair study, human clarity testing and branch enforcement remain open. Keep private run records outside the repository.
+**Current status** · Phase 4 [supervised repair](agents/repair.md) is available by explicit choice on the bundled store. Both clients passed [A7](product/acceptance.md#supervised-repair-results) and completed [signed-in repairs](product/acceptance.md#interactive-sessions) from the viewer. The independent repair study, human clarity testing and branch enforcement remain open. Keep private run records outside the repository.
 
 | Phase | Delivery | Exit criterion |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 - [x] [Shorten reproductions](engineering/comparison.md#shortening-a-reproduction-in-p1) only when two trials preserve the violation. Evaluate Save without submitting an order. Keep per-route limits advisory.
 - [x] Pass [A7](product/acceptance.md#supervised-repair-results) with both native clients and verify two additional signed-in proposals.
 - [x] Launch a signed-in Claude Code terminal from the viewer and follow its submitted change through the original failure, full suite and review.
-- [ ] Complete the same operator-observed repair from a newly opened Codex terminal.
+- [x] Complete the same operator-observed repair from a newly opened Codex terminal.
 - [ ] Run the [paired evaluation](product/measurements.md#repair-value) with independent, blinded assessment. Six historical control observations are available.
 
 **Exit.** Require less human intervention without an increase in critical regressions or exceeding the agreed limits. The operator study is still open.

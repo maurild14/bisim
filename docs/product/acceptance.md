@@ -63,7 +63,13 @@ The first launch opened both terminals before a disk interruption. Those attempt
 
 **Claude Code** completed this path on the duplicate-order revision. The session removed the second insert from `lib/orders.js`. The original purchase and both required flows passed. In approximately 85 seconds from authorization to verification, the session and verifier produced one USD 90 wholesale order and one USD 100 retail order in the full suite. The working copy was unchanged after review.
 
-The interactive Codex result and [independent human study](measurements.md#repair-value) remain pending.
+**Codex CLI** could not run a shell command in a separate signed-in diagnostic. A second check replaced the terminal window with a signed-in, read-only Codex CLI process and supplied the [temporary repair tools](../agents/mcp.md#repair-tools). The model itself called `read_repair` and `submit_repair` for the duplicate order. The proposed change passed the original case and both required flows. The browser inspected the diff and linked report, then left the checkout unchanged. This exercise verified the model and tool exchange independently of desktop prompts.
+
+**Codex CLI in Windows Terminal** completed the lost-discount repair from **Start Codex session**. Earlier launches exposed two issues. Windows Terminal stripped quotes around the temporary tool configuration and the client initially selected a model unavailable with the ChatGPT login. The [launcher](../agents/codex.md#p1--bisim-requests-a-patch) now preserves the configuration and requests the account default for a read-only session. The repair completed without trusting additional plugin hooks.
+
+Codex read the failure and submitted a change to `lib/checkout.js` that kept the selected tier after Back. The original case saved one USD 90 order. The required suite saved one USD 90 wholesale order and one USD 100 retail order. Both reports passed and the browser verified review and cancellation. The working copy stayed unchanged. The approximately 206 seconds from authorization through verification included the wait for terminal prompts. These single observations measure neither comparative speed nor human effort.
+
+The [independent human study](measurements.md#repair-value) remains pending.
 
 ## Design tests
 
