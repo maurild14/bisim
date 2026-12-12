@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Tooltip } from "radix-ui";
 import { History as Clock, Plug, Plus } from "lucide-react";
-import { Mark, Contours } from "./identity";
+import { Mark, Contours, useBackgroundMotion } from "./identity";
 import { Home } from "./home";
 import { Result } from "./report";
 import { HistoryPanel } from "./history";
@@ -93,6 +93,7 @@ function Unavailable({ error }: { error: string }) {
   );
 }
 function App() {
+  const { animate, control } = useBackgroundMotion();
   const [route, setRoute] = useState(location.hash.slice(1));
   const [index, save] = useState<History>();
   const [agent, connect] = useState(false);
@@ -147,7 +148,16 @@ function App() {
     };
   }, [route]);
   if (route === "home")
-    return <Home open={() => go("project")} example={() => go("example")} />;
+    return (
+      <>
+        <Home
+          animate={animate}
+          open={() => go("project")}
+          example={() => go("example")}
+        />
+        {control}
+      </>
+    );
   if (route === "example" || route === "report/example")
     return (
       <>
@@ -157,7 +167,8 @@ function App() {
             Bisim
           </button>
         </header>
-        <Contours />
+        <Contours animate={animate} />
+        {control}
         <RunPage id="example" report={route.startsWith("report/")} />
       </>
     );
@@ -169,7 +180,8 @@ function App() {
   const [view, id, flow] = route.split("/");
   return (
     <>
-      <Contours />
+      <Contours animate={animate} />
+      {control}
       <header>
         <button className="brand" onClick={() => go("home")}>
           <Mark /> Bisim

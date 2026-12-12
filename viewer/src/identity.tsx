@@ -83,11 +83,24 @@ function draw(
     }
   }
 }
-export function Contours() {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const phase = useRef(0),
-    motion = useMotion();
+export function useBackgroundMotion() {
+  const motion = useMotion();
   const [paused, pause] = useState(false);
+  const control = motion && (
+    <IconButton
+      className="motion"
+      label={paused ? "Resume background" : "Pause background"}
+      onClick={() => pause(!paused)}
+    >
+      {paused ? <Play /> : <Pause />}
+    </IconButton>
+  );
+  return { animate: motion && !paused, control };
+}
+
+export function Contours({ animate }: { animate: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const phase = useRef(0);
   useEffect(() => {
     const canvas = ref.current!;
     let frame = 0,
@@ -112,26 +125,13 @@ export function Contours() {
       atlas = alphabet();
       resize();
       window.addEventListener("resize", resize);
-      if (motion && !paused) frame = requestAnimationFrame(render);
+      if (animate) frame = requestAnimationFrame(render);
     });
     return () => {
       disposed = true;
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", resize);
     };
-  }, [motion, paused]);
-  return (
-    <>
-      <canvas ref={ref} aria-hidden="true" className="contours" />
-      {motion && (
-        <IconButton
-          className="motion"
-          label={paused ? "Resume background" : "Pause background"}
-          onClick={() => pause(!paused)}
-        >
-          {paused ? <Play /> : <Pause />}
-        </IconButton>
-      )}
-    </>
-  );
+  }, [animate]);
+  return <canvas ref={ref} aria-hidden="true" className="contours" />;
 }

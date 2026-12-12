@@ -832,16 +832,6 @@ input::placeholder {
     translate: 0 0;
   }
 }
-@keyframes reveal {
-  from {
-    clip-path: inset(0 50% round 32%);
-    opacity: 0.5;
-  }
-  to {
-    clip-path: inset(0);
-    opacity: 1;
-  }
-}
 @keyframes slide {
   from {
     translate: 16px 0;
@@ -863,9 +853,6 @@ input::placeholder {
   }
   .modal.drawer {
     animation: slide 0.24s ease-out;
-  }
-  .paths {
-    animation: reveal 1.4s cubic-bezier(0.25, 0.7, 0.3, 1);
   }
   .button:active:not(:disabled) {
     scale: 0.98;

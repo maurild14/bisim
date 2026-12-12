@@ -10,9 +10,9 @@
 
 ## First visit
 
-![Opening screen with two intersecting blue ASCII paths above Bisim, Open project, and View example.](figures/home.png)
+![The blue ASCII infinity ribbon above Bisim, Open project and View example, with the pause control in the lower right.](figures/opening.png)
 
-Center the content on both axes. Show the brand once, one sentence of up to eight words, and a single white primary button. Omit the navigation bar. **Open project** opens the revision and flow selector. **View example** opens a synthetic purchase without an account or repository access.
+Center the content on both axes. Show the brand once, one sentence of up to eight words, and a single white primary button. Omit the navigation bar. Use **Pause background** to freeze the blue ASCII loop. **Open project** opens the revision and flow selector. **View example** opens a synthetic purchase without an account or repository access.
 
 On return, open the project's latest run. Select the Bisim mark to return home. Open history with Ctrl+K or ⌘K to find prior runs. A [PR status](../engineering/github.md) links to a separate, sanitized GitHub summary. Local browser sessions are private.
 

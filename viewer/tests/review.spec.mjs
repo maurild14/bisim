@@ -121,6 +121,109 @@ test("keyboard, focus return, revision preview and project-scoped setup", async 
   await expect(page.getByRole("dialog", { name: "Run history" })).toBeVisible();
   await page.keyboard.press("Escape");
 });
+test("both homepage loops stay round as the entire ribbon moves", async ({
+  page,
+}) => {
+  // Sample the inner and outer edges at nine angles on each circular end.
+  // Allow space for the individual characters at the edge of a row.
+  const logo = page.locator("canvas.paths");
+  const frame = () =>
+    logo.evaluate((el) => {
+      const thumb = document.createElement("canvas");
+      thumb.width = 100;
+      thumb.height = 40;
+      const ctx = thumb.getContext("2d");
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(el, 0, 0, 100, 40);
+      const pixels = ctx.getImageData(0, 0, 100, 40).data;
+      const alpha = Array.from({ length: 4000 }, (_, i) => pixels[4 * i + 3]);
+      const { width, height } = el;
+      const data = el.getContext("2d").getImageData(0, 0, width, height).data;
+      const radii = [];
+      for (const side of [-1, 1]) {
+        for (let j = -4; j <= 4; j++) {
+          const angle = (j * Math.PI) / 8;
+          let outer = 0,
+            inner = Infinity;
+          for (let r = 110; r < 320; r++) {
+            for (let delta = -7; delta <= 7; delta++) {
+              const x = Math.round(
+                width / 2 +
+                  side * (462 + r * Math.cos(angle) - delta * Math.sin(angle)),
+              );
+              const y = Math.round(
+                height / 2 + r * Math.sin(angle) + delta * Math.cos(angle),
+              );
+              if (data[(x + y * width) * 4 + 3] > 30) {
+                outer = Math.max(outer, r);
+                inner = Math.min(inner, r);
+                break;
+              }
+            }
+          }
+          radii.push([inner, outer]);
+        }
+      }
+      return { alpha, radii };
+    });
+  function movement(start, current) {
+    const counts = [0, 0, 0, 0],
+      moved = [0, 0, 0, 0];
+    for (let i = 0; i < start.length; i++) {
+      const quarter = (i >= 2000 ? 2 : 0) + (i % 100 >= 50 ? 1 : 0);
+      if (start[i] > 12 || current[i] > 12) counts[quarter]++;
+      if (Math.abs(start[i] - current[i]) > 12) moved[quarter]++;
+    }
+    return counts.map((n, i) => moved[i] / Math.max(1, n));
+  }
+  await page.evaluate(() => document.fonts.ready);
+  await expect
+    .poll(async () => (await frame()).alpha.filter((v) => v > 12).length)
+    .toBeGreaterThan(400);
+  const start = await frame();
+  function checkArcs({ radii }) {
+    expect(radii).toHaveLength(18);
+    for (const [inside, outside] of radii) {
+      expect(Math.abs(inside - 156)).toBeLessThan(10);
+      expect(Math.abs(outside - 280)).toBeLessThan(10);
+    }
+  }
+  checkArcs(start);
+  // The coverage of the glyphs changes in all quarters, even with fixed edges.
+  await expect
+    .poll(async () => Math.min(...movement(start.alpha, (await frame()).alpha)))
+    .toBeGreaterThan(0.4);
+  checkArcs(await frame());
+});
+test("homepage infinity flow pauses across navigation and respects reduced motion", async ({
+  page,
+}) => {
+  const logo = page.locator("canvas.paths");
+  await expect(logo).toHaveAttribute("aria-hidden", "true");
+  const frame = () => logo.evaluate((el) => el.toDataURL());
+  const before = await frame();
+  await expect.poll(async () => (await frame()) !== before).toBe(true);
+  await button(page, "Pause background").click();
+  await expect(button(page, "Resume background")).toBeVisible();
+  await page.waitForTimeout(100);
+  const paused = await frame();
+  await page.waitForTimeout(280);
+  expect((await frame()) === paused).toBe(true);
+  await button(page, "View example").click();
+  await expect(button(page, "Resume background")).toBeVisible();
+  await expect(logo).toHaveCount(0);
+  await button(page, "Bisim").click();
+  await button(page, "Resume background").click();
+  const resumed = await frame();
+  await expect.poll(async () => (await frame()) !== resumed).toBe(true);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(button(page, "Pause background")).toHaveCount(0);
+  await page.waitForTimeout(100);
+  const still = await frame();
+  await page.waitForTimeout(280);
+  expect((await frame()) === still).toBe(true);
+});
+
 test("background moves only with permission and can be paused", async ({
   page,
 }) => {
