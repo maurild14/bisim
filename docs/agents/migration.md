@@ -36,3 +36,16 @@ The detached worker restores both pinned revisions and any submitted edit. It ch
 - **Reject results** removes the proposal and allows a new plan. Regressions, missing evidence, cancellations and interrupted runs cannot be accepted. Inspect the coverage gaps and resolve them before another attempt.
 
 The [private registry](../engineering/state.md#current-local-storage) retains unused approvals for up to seven days. Once a run exists, purging or expiring its evidence also removes the task, decision and proposal on the next registry operation. Run reports omit the proposal and task ID. The [migration tests](../../tests/test_migration.py) cover stale approvals, concurrent submission, changed evidence, recovery and an isolated missing-reader checkout.
+
+## Verify a downloaded patch
+
+Inspect **Full patch** before acceptance. Save the patch outside the project. Use a clean, disposable clone containing the same candidate files. For the bundled Flask rewrite, run the following at its root with the installed verifier and the downloaded file in the parent directory.
+
+```sh
+git apply --check ../bisim.patch
+git apply ../bisim.patch
+git diff --name-only
+bisim compare --reference 4968138 --target flask --worktree --json
+```
+
+Stop if the check fails or the diff includes any file other than `examples/python-store/checkout.py`. Compare `plan.candidate.sha256` in the new result to the accepted run's JSON export. The digest covers the complete candidate. A different digest means the files on disk differ from what the reviewer saw. Check both verdicts and coverage before deciding whether to keep the change.
