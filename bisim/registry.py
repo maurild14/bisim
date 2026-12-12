@@ -61,6 +61,17 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS retention (
     run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS repairs (
+    run_id TEXT REFERENCES runs(id) ON DELETE CASCADE,
+    flow TEXT NOT NULL,
+    attempts TEXT NOT NULL,
+    PRIMARY KEY(run_id, flow)
+);
+CREATE TRIGGER IF NOT EXISTS remove_proposals AFTER UPDATE OF state ON runs
+WHEN NEW.state = 'purged'
+BEGIN
+    DELETE FROM repairs WHERE run_id=NEW.id;
+END;
 CREATE TABLE IF NOT EXISTS runner_leases (
     token TEXT PRIMARY KEY,
     run_id TEXT UNIQUE REFERENCES runs(id) ON DELETE SET NULL,
@@ -299,6 +310,34 @@ class Registry:
             db.execute("INSERT INTO retention VALUES (?)", (run_id,))
             _record(db, now, run_id, actor, "queued")
             return _get(db, run_id), True
+
+    @contextmanager
+    def repair_history(self, run_id: str, flow: str):
+        """Serialize authorization, budget reservation and review across viewers.
+
+        Only the local repair controller uses this private record. Keep the
+        bounded proposal payload out of all run reports, exports and MCP.
+        """
+        with self._transaction() as (db, now):
+            row = _get(db, run_id)
+            if row["state"] != "finished" or row["exit_code"] != 1:
+                raise RegistryError("Repair requires a completed regression.")
+            record = db.execute(
+                "SELECT attempts FROM repairs WHERE run_id=? AND flow=?", (run_id, flow)
+            ).fetchone()
+            original = record[0] if record else "[]"
+            attempts = json.loads(original)
+
+            def audit(action, provider, actor="viewer"):
+                db.execute(
+                    "INSERT INTO audit VALUES (?,?,?,?,?,?,?)",
+                    (run_id, now, actor, action, provider, "recorded", __version__),
+                )
+
+            yield row, attempts, now, audit, lambda key: _get(db, key)
+            changed = json.dumps(attempts, separators=(",", ":"), allow_nan=False)
+            if changed != original:
+                db.execute("INSERT OR REPLACE INTO repairs VALUES(?,?,?)", (run_id, flow, changed))
 
     @staticmethod
     def _require_owner(db, run_id: str, owner: str) -> None:

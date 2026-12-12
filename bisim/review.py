@@ -13,6 +13,7 @@ from .diagnostics import diagnose
 from .disclosure import check_payload, public_report, public_summary
 from .project import defaults, make_plan, private_directory, resolve, restore, save_profile
 from .registry import Registry
+from .repair import Repairs
 from .sandbox import Sandbox
 from .source import ConfigurationError
 from .worker import launch
@@ -59,20 +60,26 @@ def _summary(row):
 
 
 class Review:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, *, providers=()):
         self.root = root
         self.directory = private_directory(root)
         self.registry = Registry(self.directory)
+        self.repairs = Repairs(root, self.registry, providers=providers)
         self.key = secrets.token_bytes()
         self.lock = threading.Lock()
 
     def dispatch(self, op: str, data: dict):
         expect(isinstance(data, dict))
+        if op.startswith("repair"):
+            return self.repairs.dispatch(op, data)
         if op == "history":
             expect(not data)
             config = defaults(self.directory)
             pinned = all(re.fullmatch(REVISION, config[k] or "") for k in SIDES)
             return {
+                "project": self.root.name
+                if re.fullmatch(r"[\w .-]{1,64}", self.root.name)
+                else "Current project",
                 "runs": [_summary(r) for r in self.registry.list_runs()],
                 "pins": {k: config[k] for k in SIDES} if pinned else None,
             }

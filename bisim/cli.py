@@ -51,6 +51,18 @@ def parser() -> Parser:
     view = commands.add_parser("view", help="Open the private project viewer in your browser")
     view.add_argument("id", nargs="?", help="Open one run directly")
     view.add_argument("--flow", choices=FLOWS, help="Select one case in the run")
+    view.add_argument(
+        "--session",
+        choices=CLIENTS,
+        action="append",
+        default=[],
+        help="Enable supervised repair in this interactive project client (repeatable)",
+    )
+    proposal = commands.add_parser("proposal", help="Read or submit one authorized project task")
+    proposal.add_argument("id")
+    proposal.add_argument("flow", choices=FLOWS)
+    proposal.add_argument("attempt")
+    proposal.add_argument("--submit", action="store_true", help="Read replacement UTF-8 from stdin")
     doctor = commands.add_parser("doctor", help="Check runtime or agent connectivity")
     doctor.add_argument("--client", choices=CLIENTS, help="Probe a project connection")
     for name in ("connect", "disconnect"):
@@ -241,6 +253,21 @@ def dispatch(args, machine: bool) -> tuple[dict, int]:
         }, 0
 
     reg = Registry(private_directory(root))
+    if args.command == "proposal":
+        from .repair import handoff
+
+        if not machine:
+            raise ConfigurationError("Use --json for a repair task.")
+        content = None
+        if args.submit:
+            try:
+                data = sys.stdin.buffer.read(131073)
+                if len(data) > 131072:
+                    raise ValueError
+                content = data.decode("utf-8-sig").replace("\r\n", "\n")
+            except ValueError:
+                raise ConfigurationError("Expected a small UTF-8 source file.") from None
+        return handoff(root, reg, (args.id, args.flow), args.attempt, content), 0
     if args.command == "list":
         return {"runs": [public_summary(row) for row in reg.list_runs()]}, 0
     if args.command == "inspect":
@@ -324,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
 
             if machine:
                 raise ConfigurationError("Use inspect for a JSON report.")
-            return serve(project_root(args.project), args.id, args.flow)
+            return serve(args.project, args.id, args.flow, providers=args.session)
         if args.command == "mcp":
             machine = False
             _require_agents()

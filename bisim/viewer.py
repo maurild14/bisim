@@ -3,6 +3,7 @@
 import json
 import re
 import secrets
+import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -10,7 +11,7 @@ from pathlib import Path
 
 from .registry import RegistryError
 from .review import RUN_ID, Review
-from .source import ConfigurationError
+from .source import ConfigurationError, project_root
 
 ASSETS = {
     "index.html": "text/html; charset=utf-8",
@@ -27,13 +28,41 @@ CSP = (
 
 
 class Server(ThreadingHTTPServer):
-    def __init__(self, root: Path):
-        self.review = Review(root)
+    def __init__(self, root: Path, *, providers=()):
+        self.review = Review(root, providers=providers)
+        self.folder_lock = threading.Lock()
+        self.children = []
         self.session = secrets.token_urlsafe(32)
         self.deadline = time.monotonic() + SESSION_SECONDS
         super().__init__(("127.0.0.1", 0), Handler)
         self.host = f"127.0.0.1:{self.server_port}"
         self.origin = f"http://{self.host}"
+
+    def folder(self):
+        if not self.folder_lock.acquire(blocking=False):
+            raise ConfigurationError("A folder chooser is already open.")
+        try:
+            root = choose_folder()
+            if root is None or root == self.review.root:
+                return {"opened": False}
+            # A new origin, capability and registry keep the old tab pinned.
+            child = Server(root, providers=self.review.repairs.providers)
+            if not webbrowser.open(child.link() + "project"):
+                child.server_close()
+                raise ConfigurationError("No local browser available.")
+            self.children.append(child)
+            threading.Thread(target=child.serve_forever, daemon=True).start()
+            return {"opened": True}
+        finally:
+            self.folder_lock.release()
+
+    def server_close(self):
+        self.review.repairs.closed.set()
+        for child in self.children:
+            child.shutdown()
+            child.server_close()
+        self.children.clear()
+        super().server_close()
 
     def link(self, run_id=None, flow=None):
         if run_id and not re.fullmatch(RUN_ID, run_id):
@@ -114,7 +143,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "Invalid request."})
         try:
             payload = json.loads(self.rfile.read(int(length)))
-            result = self.server.review.dispatch(self.path[5:], payload)
+            if self.path == "/api/folder" and payload == {}:
+                result = self.server.folder()
+            else:
+                result = self.server.review.dispatch(self.path[5:], payload)
         except (ConfigurationError, RegistryError) as exc:
             return self.reply(422, {"error": str(exc)})
         except (ValueError, RecursionError, TypeError):
@@ -124,12 +156,40 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, result)
 
 
-def serve(root: Path, run_id=None, flow=None):
+def choose_folder():
+    try:
+        import tkinter
+        from tkinter.filedialog import askdirectory
+
+        window = tkinter.Tk()
+        try:
+            window.withdraw()
+            selected = askdirectory(
+                parent=window, title="Choose a trusted Git project", mustexist=True
+            )
+        finally:
+            window.destroy()
+    except Exception:  # noqa: BLE001 - desktop and Tcl failures must not expose paths
+        raise ConfigurationError(
+            "Folder chooser unavailable. Use bisim --project PATH view."
+        ) from None
+    return project_root(Path(selected)) if selected else None
+
+
+def serve(root: Path, run_id=None, flow=None, *, providers=()):
     if not all((WEB / name).is_file() for name in ASSETS):
         raise ConfigurationError(
             "Build the viewer with npm ci --prefix viewer and npm run build --prefix viewer before installing Bisim."
         )
-    with Server(root) as server:
+    try:
+        root = project_root(root)
+    except ConfigurationError:
+        if run_id:
+            raise
+        root = choose_folder()
+        if root is None:
+            return 0
+    with Server(root, providers=providers) as server:
         if not webbrowser.open(server.link(run_id, flow)):
             raise ConfigurationError("No local browser available.")
         print("Bisim is open in your browser. Press Ctrl+C to stop.", flush=True)

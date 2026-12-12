@@ -49,6 +49,8 @@ def execute(
     stores: dict[str, Snapshot],
     runner: Runner,
     progress: Callable[[str], None] | None = None,
+    *,
+    cancelled: Callable[[], bool] | None = None,
 ) -> dict:
     """Claim one FIFO slot, release it with a terminal record, and never resume writes."""
     cases = []
@@ -56,7 +58,7 @@ def execute(
     plan = registry.get(run_id)["plan"]
 
     def observe(side: str, flow: str, label: str) -> dict:
-        if registry.cancelled(run_id):
+        if registry.cancelled(run_id) or (cancelled and cancelled()):
             raise Cancelled
         stage = f"{flow}.{label}"
         registry.progress(run_id, stage)
@@ -88,6 +90,8 @@ def execute(
 
     try:
         while not registry.claim(run_id, lease=lease):
+            if cancelled and cancelled():
+                return registry.cancel(run_id, actor="viewer")
             row = registry.get(run_id)
             if row["state"] != "queued":
                 return row
