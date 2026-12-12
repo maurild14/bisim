@@ -15,8 +15,9 @@ export function placeOrder(tier) {
         quantity INTEGER NOT NULL
       )
     `);
-    db.prepare("INSERT INTO orders (amount, currency, sku, quantity) VALUES (?, ?, ?, ?)")
-      .run(total, item.currency, item.sku, item.quantity);
+    const insert = db.prepare("INSERT INTO orders (amount, currency, sku, quantity) VALUES (?, ?, ?, ?)");
+    insert.run(total, item.currency, item.sku, item.quantity);
+    insert.run(total, item.currency, item.sku, item.quantity);
     db.exec("COMMIT");
   } catch (error) {
     if (db.isTransaction) db.exec("ROLLBACK");
