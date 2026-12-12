@@ -119,6 +119,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(503, {"error": "Build the viewer first."})
         self.reply(200, asset, ASSETS[name])
 
+    def reject(self, code, message):
+        self.reply(code, {"error": message})
+        # Windows can reset a connection with a request body still in flight,
+        # hiding the denial from the viewer. Discard small bodies without parsing.
+        length = self.headers.get("Content-Length", "")
+        if re.fullmatch(r"[0-9]{1,5}", length) and int(length) <= 16384:
+            self.connection.settimeout(0.25)
+            try:
+                self.rfile.read(int(length))
+            except OSError:
+                pass
+
     def do_POST(self):
         headers = self.headers
         token = headers.get("X-Bisim-Session", "")
@@ -130,7 +142,7 @@ class Handler(BaseHTTPRequestHandler):
             or not secrets.compare_digest(token, self.server.session)
             or time.monotonic() >= self.server.deadline
         ):
-            return self.reply(403, {"error": "Session unavailable. Reopen with bisim view."})
+            return self.reject(403, "Session unavailable. Reopen with bisim view.")
         length = headers.get("Content-Length", "")
         if (
             not re.fullmatch(r"/api/[a-z]+", self.path)
@@ -140,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
             or not re.fullmatch("[0-9]{1,5}", length)
             or int(length) > 8192
         ):
-            return self.reply(400, {"error": "Invalid request."})
+            return self.reject(400, "Invalid request.")
         try:
             payload = json.loads(self.rfile.read(int(length)))
             if self.path == "/api/folder" and payload == {}:

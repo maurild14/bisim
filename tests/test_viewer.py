@@ -55,20 +55,22 @@ class ViewerTests(unittest.TestCase):
         finally:
             conn.close()
 
-    def test_authenticate_every_read_and_change(self):
+    @patch("bisim.viewer.choose_folder", return_value=None)
+    def test_authenticate_every_read_and_change(self, chooser):
         for bad in (
             {"Origin": "https://example.invalid"},
             {"Host": "example.invalid"},
             {"X-Bisim-Session": ""},
         ):
-            self.request("history", code=403, **bad)
-            self.request("start", code=403, **bad)
+            for op in ("history", "start", "folder", "repairstart", "repairapply"):
+                self.request(op, code=403, **bad)
         self.request("history", {"private-marker": "x" * 9000}, 400)
         self.request("history", {"project": "private-marker"}, 422)
         self.request("approve", code=422)
         self.request("history", code=400, **{"Content-Type": "text/plain"})
         self.server.deadline = 0
         self.request("history", code=403)
+        chooser.assert_not_called()
         self.assertEqual(self.reg.list_runs(), [])
 
     def test_no_directory_or_cross_project_access(self):
