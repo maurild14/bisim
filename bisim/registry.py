@@ -72,6 +72,18 @@ WHEN NEW.state = 'purged'
 BEGIN
     DELETE FROM repairs WHERE run_id=NEW.id;
 END;
+CREATE TABLE IF NOT EXISTS migrations (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT UNIQUE NOT NULL,
+    created_at REAL NOT NULL,
+    run_id TEXT UNIQUE REFERENCES runs(id) ON DELETE CASCADE,
+    payload TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS remove_migration AFTER UPDATE OF state ON runs
+WHEN NEW.state = 'purged'
+BEGIN
+    DELETE FROM migrations WHERE run_id=NEW.id;
+END;
 CREATE TABLE IF NOT EXISTS runner_leases (
     token TEXT PRIMARY KEY,
     run_id TEXT UNIQUE REFERENCES runs(id) ON DELETE SET NULL,
@@ -155,6 +167,10 @@ def _record(db, now, run_id, actor, action):
 
 
 def _retire(db: sqlite3.Connection, now: float) -> None:
+    # Plans that never reached a run have no linked evidence deadline.
+    db.execute(
+        "DELETE FROM migrations WHERE run_id IS NULL AND created_at <= ?", (now - EVIDENCE_TTL,)
+    )
     # Legacy records predate the automatic policy and were promised manual
     # retention. Only records registered under the new policy opt in.
     db.execute(
@@ -209,6 +225,21 @@ def _interrupt_abandoned(db, now):
                updated_at=?, finished_at=? WHERE id=?""",
             ("cancelled" if cancelled else "error", result, 5 if cancelled else 4, now, now, key),
         )
+
+
+def _enqueue(db, now, encoded, actor, key=None, parent_id=None, owner=None):
+    run_id = secrets.token_hex(16)
+    db.execute(
+        """INSERT INTO runs
+           (id, request_hash, parent_id, plan, state, stage, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'queued', 'queued', ?, ?)""",
+        (run_id, key, parent_id, encoded, now, now),
+    )
+    if owner is not None:
+        db.execute("INSERT INTO agent_runs VALUES (?, ?)", (run_id, owner))
+    db.execute("INSERT INTO retention VALUES (?)", (run_id,))
+    _record(db, now, run_id, actor, "queued")
+    return _get(db, run_id)
 
 
 class Registry:
@@ -298,18 +329,53 @@ class Registry:
                 if owner is not None:
                     self._require_owner(db, parent_id, owner)
                 _get(db, parent_id)
-            run_id = secrets.token_hex(16)
-            db.execute(
-                """INSERT INTO runs
-                   (id, request_hash, parent_id, plan, state, stage, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, 'queued', 'queued', ?, ?)""",
-                (run_id, key, parent_id, encoded, now, now),
-            )
-            if owner is not None:
-                db.execute("INSERT INTO agent_runs VALUES (?, ?)", (run_id, owner))
-            db.execute("INSERT INTO retention VALUES (?)", (run_id,))
-            _record(db, now, run_id, actor, "queued")
-            return _get(db, run_id), True
+            return _enqueue(db, now, encoded, actor, key, parent_id, owner), True
+
+    @contextmanager
+    def migration(self, plan_id=None, *, run_id=None):
+        """Reserve one plan and its verification atomically across local processes.
+
+        Without an ID, read the latest plan for the project. The increasing
+        generation invalidates stale previews even after a plan is purged.
+        """
+        with self._transaction() as (db, now):
+            generation = db.execute(
+                "SELECT coalesce(max(seq), 0) FROM sqlite_sequence WHERE name='migrations'"
+            ).fetchone()[0]
+            if run_id is not None:
+                row = db.execute("SELECT * FROM migrations WHERE run_id=?", (run_id,)).fetchone()
+            elif plan_id is not None:
+                row = db.execute("SELECT * FROM migrations WHERE id=?", (plan_id,)).fetchone()
+            else:
+                row = db.execute(
+                    "SELECT * FROM migrations WHERE sequence=?", (generation,)
+                ).fetchone()
+            if row is None and (plan_id is not None or run_id is not None):
+                raise RegistryError("Migration unavailable or expired in this project.")
+            item = json.loads(row["payload"]) if row else {}
+            linked = _get(db, row["run_id"]) if row and row["run_id"] else None
+
+            def enqueue(plan):
+                nonlocal linked
+                if linked or not row:
+                    raise RegistryError("Expected an approved migration without a run.")
+                linked = _enqueue(db, now, _encode(plan), "viewer")
+                return linked
+
+            def audit(action, actor="viewer"):
+                _record(db, now, linked["id"] if linked else None, actor, action)
+
+            yield item, linked, generation, enqueue, audit
+            if item and (not row or item["id"] != row["id"]):
+                db.execute(
+                    "INSERT INTO migrations(id,created_at,payload) VALUES(?,?,?)",
+                    (item["id"], now, _encode(item)),
+                )
+            elif row and (_encode(item) != row["payload"] or (linked and not row["run_id"])):
+                db.execute(
+                    "UPDATE migrations SET run_id=?, payload=? WHERE id=?",
+                    (linked["id"] if linked else None, _encode(item), row["id"]),
+                )
 
     @contextmanager
     def repair_history(self, run_id: str, flow: str):

@@ -57,8 +57,14 @@ class Patch:
 
 def propose(candidate: Snapshot, name: str, content: str) -> Patch:
     before = approved_source(candidate, name)
+    return replacement(candidate, DEFAULT_STORE, name, before, content)
+
+
+def replacement(candidate: Snapshot, folder: str, name: str, before: str, content: str) -> Patch:
+    """Build a one-file overlay after the caller has authorized this exact source."""
     if (
-        type(content) is not str
+        candidate.files().get(name) != before.encode()
+        or type(content) is not str
         or not content.strip()
         or len(content) > 32768
         or not content.endswith("\n")
@@ -69,7 +75,7 @@ def propose(candidate: Snapshot, name: str, content: str) -> Patch:
         or content == before
     ):
         raise ConfigurationError("Expected one changed, reviewable source file.")
-    path = f"{DEFAULT_STORE}/{name}"
+    path = f"{folder}/{name}"
     diff = "".join(
         difflib.unified_diff(
             before.splitlines(True), content.splitlines(True), "a/" + path, "b/" + path
