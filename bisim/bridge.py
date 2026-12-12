@@ -1,5 +1,6 @@
 """Strictly scoped tools over the same plans and workers as the terminal."""
 
+import time
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -34,6 +35,9 @@ class Run(Empty):
 
 class Status(Run):
     after: int = Field(0, ge=0, le=2**53 - 1)
+    wait_seconds: int = Field(
+        0, ge=0, le=10, description="Wait up to this many seconds for completion. Default 0."
+    )
 
 
 class Explain(Run):
@@ -48,7 +52,7 @@ class Repeat(Run):
 TOOLS = {
     "get_capabilities": (Empty, "Inspect the pinned revisions, permissions and limits.", False),
     "list_flows": (Empty, "List checkout flows and required evidence.", False),
-    "list_runs": (Empty, "Recover up to ten recent run IDs for this connection.", False),
+    "list_runs": (Empty, "Recover ten recent runs by ID, selected flows and verdict.", False),
     "get_status": (Status, "Read progress after an event sequence, coverage and verdict.", False),
     "explain_difference": (Explain, "Read the first difference for one flow in USD cents.", False),
     "start_comparison": (Start, "Queue the selected flows. Retry with the same request ID.", True),
@@ -73,7 +77,42 @@ def inventory(access: Access) -> list[dict]:
 def _summary(row: dict) -> dict:
     return {
         "run_id": row["id"],
+        "flows": row["plan"]["flows"],
+        "verdict": (row["result"] or {}).get("verdict"),
         **{k: row[k] for k in ("parent_id", "state", "stage", "exit_code", "cancel_requested")},
+    }
+
+
+def _status(access: Access, registry: Registry, inputs: Status) -> dict:
+    deadline = time.monotonic() + inputs.wait_seconds
+    while True:
+        access.check()
+        row, events = registry.owned_run(inputs.run_id, access.owner, inputs.after)
+        remaining = deadline - time.monotonic()
+        if row["exit_code"] is not None or row["cancel_requested"] or remaining <= 0:
+            break
+        # Never hold a registry transaction while the worker is writing.
+        time.sleep(min(remaining, 0.4))
+    result = row["result"] or {}
+    return {
+        **_summary(row),
+        "events": events,
+        "first_difference_flow": next(
+            (case["flow"] for case in result.get("cases", []) if case["first_difference"]), None
+        ),
+        **{k: result.get(k) for k in ("reason", "coverage", "first_difference")},
+    }
+
+
+def _observations(evidence: dict) -> dict:
+    # A missing reader is distinct from a successful read of zero rows. A
+    # duplicate has no single order amount. Never send entire rows to a client.
+    orders = evidence.get("orders")
+    return {
+        "review": evidence.get("review"),
+        "confirmation": evidence.get("confirmation"),
+        "order_count": len(orders) if orders is not None else None,
+        "stored_amount": orders[0].get("amount") if orders and len(orders) == 1 else None,
     }
 
 
@@ -131,18 +170,14 @@ def invoke(access: Access, name: str, arguments: dict) -> dict:
         return {"runs": [_summary(row) for row in registry.owned_runs(access.owner)]}
     if name == "start_comparison":
         return _queue(access, registry, inputs)
-    row, events = registry.owned_run(inputs.run_id, access.owner, getattr(inputs, "after", 0))
+    if name == "get_status":
+        return _status(access, registry, inputs)
+    row, _ = registry.owned_run(inputs.run_id, access.owner)
     if name == "cancel_comparison":
         return _summary(registry.cancel(inputs.run_id))
     if name == "repeat_comparison":
         return _queue(access, registry, inputs, row)
     result = row["result"] or {}
-    if name == "get_status":
-        return {
-            **_summary(row),
-            "events": events,
-            **{k: result.get(k) for k in ("verdict", "reason", "coverage", "first_difference")},
-        }
     case = next((case for case in result.get("cases", []) if case["flow"] == inputs.flow), None)
     if not case:
         raise ConfigurationError("No evidence available for that flow.")
@@ -152,6 +187,11 @@ def invoke(access: Access, name: str, arguments: dict) -> dict:
         **_summary(row),
         "preceding_steps": preceding,
         "unit": "USD cents for money",
+        "observations": {
+            side: _observations(observation)
+            for side, observation in case["evidence"].items()
+            if observation
+        },
         "evidence_refs": [
             f"cases/{inputs.flow}/{side}"
             for side, observation in case["evidence"].items()

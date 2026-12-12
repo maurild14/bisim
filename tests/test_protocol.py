@@ -12,6 +12,7 @@ from bisim import __version__
 from bisim.connections import Access, configure, revoke
 from bisim.project import private_directory, save_profile
 from bisim.protocol import Protocol, serve
+from bisim.registry import Registry
 
 MODERN = "2026-07-28"
 META = {
@@ -122,6 +123,89 @@ class ProtocolTests(unittest.TestCase):
         ):
             self.assertNotIn("wholesale", str(response))
             self.assertIn("error", response)
+
+    def register(self, flows):
+        registry = Registry(private_directory(self.root))
+        row, _ = registry.register({"flows": flows}, owner=self.pipe.access.owner)
+        return registry, row["id"]
+
+    def test_recover_the_right_checkout_and_explain_the_actual_write(self):
+        registry, first = self.register(["retail", "wholesale"])
+        registry.claim(first)
+        diff = {"step": "Save", "field": "amount", "expected": 9000, "actual": 10000}
+        case = {
+            "flow": "wholesale",
+            "verdict": "regression",
+            "reason": "amount_mismatch",
+            "first_difference": diff,
+            "coverage": {"complete": True},
+            "screenshots_match": True,
+            "evidence": {
+                "candidate": {
+                    "review": 9000,
+                    "confirmation": 9000,
+                    "orders": [{"amount": 10000, "sku": "private-marker"}],
+                }
+            },
+        }
+        registry.finish(
+            first,
+            {
+                "verdict": "regression",
+                "first_difference": diff,
+                "cases": [{"flow": "retail", "first_difference": None}, case],
+            },
+            1,
+        )
+        _, second = self.register(["retail"])
+        history = self.call("list_runs")["result"]["structuredContent"]["runs"]
+        self.assertEqual([r["run_id"] for r in history], [second, first])
+        self.assertEqual(history[1]["flows"], ["retail", "wholesale"])
+        self.assertEqual(history[1]["verdict"], "regression")
+        status = self.call("get_status", run_id=first, wait_seconds=10)["result"][
+            "structuredContent"
+        ]
+        self.assertEqual(status["first_difference_flow"], "wholesale")
+        explain = self.call("explain_difference", run_id=first, flow="wholesale")["result"][
+            "structuredContent"
+        ]
+        self.assertEqual(
+            explain["observations"]["candidate"],
+            {"review": 9000, "confirmation": 9000, "order_count": 1, "stored_amount": 10000},
+        )
+        self.assertNotIn("private-marker", str(explain))
+
+    def test_wait_rechecks_access_and_does_not_hold_a_transaction(self):
+        registry, run = self.register(["wholesale"])
+
+        def finish(_):
+            registry.claim(run)
+            registry.finish(run, {"verdict": "pass"}, 0)
+
+        with patch("time.sleep", side_effect=finish) as delay:
+            response = self.call("get_status", run_id=run, wait_seconds=5)
+        delay.assert_called_once()
+        self.assertEqual(response["result"]["structuredContent"]["verdict"], "pass")
+        _, pending = self.register(["retail"])
+        with patch("time.sleep", side_effect=lambda _: revoke(self.root, "codex", confirm=True)):
+            denied = self.call("get_status", run_id=pending, wait_seconds=5)
+        self.assertNotIn(pending, str(denied))
+        self.assertNotIn("events", str(denied))
+
+    def test_status_wait_is_bounded_and_immediate_by_default(self):
+        _, run = self.register(["retail"])
+        for value in (True, 1.5, -1, 11, "10"):
+            self.assertIn("error", self.call("get_status", run_id=run, wait_seconds=value))
+        with patch("time.sleep") as delay:
+            self.assertEqual(
+                self.call("get_status", run_id=run)["result"]["structuredContent"]["state"],
+                "queued",
+            )
+            delay.assert_not_called()
+        with patch("time.monotonic", side_effect=[1, 2, 8]), patch("time.sleep") as delay:
+            reply = self.call("get_status", run_id=run, wait_seconds=5)
+        self.assertEqual(reply["result"]["structuredContent"]["state"], "queued")
+        delay.assert_called_once()
 
     def test_partial_modern_metadata_never_falls_back_to_legacy(self):
         self.pipe.reply(initialize("2025-11-25"))
