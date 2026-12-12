@@ -1,6 +1,6 @@
 # Security policy
 
-This policy applies to all contributions, documentation, automation, and project discussions. Bisim is currently at the specification stage. There are no supported runtime releases. Report problems affecting the current repository or its planned design.
+This policy applies to all contributions, documentation, automation, and project discussions. Report problems in the current source, runtime, examples, or design. The [checkout pilot](docs/quickstart.md) is experimental. No published releases are supported yet.
 
 ## Report a vulnerability privately
 
@@ -15,4 +15,4 @@ Keep sensitive details out of public issues, pull requests, comments, and screen
 - Exclude secrets, personal records, sessions, absolute paths, private infrastructure details, original source documents, and unauthorized code. Recreate problems with fictitious data. Block publication or model access if you cannot establish what would be disclosed.
 - Check scripts and CI output too. Ignore rules and [GitHub push protection](https://docs.github.com/en/code-security/concepts/secret-security/push-protection) provide additional coverage but cannot identify every private value.
 
-The [product security specification](docs/security.md) describes the isolation, authorization, and data controls required of the future verifier.
+Read the [pilot security limits](docs/security.md) before running tests. Use a trusted verifier, local Docker engine, and synthetic store. Keep production data, unreviewed third-party code, and shared execution outside this pilot.

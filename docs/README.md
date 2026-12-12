@@ -6,6 +6,8 @@ A team chooses a target technology and the operations it must preserve. A develo
 
 Version 0.4 makes each side's lifecycle, actions, and data readers explicit. It adds a cross-language trial, an acceptance test for each advertised stack combination, and a team-approved migration plan per flow in P2.
 
+**Working software** · [Run the checkout and reproduce A3 and A4](quickstart.md). The CLI is available from source. Product sections also describe functionality planned for later phases.
+
 ## Find a requirement
 
 | PRD section | Source of truth | Question |

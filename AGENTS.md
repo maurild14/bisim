@@ -12,6 +12,7 @@ Start with the [five-phase plan](docs/implementation.md). Use the [PRD index](do
 
 | Task | Read |
 | --- | --- |
+| Run, debug, or extend the checkout | [Quickstart and A3/A4 cases](docs/quickstart.md) and [local checks](CONTRIBUTING.md#local-checks) |
 | Product scope or existing evidence | [Pilot](docs/product/pilot.md) and [experiments](docs/product/experiments.md) |
 | New stack, lifecycle, UI or HTTP mapping, evidence reader | [Compatibility](docs/product/compatibility.md) and [architecture](docs/engineering/architecture.md) |
 | Isolation, data, credentials, permissions | [Product security](docs/security.md) |
