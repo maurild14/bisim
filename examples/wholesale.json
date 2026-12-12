@@ -1,0 +1,5 @@
+{
+  "contract": "checkout/v1",
+  "flow": "wholesale",
+  "steps": ["select_customer", "review", "back", "review", "save", "confirm"]
+}

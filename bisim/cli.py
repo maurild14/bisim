@@ -1,0 +1,291 @@
+"""Phase 1 CLI. Machine mode emits one versioned object and no raw subprocess output."""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import __version__
+from .coordinator import FLOWS, execute
+from .project import (
+    DEFAULT_STORE,
+    STEPS,
+    defaults,
+    import_flow,
+    make_plan,
+    private_directory,
+    resolve,
+    restore,
+    save_profile,
+)
+from .registry import Registry, RegistryError
+from .sandbox import Sandbox
+from .source import ConfigurationError, project_root
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        # argparse normally echoes arbitrary (and possibly sensitive) inputs.
+        raise ConfigurationError("Invalid arguments. Run bisim --help for usage.")
+
+
+def parser() -> Parser:
+    cli = Parser(
+        prog="bisim",
+        description="Compare two revisions of a supported checkout.",
+        epilog="Add --json for one structured response. Terminal output never uses color.",
+        allow_abbrev=False,
+    )
+    cli.add_argument("--version", action="version", version=f"bisim {__version__}")
+    cli.add_argument("--project", type=Path, default=Path.cwd(), help="Git checkout to verify")
+    commands = cli.add_subparsers(dest="command", required=True)
+    commands.add_parser("doctor", help="Check Docker isolation and the browser runtime")
+    commands.add_parser("list", help="List private runs for this project")
+    for command, description in [
+        ("init", "Preview the two adapters and optionally save the resolved revisions"),
+        ("capture", "Check two clean reference observations for independent review"),
+        ("compare", "Compare the selected candidate to two fresh references"),
+        ("repeat", "Start a new run linked to an earlier one"),
+    ]:
+        cmd = commands.add_parser(command, help=description)
+        if command != "repeat":
+            cmd.add_argument(
+                "--reference", required=command == "init", help="Reference Git revision"
+            )
+            cmd.add_argument("--store", help="Store path relative to the Git root")
+        else:
+            cmd.add_argument("id", help="Prior comparison ID")
+        if command != "capture":
+            cmd.add_argument("--candidate", help="Candidate Git revision")
+        if command == "init":
+            cmd.add_argument("--write", action="store_true", help="Save these revisions privately")
+            continue
+        if command != "repeat":
+            cmd.add_argument(
+                "--flow", action="append", choices=FLOWS, help="Select a flow (repeatable)"
+            )
+            cmd.add_argument(
+                "--without-reader",
+                action="append",
+                choices=["reference"] if command == "capture" else ["reference", "candidate"],
+                help="Exercise a missing reader on this side",
+            )
+        if command == "compare":
+            cmd.add_argument(
+                "--worktree", action="store_true", help="Use a private copy of local store changes"
+            )
+        if command == "capture":
+            cmd.add_argument("--import-flow", type=Path, help="Import a checkout/v1 JSON test")
+        cmd.add_argument("--request-id", help="Deduplicate registration of this exact plan")
+        cmd.add_argument("--defer", action="store_true", help="Return after queuing a local worker")
+    for command, description in [
+        ("inspect", "Read one result"),
+        ("cancel", "Stop one run"),
+        ("purge", "Delete evidence for a terminal run"),
+    ]:
+        cmd = commands.add_parser(command, help=description)
+        cmd.add_argument("id", help="Run ID")
+        if command == "inspect":
+            cmd.add_argument(
+                "--export", type=Path, help="Create a sanitized JSON report outside the project"
+            )
+        if command == "purge":
+            cmd.add_argument("--confirm", required=True, action="store_true")
+    return cli
+
+
+def _public(row: dict) -> dict:
+    result = dict(row)
+    result["plan"] = {key: value for key, value in row["plan"].items() if key != "folder"}
+    return result
+
+
+def _export(root: Path, target: Path, report: dict) -> None:
+    if target.resolve().is_relative_to(root) or target.suffix.lower() != ".json":
+        raise ConfigurationError("Export a new JSON file outside the project.")
+    data = json.dumps({"schema_version": 1, **report}, allow_nan=False, indent=2).encode()
+    try:
+        fd = os.open(target, os.O_EXCL | os.O_CREAT | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "wb") as output:
+            output.write(data + b"\n")
+    except OSError:
+        raise ConfigurationError("Choose a new, writable export filename.") from None
+
+
+def _launch(root: Path, run_id: str) -> None:
+    flags = {}
+    if os.name == "nt":
+        flags["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
+    else:
+        flags["start_new_session"] = True
+    # Resolve the worker from the verifier installation, never from a candidate.
+    subprocess.Popen(
+        [sys.executable, "-E", "-s", "-m", "bisim.project", str(root), run_id],
+        cwd=Path(__file__).resolve().parents[1],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        **flags,
+    )
+
+
+def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
+    parent = None
+    if args.command == "repeat":
+        previous = reg.get(args.id)
+        parent = previous["id"]
+        old = previous["plan"]
+        if old["mode"] == "capture" and args.candidate:
+            raise ConfigurationError("A capture has no candidate.")
+        stores, settings = restore(root, old, args.candidate)
+        mode, flows = old["mode"], old["flows"]
+        missing = [side for side in stores if not old[side]["reader"]]
+    else:
+        mode = args.command
+        settings = defaults(reg.path.parent)
+        for key, value in [
+            ("folder", args.store),
+            ("reference", args.reference),
+            ("candidate", getattr(args, "candidate", None)),
+        ]:
+            if value is not None:
+                settings[key] = value
+        use_copy = getattr(args, "worktree", False)
+        if use_copy and args.candidate:
+            raise ConfigurationError("Select a candidate revision or --worktree.")
+        stores = resolve(root, settings, worktree=use_copy, capture=mode == "capture")
+        flows = list(dict.fromkeys(args.flow or FLOWS))
+        missing = args.without_reader or []
+        if mode == "capture" and args.import_flow:
+            if args.flow:
+                raise ConfigurationError("Use one imported flow or select flows by name.")
+            flows = [import_flow(args.import_flow)]
+
+    box = Sandbox()
+    plan = make_plan(stores, settings["folder"], mode, flows, missing, box.diagnose())
+    row, created = reg.register(plan, args.request_id, parent)
+    run_id = row["id"]
+    if args.defer:
+        if created:
+            try:
+                _launch(root, run_id)
+            except OSError:
+                reg.finish(run_id, {"verdict": "inconclusive", "reason": "launch_failed"}, 4)
+                raise ConfigurationError("Unable to start the local worker.") from None
+        return {"id": run_id, "state": row["state"], "registered": True}, 0
+    if created:
+        box.cancelled = lambda: reg.cancelled(run_id)
+        show = None if machine else lambda stage: print(f"{run_id}  {stage}", file=sys.stderr)
+        row = execute(reg, run_id, stores, box, show)
+    else:
+        while row["exit_code"] is None:
+            time.sleep(0.25)
+            row = reg.get(run_id)
+    return _public(row), row["exit_code"]
+
+
+def dispatch(args, machine: bool) -> tuple[dict, int]:
+    root = project_root(args.project)
+    if args.command == "doctor":
+        runtime = Sandbox().diagnose()
+        return {
+            "engine": __version__,
+            "runtime": runtime,
+            "free_bytes": shutil.disk_usage(root).free,
+            "git": True,
+            "permissions": "non-root, read-only, no capabilities",
+            "flow_adapters": ["pages", "app"],
+            "steps": STEPS,
+        }, 0
+    if args.command == "init":
+        config = {
+            "reference": args.reference,
+            "candidate": args.candidate or "HEAD",
+            "folder": args.store or DEFAULT_STORE,
+        }
+        stores = resolve(root, config)
+        if args.write:
+            save_profile(
+                private_directory(root), {**config, **{k: v.revision for k, v in stores.items()}}
+            )
+        return {
+            "saved": args.write,
+            "scope": "private project profile",
+            "lifecycle": ["isolated Next.js", "HTTP readiness", "fresh data volume", "destroy"],
+            **{side: store.descriptor(True) for side, store in stores.items()},
+        }, 0
+
+    reg = Registry(private_directory(root))
+    if args.command == "list":
+        return {
+            "runs": [
+                {k: row[k] for k in ("id", "state", "stage", "created_at", "exit_code")}
+                for row in reg.list_runs()
+            ]
+        }, 0
+    if args.command == "inspect":
+        report = _public(reg.get(args.id))
+        if args.export:
+            _export(root, args.export, report)
+        return report, 0
+    if args.command == "cancel":
+        return _public(reg.cancel(args.id)), 0
+    if args.command == "purge":
+        return _public(reg.purge(args.id)), 0
+    return _submit(root, reg, args, machine)
+
+
+def _display(report: dict) -> str:
+    if "error" in report:
+        return report["error"]
+    if "id" not in report:
+        return json.dumps(report, indent=2)
+    lines = [f"{report['id']}  {report['state']}"]
+    result = report.get("result") or {}
+    for case in result.get("cases", []):
+        line = f"{case['flow']} · {case['verdict'] or 'pending review'}"
+        difference = case["first_difference"]
+        if difference:
+            field = difference["field"]
+
+            def value(raw, field=field):
+                if field in ("review", "confirmation", "amount"):
+                    return f"USD {raw // 100}" if raw % 100 == 0 else f"USD {raw / 100:.2f}"
+                return str(raw)
+
+            verb = "stored" if field == "amount" else "observed"
+            line += (
+                f" · {difference['step']} · {field} · expected {value(difference['expected'])}"
+                f" · {verb} {value(difference['actual'])}"
+            )
+        if not case["coverage"]["complete"]:
+            line += " · incomplete coverage · " + case["reason"]
+        lines.append(line)
+    if result.get("reason") and not result.get("cases"):
+        lines.append(result["reason"])
+    if report["state"] not in ("purged", "cancelled"):
+        lines.append(f"Inspect evidence with bisim inspect {report['id']} --json")
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    tokens = list(sys.argv[1:] if argv is None else argv)
+    machine = "--json" in tokens
+    try:
+        args = parser().parse_args([t for t in tokens if t not in ("--json", "--no-color")])
+        report, code = dispatch(args, machine)
+    except (ConfigurationError, RegistryError) as exc:
+        report, code = {"error": str(exc)}, 3
+    except KeyboardInterrupt:
+        report, code = {"error": "Interrupted."}, 5
+    except Exception:  # noqa: BLE001 - never send local tracebacks or private values to callers
+        report, code = {"error": "Internal error. Check the private project state and runtime."}, 4
+    if machine:
+        print(json.dumps({"schema_version": 1, **report}, allow_nan=False))
+    else:
+        print(_display(report), file=sys.stderr if "error" in report else sys.stdout)
+    return code

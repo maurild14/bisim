@@ -1,0 +1,65 @@
+"""Black-box checks for safe preview, errors and public CLI output."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+class CliTests(unittest.TestCase):
+    def setUp(self):
+        home = tempfile.TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.home = Path(home.name) / "private-state"
+        self.env = dict(os.environ, BISIM_STATE_HOME=str(self.home))
+
+    def invoke(self, *args, code=0):
+        process = subprocess.run(
+            [sys.executable, "-m", "bisim", *args, "--json"],
+            env=self.env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        self.assertEqual(process.returncode, code, process.stderr)
+        self.assertNotIn(str(self.home), process.stdout)
+        self.assertEqual(process.stderr, "")
+        result = json.loads(process.stdout)
+        self.assertEqual(result["schema_version"], 1)
+        return result
+
+    def test_preview_does_not_write_or_execute(self):
+        self.env["DOCKER_HOST"] = "tcp://invalid.invalid:1"
+        plan = self.invoke("init", "--reference", "HEAD")
+        self.assertFalse(plan["saved"])
+        self.assertFalse(self.home.exists())
+        self.assertEqual(plan["reference"]["reader"], "sqlite")
+        self.assertEqual(plan["candidate"]["router"], "app")
+
+    def test_errors_never_echo_user_supplied_input(self):
+        for args in [
+            ("inspect", "private-value"),
+            ("init", "--reference", "private-value"),
+            ("compare", "--flow", "private-value"),
+            ("private-value",),
+        ]:
+            with self.subTest(args=args):
+                error = self.invoke(*args, code=3)
+                self.assertNotIn("private-value", str(error))
+
+    def test_missing_isolation_blocks_execution(self):
+        self.env["DOCKER_HOST"] = "tcp://invalid.invalid:1"
+        self.invoke("compare", "--reference", "HEAD", code=3)
+        self.assertEqual(self.invoke("list")["runs"], [])
+
+    def test_initialization_is_idempotent_and_keeps_user_choices(self):
+        initial = self.invoke("init", "--reference", "HEAD", "--write")
+        second = self.invoke("init", "--reference", "HEAD", "--write")
+        self.assertEqual(initial, second)
+        self.assertTrue(self.home.exists())
+        self.assertTrue(initial["saved"])
+        self.assertEqual(self.invoke("list")["runs"], [])

@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bisim-verifier"
+version = "0.1.0"
+description = "Compare checkout behavior across two store revisions"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+
+[project.scripts]
+bisim = "bisim.cli:main"
+
+[tool.setuptools]
+packages = ["bisim"]
+
+[tool.ruff]
+line-length = 100
+include = [
+  "bisim/**/*.py",
+  "tests/test_{comparison,registry,source,pilot,cli,coordinator}.py",
+]
