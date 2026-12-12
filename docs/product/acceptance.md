@@ -32,7 +32,13 @@ The [single-prompt scenario](../../tests/live_dialogue.py) compares `4968138` wi
 
 A separate Windows check used the active Codex session to choose each next call and compose the answer from the returned evidence through local adapters. Both installed clients completed the same scenario. No signed-in provider account was used for these client calls.
 
-The [protocol tests](../../tests/test_protocol.py) also cover the `2025-11-25` handshake. The [first Linux CI run](https://github.com/maurild14/bisim/actions/runs/48934044916) verified both native connections and the original lost-discount scenario. The expanded Windows runs used isolated homes on the same host. These tests establish behavior on the bundled synthetic store. Independent hosted model behavior, third-party repositories, and the future viewer remain untested.
+The [protocol tests](../../tests/test_protocol.py) also cover the `2025-11-25` handshake. The [first Linux CI run](https://github.com/maurild14/bisim/actions/runs/48934044916) verified both native connections and the original lost-discount scenario. The expanded Windows runs used isolated homes on the same host. These tests establish behavior on the bundled synthetic store. Independent hosted model behavior and third-party repositories remain untested.
+
+## Review and recovery results
+
+- **A1.** The [parity test](../../tests/test_parity.py) started a real MCP comparison, retrieved it through the CLI and opened the authenticated [browser view](../../tests/parity.mjs). All three agreed on the same run, Save, 9000 versus 10000 cents, and omitted retail coverage. A request without the session was denied.
+- **A5.** The [interruption test](../../tests/test_recovery.py) stopped the worker after an order committed, before the response. Recovery discarded the stale lease and volume. The linked attempt stored one order. See the [recovery procedure](../engineering/state.md#recover-after-an-interruption).
+- **A6.** The [disclosure](../../tests/test_disclosure.py), [local session](../../tests/test_viewer.py) and [advisory](../../tests/test_advisory.py) tests cover rejected evidence, unauthorized access, edited rules, incomplete runs, stale revisions and publication boundaries. The [advisory rollout](../engineering/github.md#rollout-and-recovery) still requires independent branch enforcement tests before promotion.
 
 ## Design tests
 
@@ -44,7 +50,11 @@ The [protocol tests](../../tests/test_protocol.py) also cover the `2025-11-25` h
 | D4 | Layout | Test 360, 768, 1024, and 1440 px, 200% zoom, and long names. Preserve the center axis without clipping or overlap. |
 | D5 | Offline use | Review and export without an external connection. Support a colorless CLI. Keep JSON, traces, and CI free of decoration. |
 
+**D1 remains pending.** The [browser suite](../../viewer/tests/review.spec.mjs) exercises D2–D5 in Chromium, including keyboard navigation, focus return, automated accessibility checks, grayscale cues, 200% CSS zoom, narrow and wide layouts, long revisions, a paused background and reduced motion. It opens the exported example offline and checks that scripts and session secrets are absent. A separate live checkout tests reconnect, reload, export, linked repeat, cancellation and history. Automated checks cannot establish human comprehension or complete accessibility conformance.
+
 ## Pilot thresholds
+
+See [observed results and reproduction steps](measurements.md) for the 20 seeded faults, 100 prespecified controls and 30 timed batches. The measurements use warmed services in the synthetic store.
 
 | Measure | Sample | Target |
 | --- | --- | --- |

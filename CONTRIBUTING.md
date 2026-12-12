@@ -32,6 +32,33 @@ bisim --help
 
 For runtime or behavior changes, rebuild the trusted image and run the [acceptance suite](docs/quickstart.md#run-the-acceptance-suite). The build tests the SQLite reader. For changes to dependencies, review the Dockerfile, package manifest, lockfile, and installation scripts together. Check the production dependency tree with `npm audit --prefix runtime --omit=dev`.
 
+## Test the viewer
+
+With Node.js 24 and npm available, start at the root of a trusted full clone. Activate the virtual environment and rebuild the [local viewer](docs/design/viewer.md) before installing the Python package. The wheel includes the current build. Reinstall it after frontend changes.
+
+```sh
+npm ci --prefix viewer --ignore-scripts --no-fund --no-audit
+npm run build --prefix viewer
+python -m pip install ".[agents]"
+cd viewer
+npx playwright install --only-shell chromium
+npm test
+cd ..
+```
+
+The [Playwright suite](viewer/tests/review.spec.mjs) serves a disposable clone with private state. It tests agent setup, keyboard navigation, motion preferences, layout, accessibility and offline exports. Install Chromium system libraries with `npx playwright install-deps chromium` on a fresh Linux runner if needed.
+
+For full acceptance, build the [checkout image](docs/quickstart.md#start-from-a-trusted-clone) and run the following from the root. These shell examples use per-command environment variables. In PowerShell use the pattern under [native clients](#test-native-clients).
+
+```sh
+BISIM_VIEWER_E2E=1 npm test --prefix viewer -- --grep "live checkout"
+BISIM_PARITY_E2E=1 python -m unittest discover -s tests -p test_parity.py -v
+BISIM_E2E=1 python -m unittest discover -s tests -p test_recovery.py -v
+BISIM_ADVISORY_E2E=1 python -m unittest discover -s tests -p test_advisory.py -k historical -v
+```
+
+For benchmark changes, follow the [measurement plan](docs/product/measurements.md). Review the [viewer lockfile](viewer/package-lock.json) with its manifest and build script. Keep screenshots synthetic, remove metadata, and exclude session links, profiles and traces.
+
 ## Test native clients
 
 Use the installed Codex and Claude Code CLIs and build the [trusted image](docs/quickstart.md#start-from-a-trusted-clone). Start in the full clone with the virtual environment active. No provider account is required. The test suite creates disposable clones and client homes. Each synthetic model endpoint binds only to loopback. Actual client discovery, skill expansion, permissions, worker execution, Chromium, SQLite, and the comparison are exercised end to end.

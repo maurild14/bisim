@@ -9,9 +9,15 @@ Use the reviewed synthetic [checkout](quickstart.md) and a trusted local verifie
 - The Docker build has network access and uses an allowlisted build context, a digest-pinned base image, and a locked npm tree with install scripts disabled. The local operator controls the image tag. The worker checks its resolved ID. Image identity alone cannot prove that the builder is trustworthy.
 - Application execution uses a non-root user, dropped capabilities, no new privileges, read-only container roots, resource limits, temporary storage, and a loopback-only network namespace. The controller joins that namespace and mounts the synthetic order volume read-only. Neither container receives a host directory or Docker socket.
 - The CLI retains bounded normalized fields, revisions, environment identifiers, and hashes. Raw pages, screenshots, order databases, store code, and container logs are excluded from reports. A malicious fixture could encode sensitive data in apparently valid fields. Use synthetic inputs only and inspect exports before sharing them.
-- Local state relies on account isolation. POSIX ownership and mode checks supplement the operating system. On Windows, use a directory protected by your account's access controls. The [current storage rules](engineering/state.md#current-local-storage) require manual deletion. A hard process or engine failure can leave disposable resources behind. Inspect only resources labeled `org.bisim.pilot=1` after all workers stop.
+- Local state relies on account isolation. POSIX ownership and mode checks supplement the operating system. On Windows, use a directory protected by your account's access controls. The [current storage rules](engineering/state.md#current-local-storage) expire new records on access. Legacy records and downloaded exports need manual deletion. A hard process or engine failure can leave disposable resources behind. Inspect only resources labeled `org.bisim.pilot=1` after all workers stop.
 
 The controls and acceptance tests below are the target for the complete pilot.
+
+## Local review
+
+The [viewer](../bisim/viewer.py) binds to an ephemeral IPv4 loopback port for one project. The launcher puts a random capability in the URL fragment. The page moves it into tab session storage and replaces the fragment. The server checks the exact Host, Origin and session header on JSON requests. Sessions expire after eight hours or when the process stops. Never forward the port or share a launch URL, browser profile, or session. Use a trusted local browser and OS account.
+
+The [review API](../bisim/review.py) resolves revisions against the selected project. It requires a matching preview before applying integration changes. A [shared filter](../bisim/disclosure.py) rejects unfamiliar fields and invalid observations before report disclosure. Evidence playback uses normalized data. It cannot execute the original page. The offline HTML contains text, styling, and fonts. Review all exports before sharing, including the revision and run identifiers.
 
 ## Agent access
 
@@ -37,6 +43,6 @@ The controls and acceptance tests below are the target for the complete pilot.
 1. **Prepare.** Use synthetic data. Keep credentials in the operating system's secure store or the CI secret manager. Pass each process only the variables it needs. Never pass a provider key to the application, browser, or MCP server.
 2. **Verify locally.** The core verifier must work without sending data to models. Keep the [private registry](engineering/state.md) and evidence outside the repository with user-only access. Separate the reference and candidate data. Restrict each authorized reader to its own evidence source.
 3. **Connect an agent.** Apply both customer and provider policies in assisted and managed modes. If code must remain local, disable external integration and keep local verification available. Before requesting authorization, disclose the information and files that may leave the environment. Share only approved, sanitized context.
-4. **Audit and delete.** Record the actor, authorization, destination, version, and outcome. Exclude secrets and full prompts. Proposed local retention is **7 days** for sanitized evidence and **30 days** for metadata and audit records. Apply any stricter project limit. Delete temporary files and revoke access to expired evidence.
+4. **Audit and delete.** Record the actor, authorization, destination, version, and outcome. Exclude secrets and full prompts. New local runs retain data for **7 days** for sanitized evidence and **30 days** for metadata and audit records. Apply any stricter project limit. Delete temporary files and revoke access to expired evidence.
 
 [A6](product/acceptance.md) tests these controls together with the [integration gate](engineering/github.md). If either side lacks an independent reader, reduce the reported coverage and leave persistence unverified.

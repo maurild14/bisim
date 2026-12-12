@@ -1,6 +1,6 @@
 # CLI and automation
 
-The local [CLI](../../bisim/cli.py) works without an AI account or global integrations. Run `python -m bisim` from a trusted clone or use the installed `bisim` command. Start with the [checkout quickstart](../quickstart.md). The operations below define P0. The project connections implement C3. Viewer integration and event streaming are future work.
+The local [CLI](../../bisim/cli.py) works without an AI account or global integrations. Run `python -m bisim` from a trusted clone or use the installed `bisim` command. Start with the [checkout quickstart](../quickstart.md). The operations below define P0. The project connections implement C3. The [local viewer](../design/viewer.md) retrieves numbered events. The CLI returns snapshots.
 
 ## Operations
 
@@ -30,6 +30,7 @@ Set `--project PATH` before the command to select another compatible Git checkou
 | C5 | `compare --reference 4968138 --candidate 1c9ef49 --flow wholesale` | Repeat `--flow` to select additional flows. Omitting the flag selects wholesale and retail. |
 | C5 | `compare --reference 4968138 --worktree` | Include the local store with uncommitted changes. Its fingerprint replaces the candidate commit. Do not combine with `--candidate`. |
 | C6 | `list` or `inspect RUN_ID --json` | Retrieve this project's queue or a single record. Use `inspect RUN_ID --export PATH.json` to create a new report outside the project. |
+| C6 | `view` or `view RUN_ID --flow wholesale` | Open the latest run or one case in the default browser. [Build the viewer](../../README.md#open-the-viewer) first. Ctrl+C stops the local server. |
 | C6 | `repeat RUN_ID --candidate 9944233` | Start a linked attempt with the original flows and reader settings. Omit the candidate to repeat the original input. Changed worktree content requires a new plan. |
 | C7 | `cancel RUN_ID` | Request cancellation. Inspect until the worker releases its slot. Repeated requests are safe. |
 | C7 | `purge RUN_ID --confirm` | Remove a terminal result and retain its plan for [safe retries](state.md#safe-retries). |

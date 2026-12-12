@@ -22,17 +22,17 @@ Use tabular figures in Geist Sans for monetary amounts. Reference A in the PRD s
 | Base and panel | `#000000` and `#0a0a0a` | Separate groups primarily with space. |
 | Selector and line | `#171717` and `#242424` | Reserve the line color for decoration. |
 | Text and secondary text | `#ffffff` and `#a1a1aa` | Use white with dark text for selected options. |
-| Accent | `#3b82f6` | ASCII, focus, status indicator, and underline at the first difference. Approximately 5.71 to 1 against black. |
+| Accent | `#3b82f6` | ASCII, keyboard focus, progress and underline at the first difference. Approximately 5.71 to 1 against black. |
 
 ## Two paths, one intersection
 
 On the [opening screen](viewer.md#first-visit), draw two curves that cross in the center using Geist Mono characters with varying density and opacity. [ASCII Flow](https://21st.dev/@nikolas-sapa/components/background-ascii-flow) and [ASCII Nodal Lines](https://21st.dev/@nikolas-sapa/components/background-ascii-nodal-lines) provide motion and texture references.
 
-Center the drawing above the brand. Limit it to 580 × 232 px and 93% of the available width. Preserve its aspect ratio on mobile. Start with a static composition and hide it from assistive technology. Optional entry animation lasts at most four seconds at 24 frames per second. Respect reduced motion and stop animation when leaving the screen. Keep the viewer and CLI free of decorative art.
+Center the drawing above the brand. Limit it to 580 × 232 px and 93% of the available width. Preserve its aspect ratio on mobile. Start with a static composition and hide it from assistive technology. Optional entry animation lasts at most four seconds at 24 frames per second. Respect reduced motion and stop animation when leaving the screen. Inside the viewer a single white loop marks the home button. Blue ASCII contours drift along the lower edge at up to 18 frames per second. The drawing is local canvas code. Keep controls white, position the pause button outside the reading area, and stop the animation when hidden or when reduced motion is requested. Keep CLI output and exported reports free of animation.
 
 ## Components
 
-Reference B in the PRD shows the [21st.dev catalog](https://21st.dev/community/components). Preserve the selected tab's contrast, rounding, and padding. Center the selector and use Geist Sans. The catalog's internal implementation was not verified.
+Reference B in the PRD shows the [21st.dev catalog](https://21st.dev/community/components). Preserve the selected tab's contrast, rounding, and padding. Center the selector and use Geist Sans. Use the catalog as a component guide and audit the public upstream code before adaptation.
 
 | Use | Public shadcn components | Bisim specification |
 | --- | --- | --- |
@@ -46,4 +46,11 @@ Reference B in the PRD shows the [21st.dev catalog](https://21st.dev/community/c
 
 Use 16 px [Lucide icons](https://lucide.dev/icons/) with accessible names for icon-only actions. Allow 8–12 px within groups and 24–40 px between groups.
 
-When integrating a component, record its author, version, license, and dependencies. Review the code and [catalog terms](https://21st.dev/terms). Document substitutions. Reports must open without fetching external components.
+## Component sources
+
+- The [shared controls](../../viewer/src/ui.tsx) and [form components](../../viewer/src/parts.tsx) adapt shadcn's [New York v4 registry](https://github.com/shadcn-ui/ui/tree/main/apps/v4/registry/new-york-v4/ui) under the [MIT license](../../viewer/LICENSE.shadcn). Use Radix UI 1.8.4, cmdk 1.1.1, Lucide React 1.91.0, class-variance-authority 0.7.1 and clsx 2.1.1 with local CSS. Native form and table elements cover simple cases. A searchable dialog replaces a permanent sidebar.
+- The moving tab selection adapts [Elia Kuratli's tabs on 21st.dev](https://21st.dev/@kuratlielia/components/tabs) through the [Arc registry](https://github.com/kuratlielia/arc-library/blob/main/public/r/tabs.json), under [MIT](../../viewer/LICENSE.arc), with Motion 15.0.2. Radix handles selection and keyboard focus. The [contour drawing](../../viewer/src/identity.tsx) is original, inspired by the two 21st.dev references above.
+- Following the [Libraries.dev skill](https://libraries.dev/skill), use Jakub Antalik's MIT-licensed `thinking-orbs` 0.3.2 after two seconds of waiting. Limit `border-beam` 1.4.1 to a narrow blue line after 3.1 seconds of active comparison. Keep the current stage readable without either effect.
+- [Pinned dependencies](../../viewer/package-lock.json) include React 19.3.1 and both Geist families via Fontsource 5.3.1 under the SIL Open Font License. The [build](../../viewer/build.mjs) collects bundled license notices. The HTML export includes font licenses. No view loads remote assets.
+
+Review upstream changes and [catalog terms](https://21st.dev/terms) during upgrades. Check the [browser tests](../../CONTRIBUTING.md#test-the-viewer) before publishing.

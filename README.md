@@ -8,6 +8,21 @@ Bisim runs the same purchase on two Git revisions, reads the orders from SQLite,
 wholesale · regression · Save · amount · expected USD 90 · stored USD 100
 ```
 
+![Bisim at Save. Both checkouts show $90. The candidate stores $100.](docs/design/figures/review.png)
+
+## Open the viewer
+
+From a trusted full clone, use an active Python 3.10+ virtual environment, Git, Node.js 24 and npm. Build the viewer before installing the verifier.
+
+```sh
+npm ci --prefix viewer --ignore-scripts
+npm run build --prefix viewer
+python -m pip install ".[agents]"
+bisim view
+```
+
+Choose **View example** to inspect the saved amounts without Docker. For a live comparison, build the runtime below, then choose **Open project** and **Run comparison**. The [viewer guide](docs/design/viewer.md) covers project access, keyboard controls, and offline reports.
+
 ## Try the checkout
 
 Use Python 3.10+, Git with full history, and a local Docker engine running Linux containers. Run these commands from a trusted clone of this repository.
@@ -40,9 +55,7 @@ Each selected flow starts with two independent reference runs. The candidate mus
 
 The current pilot supports a purpose-built Next.js store with synthetic orders, Chromium, and SQLite. The verifier runs from source. It has no published package release or official merge authority. Other stores, languages, and browsers need [separate evidence](docs/product/compatibility.md).
 
-![Viewer design mockup. Both screens show $90. The candidate saves $100 at the Save step.](docs/design/figures/comparison.png)
-
-The visual report above is a [Phase 3 design](docs/design/viewer.md). Today, inspect the recorded evidence in the terminal or export it as JSON.
+The [checkout advisory](docs/engineering/github.md) verifies reviewed store revisions on GitHub. It remains advisory while the [human clarity test and branch rollout](docs/product/acceptance.md#design-tests) are pending. See the [measured results](docs/product/measurements.md) for detection, stability, and warm checkout times.
 
 [Product requirements](docs/README.md) · [Five implementation phases](docs/implementation.md) · [Acceptance criteria](docs/product/acceptance.md)
 

@@ -1,6 +1,6 @@
 # Implementation in five phases
 
-**Current status** · Phases 1 and 2 run from source on the bundled store. [Try the CLI](quickstart.md) or [connect a client](agents/connection.md). Phase 3 is next. Keep private run records outside the repository.
+**Current status** · The Phase 3 [viewer](design/viewer.md), [recovery](engineering/state.md) and [advisory](engineering/github.md) run on the bundled store. [Try the CLI](quickstart.md) or [connect a client](agents/connection.md). Human clarity testing and branch enforcement remain pending. Keep private run records outside the repository.
 
 | Phase | Delivery | Exit criterion |
 | --- | --- | --- |
@@ -34,7 +34,7 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 - [x] Expose the [local MCP operations](agents/mcp.md) with independent authorization, diagnostics, [protocol compatibility tests](../tests/test_protocol.py), and bounded responses. Keep the standalone CLI available.
 - [x] Complete the [first connection procedure](agents/connection.md) in [disposable client projects](../tests/test_clients.py). Verify one run per request, recovery, explicit repeat, denial, revocation, and removal.
 
-**Exit evidence.** The [A2 results](product/acceptance.md#agent-connection-results) cover both installed clients, including a [passing Linux workflow](https://github.com/maurild14/bisim/actions/runs/48934044916) and [additional revision tests](https://github.com/maurild14/bisim/commit/d494fcf4bd5925abf085ffb2caf0b2ec0dd2fd0e). Both clients also complete a [single-prompt checkout](../tests/live_dialogue.py) against the display-only patch. CI scripts the model decisions. The separate interactive check used one Codex session for both clients. Independent hosted model behavior remains unmeasured. Complete viewer parity for A1 in Phase 3.
+**Exit evidence.** The [A2 results](product/acceptance.md#agent-connection-results) cover both installed clients, including a [passing Linux workflow](https://github.com/maurild14/bisim/actions/runs/48934044916) and [additional revision tests](https://github.com/maurild14/bisim/commit/d494fcf4bd5925abf085ffb2caf0b2ec0dd2fd0e). Both clients also complete a [single-prompt checkout](../tests/live_dialogue.py) against the display-only patch. CI scripts the model decisions. The separate interactive check used one Codex session for both clients. Independent hosted model behavior remains unmeasured. Phase 3 adds viewer parity for A1.
 
 ## Phase 3
 
@@ -42,10 +42,11 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 
 **Entry.** Both clients can discover, request, and retrieve a comparison within their permissions.
 
-- [ ] Build the [opening screen, V1–V4, and V6](design/viewer.md) using the [design system](design/system.md). Show reader coverage per version. Support direct links, keyboard access, mobile screens, and offline export. Keep V5 disabled.
-- [ ] Complete queueing, leases, events, interrupted-run recovery, filtering, expiry, and auditing. Test an uncertain write and a failed privacy filter.
-- [ ] Run [CI1–CI5](engineering/github.md) in advisory mode with a protected engine and separate publisher. Exercise changed revisions, skipped checks, cancellations, and engine rollback.
-- [ ] Measure [A1–A6, D1–D5, and the pilot thresholds](product/acceptance.md). After meeting them, require the check on a pilot branch and demonstrate actual blocking of incomplete runs.
+- [x] Build the [opening screen, V1–V4, and V6](design/viewer.md) using the [design system](design/system.md). Show reader coverage per version. Support direct links, keyboard access, mobile screens, and offline export. Keep V5 disabled.
+- [x] Complete queueing, leases, events, interrupted-run recovery, filtering, expiry, and auditing. Test an uncertain write and a failed privacy filter.
+- [x] Implement [CI1–CI5](engineering/github.md) in advisory mode with a protected engine and separate publisher. Exercise changed revisions, skipped checks, cancellations, and engine rollback.
+- [x] Exercise [A1–A6 and automated D2–D5 checks](product/acceptance.md) and record the [pilot measurements](product/measurements.md). All three numerical targets passed for the bundled store.
+- [ ] Run D1 with five independent reviewers. After the criteria and independent review are complete, require the check on a pilot branch and demonstrate actual blocking of incomplete runs.
 
 **Exit.** Before expanding access, produce reproducible measurements and evidence that only a complete, current, trusted comparison can satisfy the PR check.
 
@@ -81,6 +82,6 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 | When | Decision | Until resolved |
 | --- | --- | --- |
 | Before an external pilot | Identify the adopting store and revisions. Obtain the rule owner's approval for the contract, both readers, operating systems, and isolation profile. | Block unknown code without isolation. Missing readers reduce coverage and leave persistence unverified. |
-| Before measurement | Fix the reference machine, browser versions, and test suite. | Keep historical experiments separate from pilot results. |
+| Before branch enforcement | Complete D1 and independently review the branch policy and publisher. | Keep the status advisory. |
 | Before a public package release | Confirm distribution name availability and the supported host matrix. | Install from this repository. The local executable is `bisim`. |
 | Before P1 | Agree on authorized providers, retention, spending limits, and editable files. | Keep managed repair disabled. |

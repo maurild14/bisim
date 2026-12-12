@@ -74,6 +74,9 @@ def check_docs() -> None:
             "tests/clients/package*.json",
             "bisim/*.py",
             "runtime/*",
+            "viewer/*",
+            "viewer/src/*",
+            "viewer/tests/*",
             "examples/*",
             "examples/store/**/*.js",
         )

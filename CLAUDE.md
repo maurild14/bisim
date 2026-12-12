@@ -20,8 +20,8 @@ Start with the [five-phase plan](docs/implementation.md). Use the [PRD index](do
 | CLI, tools, setup | [CLI](docs/engineering/cli.md), [MCP](docs/agents/mcp.md), [connection test](docs/agents/connection.md) |
 | Run or troubleshoot a client | [Project installation](docs/agents/connection.md) and [native acceptance](CONTRIBUTING.md#test-native-clients) |
 | Agent integration or patch | [Codex](docs/agents/codex.md), [Claude Code](docs/agents/claude-code.md), [repair](docs/agents/repair.md) |
-| Interface, copy, accessibility | [Viewer](docs/design/viewer.md) and [design system](docs/design/system.md) |
-| CI or release decisions | [GitHub](docs/engineering/github.md) and [acceptance](docs/product/acceptance.md) |
+| Interface, copy, accessibility | [Viewer](docs/design/viewer.md), [design system](docs/design/system.md) and [browser tests](CONTRIBUTING.md#test-the-viewer) |
+| CI or release decisions | [GitHub](docs/engineering/github.md), [acceptance](docs/product/acceptance.md) and [measurements](docs/product/measurements.md) |
 | Documentation, instructions, repository checks | [Context maintenance](docs/context.md) and [contribution guide](CONTRIBUTING.md) |
 
 ## Work toward a verifiable outcome

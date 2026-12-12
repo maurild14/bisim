@@ -6,7 +6,7 @@ A team chooses a target technology and the operations it must preserve. A develo
 
 Version 0.4 makes each side's lifecycle, actions, and data readers explicit. It adds a cross-language trial, an acceptance test for each advertised stack combination, and a team-approved migration plan per flow in P2.
 
-**Working software** · [Run the checkout and reproduce A3 and A4](quickstart.md). The CLI and optional [agent connections](agents/connection.md) are available from source. Product sections also describe functionality planned for later phases.
+**Working software** · [Run the checkout and reproduce A3 and A4](quickstart.md). The CLI, [local viewer](design/viewer.md) and optional [agent connections](agents/connection.md) run from source. The [GitHub workflow](engineering/github.md) is advisory. Product sections also describe functionality planned for later phases.
 
 ## Find a requirement
 
@@ -22,11 +22,11 @@ Version 0.4 makes each side's lifecycle, actions, and data readers explicit. It 
 | 7 | [MCP server](agents/mcp.md) | What can a client request, and which protocol versions need testing? |
 | 8 | [Supervised repair](agents/repair.md) | How does R1–R5 govern a patch attempt? |
 | 9 | [Behavioral comparison](engineering/comparison.md) | Which differences matter and how are exceptions approved? |
-| 10 | [Viewer](design/viewer.md) and [design system](design/system.md) | How do V1–V6, the five mockups, and the visual rules fit together? |
+| 10 | [Viewer](design/viewer.md) and [design system](design/system.md) | How do V1–V6, the implemented screens, and the visual rules fit together? |
 | 11 | [State and recovery](engineering/state.md) | What survives a disconnect, cancellation, or retry? |
 | 12 | [Security and data](security.md) | Which operations and disclosures must be blocked? |
 | 13 | [GitHub and rollout](engineering/github.md) | How do CI1–CI5 bind a result to the right revision? |
-| 14 | [Acceptance and measurement](product/acceptance.md) | What are A1–A8, D1–D5, and the pilot thresholds? |
+| 14 | [Acceptance](product/acceptance.md) and [pilot measurements](product/measurements.md) | What are A1–A8, D1–D5, and the pilot thresholds? |
 | 15 | [Implementation](implementation.md) | Which five phases deliver the product and what decisions remain open? |
 | Appendix | [First connection](agents/connection.md) | How do we test each client on a clean machine? |
 
