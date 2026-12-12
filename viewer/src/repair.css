@@ -186,6 +186,18 @@
   margin-top: 12px;
   flex-wrap: wrap;
 }
+@media (max-height: 780px) {
+  .modal.repair.wide {
+    padding-block: 24px;
+  }
+  .repair.wide > p:first-of-type {
+    margin-bottom: 14px;
+  }
+  .repair .checks .spread {
+    min-height: 40px;
+    padding-block: 0;
+  }
+}
 @media (max-width: 420px) {
   .repair.wide .tab-list button {
     padding: 0 2px;

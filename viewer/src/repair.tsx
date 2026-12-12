@@ -602,11 +602,13 @@ export function Repair({
     };
   }, [id, flow, state]);
   const diff = item.first_difference!;
-  const display = (value: string | number | false) =>
-    typeof value === "number" &&
-    ["amount", "review", "confirmation"].includes(diff.field)
-      ? money(value)
-      : String(value);
+  function display(value: string | number | false) {
+    if (diff.field === "count") return value + (value === 1 ? " order" : " orders");
+    if (typeof value === "number" && ["amount", "review", "confirmation"].includes(diff.field)) {
+      return money(value);
+    }
+    return value === false ? "Mismatch" : String(value);
+  }
   const attempts = state?.attempts ?? [];
   const previous = attempts.at(-1);
   const labels = attempts.map((_, i) => "Attempt " + (i + 1));
@@ -615,6 +617,21 @@ export function Repair({
     update(next);
     select(undefined);
     mark(false);
+  }
+  function panel(value: string) {
+    const attempt = attempts[labels.indexOf(value)];
+    return state && (
+      <AttemptView
+        key={attempt.id}
+        attempt={attempt}
+        scope={scope}
+        state={state}
+        update={receive}
+        another={() => select("new")}
+        close={close}
+        stale={stale}
+      />
+    );
   }
   return (
     <Modal
@@ -636,27 +653,15 @@ export function Repair({
         <Alert text={problem} />
       ) : !state ? (
         <p role="status">Checking permissions</p>
+      ) : showHistory && attempts.length === 1 ? (
+        panel(labels[0])
       ) : showHistory ? (
         <Selector
           label="Attempts"
           options={labels}
           value={selected ?? "Attempt " + attempts.length}
           change={select}
-          panel={(value) => {
-            const attempt = attempts[labels.indexOf(value)];
-            return (
-              <AttemptView
-                key={attempt.id}
-                attempt={attempt}
-                scope={scope}
-                state={state}
-                update={receive}
-                another={() => select("new")}
-                close={close}
-                stale={stale}
-              />
-            );
-          }}
+          panel={panel}
         />
       ) : !state.enabled ? (
         <p>
