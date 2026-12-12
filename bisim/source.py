@@ -97,6 +97,11 @@ class Snapshot:
     digest: str
     archive: bytes = field(repr=False)
 
+    def files(self) -> dict[str, bytes]:
+        """Read the verifier's own canonical archive without extracting any paths."""
+        with tarfile.open(fileobj=io.BytesIO(self.archive)) as archive:
+            return {item.name: archive.extractfile(item).read() for item in archive}
+
     @property
     def save_action(self) -> str:
         return "Save" if self.router == "pages" else "Confirm purchase"
@@ -136,7 +141,14 @@ def snapshot(root: Path, revision: str, folder: str, *, worktree: bool = False) 
             .strip()
         )
         files = _committed(root, folder, revision)
+    return freeze(files, None if worktree else revision)
+
+
+def freeze(files: dict[str, bytes], revision: str | None = None) -> Snapshot:
+    """Create an immutable checkout, including an in-memory candidate overlay."""
     router = _layout(set(files))
+    if any(len(data) > _LIMIT for data in files.values()):
+        raise ConfigurationError("Store sources must be small regular files.")
     content = io.BytesIO()
     with tarfile.open(fileobj=content, mode="w") as tar:
         for name, data in sorted(files.items()):
@@ -145,4 +157,4 @@ def snapshot(root: Path, revision: str, folder: str, *, worktree: bool = False) 
             tar.addfile(info, io.BytesIO(data))
     archive = content.getvalue()
     digest = hashlib.sha256(archive).hexdigest()
-    return Snapshot("worktree:" + digest if worktree else revision, router, digest, archive)
+    return Snapshot(revision or "worktree:" + digest, router, digest, archive)
