@@ -201,6 +201,16 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(final["state"], "finished")
         self.assertEqual(final["exit_code"], 2)
 
+    def test_abandoned_registration_cannot_permanently_block_a_live_worker(self):
+        with patch("time.time", return_value=1000) as clock:
+            abandoned, waiting = self.enqueue(), self.enqueue()
+            clock.return_value += 600
+            self.assertFalse(self.registry.claim(waiting))
+            clock.return_value += 301
+            self.assertTrue(self.registry.claim(waiting))
+            self.assertEqual(self.registry.get(abandoned)["stage"], "interrupted")
+            self.assertFalse(self.registry.claim(abandoned))
+
     def test_progress_renews_lease_and_expiry_fences_late_results(self):
         first, second = self.enqueue(), self.enqueue()
         with patch("time.time", return_value=1000) as clock:

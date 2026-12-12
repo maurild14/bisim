@@ -108,7 +108,7 @@ class Registry:
                         stage = 'interrupted',
                         exit_code = CASE WHEN cancel_requested THEN 5 ELSE 4 END,
                         updated_at = ?, finished_at = ?
-                       WHERE state = 'running' AND updated_at <= ?""",
+                       WHERE state IN ('queued', 'running') AND updated_at <= ?""",
                     (now, now, now - 15 * 60),
                 )
                 yield db, now
@@ -160,7 +160,16 @@ class Registry:
                    ) AND NOT EXISTS (SELECT 1 FROM runs WHERE state = 'running')""",
                 (now, now, run_id),
             )
-            return updated.rowcount == 1
+            if updated.rowcount == 1:
+                return True
+            # Keep a live waiter in line while expiring registrations abandoned
+            # before worker startup. Avoid writing on every polling interval.
+            db.execute(
+                """UPDATE runs SET updated_at = ?
+                   WHERE id = ? AND state = 'queued' AND updated_at <= ?""",
+                (now, run_id, now - 60),
+            )
+            return False
 
     def progress(self, run_id: str, stage: str) -> None:
         with self._transaction() as (db, now):
