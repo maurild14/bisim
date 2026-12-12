@@ -53,7 +53,9 @@ Both successful proposals passed the original wholesale case and then the requir
 
 A separate signed-in exercise reversed the assignments. Codex generated a fix for the duplicate and Claude Code generated a fix for the lost discount. A test harness passed the authorized synthetic task to each client and submitted the returned source through the [proposal command](../agents/repair.md#client-handoff). Both passed both stages. The [browser check](../../tests/repair_browser.mjs) opened each actual diff, reached confirmation, backed out without applying and followed the full-suite report.
 
-The interactive launcher opened both terminals in their projects. Neither retrieved the task before the controllers were interrupted by a full disk. The signed-in exercise establishes the proposal and verification path. Completing a fresh interactive terminal session from the launch button still needs an operator check. A repeat with browser assertions completed for Claude Code and stopped during Docker diagnostics for Codex. The earlier A7 runs for both clients completed. The [independent human study](measurements.md#repair-value) remains pending.
+Two additional Chromium checks clicked **Start Codex session** and **Start Claude Code session**. Both reached review through the installed clients and proposal commands. These checks substituted the terminal, model responses and checkout observations.
+
+The interactive launcher opened both terminals in their projects. Neither retrieved the task before the controllers were interrupted by a full disk. Completing a fresh interactive terminal session from the launch button still needs an operator check. A repeat with browser assertions completed for Claude Code and stopped during Docker diagnostics for Codex. The earlier A7 runs for both clients completed. The [independent human study](measurements.md#repair-value) remains pending.
 
 ## Design tests
 

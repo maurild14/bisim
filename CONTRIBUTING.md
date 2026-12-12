@@ -83,11 +83,14 @@ Use the [viewer build and Chromium](#test-the-viewer), installed verifier, both 
 
 ```sh
 BISIM_CLIENT_E2E=1 python -m unittest discover -s tests -p test_repair_providers.py -v
+BISIM_REPAIR_BROWSER=1 python -m unittest discover -s tests -p test_repair_e2e.py -k browser_launch -v
 BISIM_REPAIR_E2E=1 BISIM_REPAIR_BROWSER=1 python -m unittest discover -s tests -p test_repair_e2e.py -v
 BISIM_E2E=1 python -m unittest discover -s tests -p test_reproduction.py -v
 ```
 
-The [A7 exercise](docs/product/acceptance.md#supervised-repair-results) uses isolated client homes and local scripted replies. It submits an insufficient change, revokes the next attempt and verifies a correct change in a full temporary clone. Browser assertions inspect the diff and cancel the confirmation. The authenticated test then checks both denial and explicit application in that clone. Add `-k codex` or `-k claude` to run one client. The [reproduction checks](docs/engineering/comparison.md#shortening-a-reproduction-in-p1) use both historical failures and a control.
+The browser-only command exercises the launch buttons without Docker. It substitutes the terminal and checkout observations. The full command includes those checks and the [A7 exercise](docs/product/acceptance.md#supervised-repair-results) with real orders. Both use isolated client homes and local scripted replies.
+
+A7 submits an insufficient change, revokes the next attempt and verifies a correct change in a full temporary clone. Browser assertions inspect the diff and cancel the confirmation. The authenticated test then checks both denial and explicit application in that clone. Add `-k codex` or `-k claude` to the full command to run one client. The [reproduction checks](docs/engineering/comparison.md#shortening-a-reproduction-in-p1) use both historical failures and a control.
 
 For a live session, obtain authorization for client usage first. Use a disposable full clone at the matching candidate revision and follow the [repair walkthrough](docs/agents/repair.md#try-a-repair). Keep the client terminal visible. Verify the project, inspect any prompts, check that the proposal was submitted and confirm the two linked results. Compare the working copy before and after cancelling application. Keep account details, prompts and session links out of reports. The [blinded study](docs/product/measurements.md#repair-value) requires separate participants.
 

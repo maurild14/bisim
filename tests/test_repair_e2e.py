@@ -2,11 +2,13 @@
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 from pathlib import Path
 from unittest.mock import patch
@@ -42,8 +44,97 @@ def checkout(directory, revision):
     return root
 
 
+class ProjectViewer(unittest.TestCase):
+    def project(self, provider, revision):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        directory = Path(tmp.name).resolve()
+        env = patch.dict(os.environ, BISIM_STATE_HOME=str(directory / "state"))
+        env.start()
+        self.addCleanup(env.stop)
+        root = checkout(directory, revision)
+        self.server = Server(root, providers=[provider])
+        self.addCleanup(self.server.server_close)
+        thread = threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(self.server.shutdown)
+        stores = resolve(
+            root, {"folder": DEFAULT_STORE, "reference": "4968138", "candidate": revision}
+        )
+        return root, self.server.review.registry, stores
+
+    def browser(self, run, provider, *, launch=False):
+        data = {"link": self.server.link(run, "wholesale"), "client": provider, "launch": launch}
+        result = subprocess.run(
+            ["node", "tests/repair_browser.mjs"],
+            check=False,
+            cwd=ROOT,
+            input=json.dumps(data).encode(),
+            capture_output=True,
+            timeout=135,
+        )
+        self.assertEqual((result.returncode, result.stdout), (0, b"verified"))
+
+
+@unittest.skipUnless(
+    os.getenv("BISIM_REPAIR_BROWSER") == "1", "requires browser and native clients"
+)
+class BrowserLaunch(ProjectViewer):
+    """Drive the real launch button. Substitute the desktop, model replies and checkout runner."""
+
+    def scenario(self, provider):
+        from repair_clients import submit
+        from test_coordinator import Browser
+        from test_repair import PASS, RUNTIME
+
+        root, registry, stores = self.project(provider, "1c9ef49")
+        plan = make_plan(stores, DEFAULT_STORE, "compare", ["wholesale"], [], RUNTIME)
+        row, _ = registry.register(plan)
+        parent = execute(registry, row["id"], stores, Browser([9000, 9000, 10000]))
+        runner = Browser(PASS)
+        runner.diagnose = lambda: RUNTIME
+        self.server.review.repairs.runner = lambda cancelled: runner
+        file = "lib/checkout.js"
+        replacement = snapshot(root, "9944233", DEFAULT_STORE).files()[file].decode()
+        jobs = []
+
+        def terminal(project, client, prompt, *, permission):
+            with permission():
+                self.assertEqual((project, client), (root, provider))
+                task = re.search(
+                    r"bisim proposal ([a-f0-9]{32}) (wholesale) ([a-f0-9]{32}) --json", prompt
+                )
+                self.assertIsNotNone(task)
+                self.assertEqual(task[1], row["id"])
+                self.assertIn("--submit", prompt)
+                jobs.append(pool.submit(submit, client, project, *task.groups(), replacement))
+
+        with (
+            ThreadPoolExecutor(max_workers=1) as pool,
+            patch("bisim.session.launch_session", terminal),
+        ):
+            self.browser(row["id"], provider, launch=True)
+            self.assertEqual(len(jobs), 1)
+            jobs[0].result()
+        state = self.server.review.repairs.state((row["id"], "wholesale"))
+        (attempt,) = state["attempts"]
+        self.assertTrue(attempt["launched"])
+        self.assertEqual(attempt["state"], "verified")
+        self.assertEqual(registry.get(row["id"]), parent)
+        self.assertEqual(
+            (root / DEFAULT_STORE / file).read_bytes(), stores["candidate"].files()[file]
+        )
+
+    def test_codex_browser_launch(self):
+        self.scenario("codex")
+
+    def test_claude_browser_launch(self):
+        self.scenario("claude")
+
+
 @unittest.skipUnless(os.getenv("BISIM_REPAIR_E2E") == "1", "requires Docker and native clients")
-class RepairAcceptance(unittest.TestCase):
+class RepairAcceptance(ProjectViewer):
     def request(self, op, code=200, **data):
         conn = HTTPConnection(self.server.host, timeout=30)
         try:
@@ -85,21 +176,7 @@ class RepairAcceptance(unittest.TestCase):
     def scenario(self, provider, revision):
         from repair_clients import submit
 
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        directory = Path(tmp.name).resolve()
-        self.enter_environment(directory)
-        root = checkout(directory, revision)
-        self.server = Server(root, providers=[provider])
-        self.addCleanup(self.server.server_close)
-        thread = threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True)
-        thread.start()
-        self.addCleanup(thread.join)
-        self.addCleanup(self.server.shutdown)
-        registry = self.server.review.registry
-        stores = resolve(
-            root, {"folder": DEFAULT_STORE, "reference": "4968138", "candidate": revision}
-        )
+        root, registry, stores = self.project(provider, revision)
         box = Sandbox()
         plan = make_plan(stores, DEFAULT_STORE, "compare", ["wholesale"], [], box.diagnose())
         row, _ = registry.register(plan)
@@ -143,16 +220,7 @@ class RepairAcceptance(unittest.TestCase):
         verified = self.wait("verified")
         self.assertEqual(target.read_bytes(), original)
         if os.getenv("BISIM_REPAIR_BROWSER") == "1":
-            data = {"link": self.server.link(row["id"], "wholesale"), "client": provider}
-            result = subprocess.run(
-                ["node", "tests/repair_browser.mjs"],
-                check=False,
-                cwd=ROOT,
-                input=json.dumps(data).encode(),
-                capture_output=True,
-                timeout=90,
-            )
-            self.assertEqual((result.returncode, result.stdout), (0, b"verified"))
+            self.browser(row["id"], provider)
         check, suite = [registry.get(verified[stage]) for stage in ("check", "suite")]
         self.assertTrue(all(child["plan"]["mode"] == "repair" for child in (check, suite)))
         self.assertLessEqual(check["finished_at"], suite["created_at"])
@@ -185,11 +253,6 @@ class RepairAcceptance(unittest.TestCase):
         )
         self.assertEqual(registry.get(row["id"]), parent)
         self.assertNotIn("diff", self.server.review.dispatch("export", {"id": parent["id"]})["run"])
-
-    def enter_environment(self, directory):
-        env = patch.dict(os.environ, BISIM_STATE_HOME=str(directory / "state"))
-        env.start()
-        self.addCleanup(env.stop)
 
     def test_codex_lost_discount(self):
         self.scenario("codex", "1c9ef49")

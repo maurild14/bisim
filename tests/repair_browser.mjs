@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { chromium } from "../viewer/node_modules/playwright/index.mjs";
 
-const { link, client } = JSON.parse(readFileSync(0, "utf8"));
+const { link, client, launch } = JSON.parse(readFileSync(0, "utf8"));
 const browser = await chromium.launch();
 let stage = "open";
 try {
@@ -23,13 +23,19 @@ try {
   await page.goto(link);
   await button("More options").click();
   await page.getByRole("menuitem", { name: "Supervised repair" }).click();
-  stage = "proposal";
   const dialog = page.getByRole("dialog", { name: "Supervised repair" });
-  await dialog.getByText("Ready for review", { exact: true }).waitFor();
+  const name = client === "codex" ? "Codex" : "Claude Code";
+  if (launch) {
+    stage = "authorize";
+    await button(`Start ${name} session`).click();
+  }
+  stage = "proposal";
+  await dialog.getByText("Ready for review", { exact: true }).waitFor({ timeout: 105000 });
+  assert.equal(calls.filter((p) => p === "/api/repairstart").length, launch ? 1 : 0);
   const diff = dialog.getByRole("region", { name: "Proposed changes" });
   await diff.waitFor();
   assert.ok((await diff.innerText()).includes("@@"));
-  assert.ok((await dialog.innerText()).includes(client === "codex" ? "Codex" : "Claude Code"));
+  assert.ok((await dialog.innerText()).includes(name));
   stage = "confirmation";
   await button("Apply patch").click();
   await button("Confirm apply").waitFor();
