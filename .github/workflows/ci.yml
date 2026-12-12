@@ -58,8 +58,41 @@ jobs:
           python-version: "3.12"
       - name: Build the trusted runtime
         run: docker build --tag bisim-checkout:1 runtime
-      - name: Verify historical store revisions
-        run: BISIM_E2E=1 python -m unittest discover -s tests -p test_pilot.py -v
+      - name: Verify historical store revisions and interrupt a committed order
+        env:
+          BISIM_E2E: "1"
+        run: |
+          python -m unittest discover -s tests -p test_pilot.py -v
+          python -m unittest discover -s tests -p test_recovery.py -v
+
+  review:
+    name: Browser review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Build local viewer and install package
+        run: |
+          npm ci --prefix viewer --ignore-scripts --no-fund --no-audit
+          npm run build --prefix viewer
+          python -I -m pip install ".[agents]"
+          cd viewer
+          node_modules/.bin/playwright install --with-deps --only-shell chromium
+      - name: Test keyboard, responsive layout, project setup and offline export
+        run: npm test --prefix viewer -- --grep-invert "live checkout"
+      - name: Verify a real comparison in Chromium, MCP and the CLI
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker build --tag bisim-checkout:1 runtime
+          BISIM_PARITY_E2E=1 python -m unittest discover -s tests -p test_parity.py -v
+          BISIM_VIEWER_E2E=1 npm test --prefix viewer -- --grep "live checkout"
+          BISIM_ADVISORY_E2E=1 python -m unittest discover -s tests -p test_advisory.py -k historical -v
 
   clients:
     name: Native ${{ matrix.client }} acceptance

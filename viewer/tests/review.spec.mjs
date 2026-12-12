@@ -1,0 +1,279 @@
+import { test, expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { readFile } from "node:fs/promises";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+let server, url;
+test.beforeAll(async () => {
+  server = spawn(
+    process.env.BISIM_PYTHON || "python",
+    ["-u", "-m", "tests.viewer_fixture"],
+    { cwd: root, windowsHide: true, stdio: ["pipe", "pipe", "ignore"] },
+  );
+  const raw = await Promise.race([
+    once(server.stdout, "data"),
+    once(server, "exit"),
+  ]);
+  if (!Buffer.isBuffer(raw[0]))
+    throw new Error("Install the trusted verifier wheel first.");
+  url = raw[0].toString().trim();
+});
+test.afterAll(async () => {
+  if (server?.exitCode === null) {
+    const pending = once(server, "exit");
+    server.stdin.end();
+    await pending;
+  }
+});
+test.beforeEach(async ({ page }) => {
+  const external = [];
+  page.on("request", (r) => {
+    if (
+      !r.url().startsWith(new URL(url).origin + "/") &&
+      !r.url().startsWith("blob:") &&
+      !r.url().startsWith("file:")
+    )
+      external.push(r.resourceType());
+  });
+  page.on("close", () => expect(external).toEqual([]));
+  await page.goto(url.replace("&open=", "&open=home"));
+  await expect(button(page, "Open project")).toBeVisible();
+  expect(page.url().includes("session=")).toBe(false);
+});
+async function accessible(page) {
+  const results = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+    .analyze();
+  expect(
+    results.violations.map((v) => [v.id, v.nodes.map((n) => n.target)]),
+  ).toEqual([]);
+}
+async function fits(page) {
+  const layout = await page.evaluate(() => {
+    const heading = document.querySelector("h1").getBoundingClientRect();
+    return {
+      overflow: document.documentElement.scrollWidth > innerWidth,
+      offset: Math.abs(heading.x + heading.width / 2 - innerWidth / 2),
+    };
+  });
+  expect(layout.overflow).toBe(false);
+  expect(layout.offset).toBeLessThan(1);
+}
+test("keyboard, focus return, revision preview and project-scoped setup", async ({
+  page,
+}) => {
+  await accessible(page);
+  await page.keyboard.press("Tab");
+  const open = button(page, "Open project");
+  await expect(open).toBeFocused();
+  await expect(open).toHaveCSS("outline-width", "2px");
+  await page.keyboard.press("Enter");
+  await expect(button(page, "Run comparison")).toBeEnabled();
+  await accessible(page);
+  const ref = page.getByLabel("Reference revision");
+  await ref.fill("feature/" + "a".repeat(175));
+  await expect(page.getByRole("alert")).toBeVisible();
+  await fits(page);
+  await ref.fill("4968138");
+  await button(page, "Pin for agents").click();
+  await expect(button(page, "Pinned")).toBeVisible();
+  const trigger = button(page, "Integrations");
+  await trigger.click();
+  const claude = page.getByRole("tab", { name: "Claude Code" });
+  await page.getByRole("tab", { name: "Codex" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(claude).toHaveAttribute("aria-selected", "true");
+  await expect(
+    page.getByRole("checkbox", { name: "Share .mcp.json" }),
+  ).not.toBeChecked();
+  await page.keyboard.press("ArrowLeft");
+  await accessible(page);
+  await button(page, "Review changes").click();
+  await expect(page.getByText(".codex/config.toml")).toBeVisible();
+  await button(page, "Back").click();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await trigger.click();
+  await button(page, "Review changes").click();
+  await button(page, "Confirm changes").click();
+  await expect(
+    page.getByRole("heading", { name: "Connection test" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Test completed").locator("[aria-label=Yes]"),
+  ).toHaveCount(1);
+  await button(page, "Manage").click();
+  await button(page, "Review changes").click();
+  await button(page, "Confirm removal").click();
+  await expect(
+    page.getByText("MCP installed").locator("[aria-label=No]"),
+  ).toHaveCount(1);
+  await button(page, "Done").click();
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog", { name: "Run history" })).toBeVisible();
+  await page.keyboard.press("Escape");
+});
+test("background moves only with permission and can be paused", async ({
+  page,
+}) => {
+  await button(page, "View example").click();
+  const canvas = page.locator("canvas.contours");
+  const frame = () => canvas.evaluate((el) => el.toDataURL());
+  await expect(button(page, "Pause background")).toBeVisible();
+  const first = await frame();
+  await expect.poll(async () => first !== (await frame())).toBe(true);
+  await button(page, "Pause background").click();
+  await expect(button(page, "Resume background")).toBeVisible();
+  await page.waitForTimeout(100);
+  const paused = await frame();
+  await page.waitForTimeout(260);
+  expect((await frame()) === paused).toBe(true);
+  await button(page, "Resume background").click();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(button(page, "Pause background")).toHaveCount(0);
+  await expect(page.locator(".compare")).toHaveCSS("animation-name", "none");
+});
+for (const width of [360, 768, 1024, 1440, 720]) {
+  test("paired evidence at " + width + " CSS pixels", async ({ page }) => {
+    await page.setViewportSize({ width, height: width === 720 ? 450 : 820 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await fits(page);
+    await button(page, "View example").click();
+    await expect(
+      page.getByRole("heading", { name: "Wholesale checkout" }),
+    ).toBeVisible();
+    await fits(page);
+    await expect(page.locator(".stat strong")).toHaveText([
+      "$90.00",
+      "$100.00",
+    ]);
+    await expect(page.locator(".mismatch")).toHaveCSS("box-shadow", /2px/);
+    await expect(page.getByRole("tablist")).toHaveCount(width <= 760 ? 1 : 0);
+    if (width <= 760)
+      await page.getByRole("tab", { name: "Candidate" }).click();
+    await button(page, "Previous step").click();
+    await expect(page.locator(".stepper")).toContainText("Review");
+    await button(page, "Next step").click();
+    const evidence = button(page, "View evidence");
+    await evidence.click();
+    await expect(page.getByRole("dialog", { name: "Save" })).toBeVisible();
+    await page.getByRole("tab", { name: "Rule" }).click();
+    await expect(page.getByText("checkout/v1")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(evidence).toBeFocused();
+    if (width === 360 || width === 1024) await accessible(page);
+  });
+}
+test("200% zoom keeps both totals and the active step legible in grayscale", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addStyleTag({ content: "html { zoom: 2; filter: grayscale(1) }" });
+  await button(page, "View example").click();
+  await fits(page);
+  const values = page.locator(".stat strong");
+  await expect(values).toHaveText(["$90.00", "$100.00"]);
+  const a = await values.first().boundingBox(),
+    b = await values.last().boundingBox();
+  expect(a.x + a.width).toBeLessThan(b.x);
+  await expect(page.locator(".mismatch")).toHaveCSS("box-shadow", /2px/);
+  await button(page, "View evidence").click();
+  await expect(page.getByRole("dialog", { name: "Save" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(button(page, "View evidence")).toBeFocused();
+});
+async function menu(page, name) {
+  await button(page, "More options").click();
+  await page.getByRole("menuitem", { name, exact: true }).click();
+}
+test("portable report and machine-readable evidence open offline", async ({
+  page,
+  context,
+}) => {
+  await button(page, "View example").click();
+  await menu(page, "Run report");
+  await expect(page.getByRole("heading", { name: "Run report" })).toBeVisible();
+  await accessible(page);
+  await context.setOffline(true);
+  const [json] = await Promise.all([
+    page.waitForEvent("download"),
+    menu(page, "Export JSON"),
+  ]);
+  const data = JSON.parse(await readFile(await json.path(), "utf8"));
+  expect(data.result.cases[0].first_difference.actual).toBe(10000);
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    button(page, "Export report").click(),
+  ]);
+  const report = test.info().outputPath("review.html");
+  await file.saveAs(report);
+  const html = await readFile(report, "utf8");
+  expect(
+    html.includes(
+      new URLSearchParams(new URL(url).hash.slice(1)).get("session"),
+    ),
+  ).toBe(false);
+  await page.goto(pathToFileURL(report).href);
+  await expect(
+    page.getByText("Save · Amount · $90.00 → $100.00"),
+  ).toBeVisible();
+  await expect(page.locator("script")).toHaveCount(0);
+  await expect(page.getByText("Font licenses")).toBeVisible();
+});
+
+test("live checkout, interrupted connection, linked rerun and cancellation", async ({
+  page,
+  context,
+}) => {
+  test.skip(
+    process.env.BISIM_VIEWER_E2E !== "1",
+    "Requires the trusted checkout runtime",
+  );
+  test.setTimeout(290000);
+  await button(page, "Open project").click();
+  await page.getByRole("checkbox", { name: "Retail checkout" }).click();
+  await button(page, "Run comparison").click();
+  await expect(button(page, "Cancel run")).toBeVisible({ timeout: 35000 });
+  const original = page.url().split("#run/")[1];
+  expect(original).toMatch(/^[0-9a-f]{32}$/);
+  await context.setOffline(true);
+  await expect(page.getByRole("status")).toContainText("Disconnected");
+  await expect(button(page, "Cancel run")).toBeDisabled();
+  await context.setOffline(false);
+  await expect(page.getByRole("status")).not.toContainText("Disconnected");
+  await page.reload();
+  await expect(page.locator(".stat strong")).toHaveText(["$90.00", "$100.00"], {
+    timeout: 170000,
+  });
+  await menu(page, "Run report");
+  await expect(page.getByText("Omitted")).toBeVisible();
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    button(page, "Export report").click(),
+  ]);
+  const report = await readFile(await file.path(), "utf8");
+  expect(report.includes(original)).toBe(true);
+  expect(report.includes("POST")).toBe(true);
+  expect(report.includes("folder")).toBe(false);
+  await button(page, "Run again").click();
+  await button(page, "Cancel run").click({ timeout: 30000 });
+  await expect(page.getByRole("heading", { name: "Run report" })).toBeVisible({
+    timeout: 40000,
+  });
+  await expect(page.getByText(/^Cancelled ·/)).toBeVisible();
+  await page.getByText("Reproduce").click();
+  await button(page, "Parent " + original.slice(0, 8)).click();
+  await expect(page.getByText("Save · Regression")).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await page.getByRole("combobox").fill(original);
+  await expect(page.getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Wholesale checkout" }),
+  ).toBeVisible();
+});
