@@ -102,8 +102,11 @@ def _passed(row, flows):
 def _prompt(scope, key):
     return (
         f"In this project, run bisim proposal {scope[0]} {scope[1]} {key} --json. "
-        "Fix only the returned source. Pipe the complete replacement file as UTF-8 "
-        "to the same command with --submit. Do not edit project files or apply changes."
+        f"The failing purchase goes through {scope[1].title()}, Review, Back, Review, "
+        "then Confirm purchase. Save exactly one order for 9000 cents wholesale or "
+        "10000 cents retail. Fix only the returned source, which may differ from disk. "
+        "Pipe the complete UTF-8 replacement with its final newline to the same command "
+        "with --submit. Do not edit files, apply changes or run purchases. Bisim will test it."
     )
 
 

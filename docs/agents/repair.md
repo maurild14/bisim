@@ -29,7 +29,7 @@ To exercise application, use a disposable clone checked out at the candidate rev
 
 ## Client handoff
 
-The viewer supplies a fixed task with three opaque arguments. The client runs these commands from the selected Git root with the same installed verifier and private state home. The second command reads the complete replacement on standard input. Keep the final newline. Do not pass source on the command line.
+The task describes the purchase sequence, including Back, and the expected wholesale and retail orders. It identifies the run, flow and attempt. The client runs these commands from the selected Git root with the same installed verifier and private state home. The returned source belongs to the candidate revision and may differ from the working copy. The second command reads the complete replacement on standard input. Keep the final newline. Do not pass source on the command line.
 
 ```sh
 bisim proposal RUN_ID wholesale ATTEMPT_ID --json

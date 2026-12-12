@@ -143,6 +143,11 @@ class RepairTests(Project):
     def test_handoff_exposes_only_the_previewed_file_and_failure(self):
         preview = self.request("repairpreview", **CHOICE)
         key = self.start()
+        prompt = self.request("repairs")["attempts"][0]["prompt"]
+        self.assertIn(f"bisim proposal {self.scope[0]} wholesale {key} --json", prompt)
+        self.assertIn("Wholesale, Review, Back, Review, then Confirm purchase", prompt)
+        self.assertIn("--submit", prompt)
+        self.assertNotIn(self.before.decode(), prompt)
         task = self.proposal(key)
         self.assertEqual(
             task, {**CHOICE, "source": self.before.decode(), "failure": preview["failure"]}
