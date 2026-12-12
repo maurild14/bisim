@@ -96,3 +96,19 @@ class ConnectionTests(TestCase):
         configure(self.root, "codex", "skill", confirm=True)
         configure(self.root, "codex", "skill", confirm=True, remove=True)
         self.assertTrue((self.root / ".agents/skills/bisim/SKILL.md").is_file())
+
+    def test_upgrade_only_replaces_a_recognized_owned_skill_after_confirmation(self):
+        path = self.root / ".agents/skills/bisim/SKILL.md"
+        configure(self.root, "codex", "skill", confirm=True)
+        before = path.read_bytes()
+        with patch("bisim.installation._SKILL", before + b"New instructions.\n"):
+            preview = configure(self.root, "codex", "skill")
+            self.assertEqual(preview["action"], "update")
+            self.assertEqual(path.read_bytes(), before)
+            configure(self.root, "codex", "skill", confirm=True)
+            self.assertNotEqual(path.read_bytes(), before)
+            self.assertEqual(configure(self.root, "codex", "skill")["action"], "unchanged")
+        path.write_bytes(before + b"Manual edit.\n")
+        with self.assertRaises(ConfigurationError):
+            configure(self.root, "codex", "skill", confirm=True)
+        self.assertTrue(path.read_bytes().endswith(b"Manual edit.\n"))

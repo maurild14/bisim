@@ -41,7 +41,7 @@ def configure(
     confirm: bool = False,
     read_only: bool = False,
 ) -> dict:
-    from .installation import plan_change
+    from .installation import plan_change, skill_digest
 
     path = _record(root, client, method)
     receipt = _receipt(path)
@@ -57,7 +57,7 @@ def configure(
     if remove and confirm and method == "mcp":
         # A manual edit can prevent file removal. Still cut off every open pipe.
         revoke(root, client, confirm=True)
-    change = plan_change(root, client, method, shared, remove, owned)
+    change = plan_change(root, client, method, shared, remove, owned, receipt.get("digest"))
     report = {
         "client": client,
         "client_found": bool(shutil.which(client)),
@@ -68,6 +68,8 @@ def configure(
         "confirmed": confirm,
     }
     record = {"owned": owned or change.action == "install", "shared": shared}
+    if method == "skill":
+        record["digest"] = skill_digest()
     if method == "mcp":
         report["command"] = ["bisim", "mcp", "--client", client, "--engine", __version__]
         prior = receipt.get("grant") or {}
