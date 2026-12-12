@@ -368,6 +368,7 @@ test("live checkout, interrupted connection, linked rerun and cancellation", asy
   expect(report.includes(original)).toBe(true);
   expect(report.includes("POST")).toBe(true);
   expect(report.includes("folder")).toBe(false);
+  expect(report).toContain("--target same-store");
   await button(page, "Run again").click();
   await button(page, "Cancel run").click({ timeout: 30000 });
   await expect(page.getByRole("heading", { name: "Run report" })).toBeVisible({

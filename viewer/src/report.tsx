@@ -322,7 +322,7 @@ export function command({ plan, repair }: Run) {
   if (plan.candidate) {
     args.push(
       "--target",
-      plan.candidate.router === "flask" ? "flask" : "same-folder",
+      plan.candidate.router === "flask" ? "flask" : "same-store",
     );
     args.push(
       ...(plan.candidate.revision.startsWith("worktree:")

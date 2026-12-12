@@ -110,7 +110,7 @@ def parser() -> Parser:
         if command in ("init", "compare"):
             cmd.add_argument(
                 "--target",
-                choices=("flask", "same-folder"),
+                choices=("flask", "same-store"),
                 help="Use the bundled Python / Flask candidate or the reference store path",
             )
         if command == "init":
@@ -184,7 +184,7 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
         settings = defaults(reg.path.parent)
         if getattr(args, "target", None) == "flask":
             settings["candidate_folder"] = FLASK_STORE
-        elif getattr(args, "target", None) == "same-folder" or args.store:
+        elif getattr(args, "target", None) == "same-store" or args.store:
             settings.pop("candidate_folder", None)
         for key, value in [
             ("folder", args.store),

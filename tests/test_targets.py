@@ -65,7 +65,7 @@ class TargetTests(unittest.TestCase):
             self.review.dispatch("repeat", {"id": key, "request": "a" * 32}),
         ]:
             self.assertEqual(registry.get(repeat["id"])["plan"], plan)
-        other = self.cli("compare", "--target", "same-folder", "--defer")
+        other = self.cli("compare", "--target", "same-store", "--defer")
         self.assertEqual(registry.get(other["id"])["plan"]["candidate"]["router"], "app")
 
     @patch("bisim.cli.launch")

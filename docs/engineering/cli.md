@@ -42,7 +42,7 @@ Set `--project PATH` before the command to select another compatible Git checkou
 
 Without a profile, supply `--reference`. The default candidate is `HEAD`. The store defaults to `examples/store`. The `--store` option selects a relative directory with the same [supported source layout](../../bisim/source.py). Use `--without-reader reference` or `--without-reader candidate` to test incomplete evidence.
 
-The Flask target resolves the candidate in `examples/python-store`. Use `--target same-folder` to compare both sides in the reference folder again. An explicit `--store` also selects that folder on both sides unless combined with `--target flask`. A repeat uses the original paths even if the profile changed. A migration check requires a new plan to rerun.
+The Flask target resolves the candidate in `examples/python-store`. Use `--target same-store` to compare both sides in the reference folder again. An explicit `--store` also selects that folder on both sides unless combined with `--target flask`. A repeat uses the original paths even if the profile changed. A migration check requires a new plan to rerun.
 
 Capture, compare, and repeat accept `--defer` and `--request-id KEY`. Pick a non-sensitive key per intended request. An identical retry returns the registered ID. Changing the plan or parent with the same key is an error. A deferred request starts a separate local worker and returns a receipt.
 

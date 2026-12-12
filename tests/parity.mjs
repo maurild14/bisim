@@ -87,6 +87,14 @@ async function check(browser) {
   assert.deepEqual(await totals.allTextContents(), ["$90.00", "$90.00"]);
   await page.getByRole("button", { name: "Next step" }).click();
   assert.deepEqual(await totals.allTextContents(), ["$90.00", saved]);
+  await page.getByRole("button", { name: "More options" }).click();
+  await page.getByRole("menuitem", { name: "Run report" }).click();
+  await page.getByText("Reproduce", { exact: true }).click();
+  const target = flask ? "flask" : "same-store";
+  assert.equal(
+    await page.locator("details[open] > code").textContent(),
+    `bisim compare --reference ${report.plan.reference.revision} --target ${target} --candidate ${report.plan.candidate.revision} --flow wholesale`,
+  );
   assert.equal(unexpected, false);
 }
 
