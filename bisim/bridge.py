@@ -174,7 +174,7 @@ def invoke(access: Access, name: str, arguments: dict) -> dict:
         return _status(access, registry, inputs)
     row, _ = registry.owned_run(inputs.run_id, access.owner)
     if name == "cancel_comparison":
-        return _summary(registry.cancel(inputs.run_id))
+        return _summary(registry.cancel(inputs.run_id, actor="mcp"))
     if name == "repeat_comparison":
         return _queue(access, registry, inputs, row)
     result = row["result"] or {}

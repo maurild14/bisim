@@ -1,0 +1,105 @@
+"""Run retention, visibility, and safe recovery independent of the transport."""
+
+import json
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from bisim.registry import Registry, RegistryError
+
+DAY = 86400
+
+
+class LifecycleTests(unittest.TestCase):
+    def setUp(self):
+        home = TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        self.home = Path(home.name)
+        self.reg = Registry(self.home)
+        self.plan = {"flows": ["retail"], "engine": "0.2.0"}
+
+    def test_local_cursors_are_exclusive_and_recover_in_bounded_pages(self):
+        row, _ = self.reg.register(self.plan)
+        key = row["id"]
+        self.reg.claim(key)
+        for index in range(21):
+            self.reg.progress(key, f"stage-{index}")
+        self.reg.finish(key, {}, 0)
+        current, events = self.reg.status(key)
+        self.assertEqual(current["state"], "finished")
+        self.assertEqual(len(events), 16)
+        _, rest = Registry(self.home).status(key, events[-1]["sequence"])
+        self.assertEqual([e["sequence"] for e in events + rest], list(range(1, 25)))
+        self.assertEqual(rest[-1]["stage"], "finished")
+        self.assertEqual(self.reg.status(key, 24), (current, []))
+        for after in (-1, True, "4", 2**64):
+            with self.assertRaises(RegistryError):
+                self.reg.status(key, after)
+
+    def test_auditing_uses_only_fixed_fields_and_public_actor_roles(self):
+        marker = "synthetic-private-value"
+        row, _ = self.reg.register(self.plan, marker, actor="viewer")
+        key = row["id"]
+        self.reg.claim(key)
+        self.reg.finish(key, {"private": marker}, 0)
+        self.reg.audit(key, "read")
+        self.reg.audit(key, "export", actor="cli")
+        self.reg.audit(key, "deny")
+        with self.assertRaises(RegistryError):
+            self.reg.audit(key, marker)
+        with self.assertRaises(RegistryError):
+            self.reg.audit(key, "read", actor=marker)
+        self.reg.purge(key)
+        history = self.reg.history(key)
+        self.assertEqual(history[0]["actor"], "viewer")
+        self.assertEqual(
+            [event["action"] for event in history],
+            ["queued", "running", "finished", "read", "export", "deny", "purged"],
+        )
+        self.assertEqual(history[4]["destination"], "file")
+        self.assertEqual(history[5]["outcome"], "denied")
+        self.assertNotIn(marker, json.dumps(history))
+
+    def test_automatic_expiry_revokes_agent_and_operator_evidence_then_metadata(self):
+        with patch("time.time", return_value=1000) as clock:
+            row, _ = self.reg.register(self.plan, "same", owner="one")
+            key = row["id"]
+            self.reg.claim(key)
+            self.reg.finish(key, {"test": "synthetic-marker"}, 0)
+            clock.return_value += 7 * DAY - 1
+            self.assertEqual(self.reg.get(key)["result"]["test"], "synthetic-marker")
+            clock.return_value += 1
+            expired, events = self.reg.owned_run(key, "one")
+            self.assertEqual((expired["state"], expired["exit_code"]), ("purged", 2))
+            self.assertEqual(events[-1]["stage"], "expired")
+            self.assertIsNone(expired["result"])
+            self.assertEqual(self.reg.register(self.plan, "same", owner="one"), (expired, False))
+            self.assertNotIn(b"synthetic-marker", self.reg.path.read_bytes())
+            child, _ = self.reg.register(self.plan, "new", key, owner="one")
+            self.reg.cancel(child["id"])
+            clock.return_value += 23 * DAY
+            with self.assertRaises(RegistryError):
+                self.reg.get(key)
+            self.assertNotIn(key.encode(), self.reg.path.read_bytes())
+            self.assertEqual(len(self.reg.owned_runs("one")), 1)
+            self.assertIsNone(self.reg.get(child["id"])["parent_id"])
+            with self.assertRaises(RegistryError):
+                self.reg.history(key)
+
+    def test_waiting_agent_jobs_renew_while_worker_remains_responsive(self):
+        with patch("time.time", return_value=1000) as clock:
+            self.reg.poll_worker("one", "grant", "token")
+            keys = [
+                self.reg.register(self.plan, req, owner="one", grant="grant")[0]["id"]
+                for req in ("first", "second", "third")
+            ]
+            self.reg.claim(keys[0])
+            for _ in range(110):
+                clock.return_value += 9
+                self.reg.progress(keys[0], "evaluating")
+                self.assertEqual(self.reg.poll_worker("one", "grant", "token"), keys[1])
+            self.assertEqual(self.reg.get(keys[2])["state"], "queued")
+            self.reg.finish(keys[0], {}, 0)
+            self.assertTrue(self.reg.claim(keys[1]))
+            self.assertFalse(self.reg.claim(keys[2]))

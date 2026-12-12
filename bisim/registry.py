@@ -10,6 +10,11 @@ import time
 from contextlib import closing, contextmanager
 from pathlib import Path
 
+from . import __version__
+
+EVIDENCE_TTL = 7 * 86400
+METADATA_TTL = 30 * 86400
+
 
 class RegistryError(RuntimeError):
     """A registry failure safe to present without exposing private inputs."""
@@ -51,6 +56,20 @@ CREATE TABLE IF NOT EXISTS events (
     stage TEXT NOT NULL,
     PRIMARY KEY(run_id, sequence)
 );
+CREATE TABLE IF NOT EXISTS retention (
+    run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS completed ON runs(finished_at) WHERE finished_at IS NOT NULL;
+CREATE TABLE IF NOT EXISTS audit (
+    run_id TEXT REFERENCES runs(id) ON DELETE CASCADE,
+    at REAL NOT NULL,
+    actor TEXT NOT NULL,
+    action TEXT NOT NULL,
+    destination TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    engine TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS audit_by_run ON audit(run_id, at);
 CREATE TRIGGER IF NOT EXISTS run_registered AFTER INSERT ON runs
 BEGIN
     INSERT INTO events VALUES (NEW.id, 1, NEW.stage);
@@ -60,6 +79,17 @@ WHEN NEW.stage != OLD.stage
 BEGIN
     INSERT INTO events SELECT NEW.id, coalesce(max(sequence), 0) + 1, NEW.stage
         FROM events WHERE run_id = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS audit_state AFTER UPDATE OF state ON runs
+WHEN NEW.state != OLD.state
+BEGIN
+    INSERT INTO audit VALUES (
+        NEW.id, NEW.updated_at,
+        CASE WHEN NEW.stage IN ('interrupted', 'expired') THEN 'policy'
+             WHEN NEW.state = 'purged' THEN 'cli' ELSE 'worker' END,
+        CASE WHEN NEW.stage IN ('interrupted', 'expired') THEN NEW.stage ELSE NEW.state END,
+        'private', NEW.state, bisim_version()
+    );
 END;
 """
 
@@ -91,6 +121,53 @@ def _get(db: sqlite3.Connection, run_id: str) -> dict:
     if row is None:
         raise RegistryError("Run not found in this project.")
     return _decode(row)
+
+
+def _record(db, now, run_id, actor, action):
+    destination = "private"
+    if action == "read":
+        destination = actor
+    elif action == "export":
+        destination = "file"
+    outcome = "denied" if action == "deny" else "allowed"
+    db.execute(
+        "INSERT INTO audit VALUES (?,?,?,?,?,?,?)",
+        (run_id, now, actor, action, destination, outcome, __version__),
+    )
+
+
+def _retire(db: sqlite3.Connection, now: float) -> None:
+    # Legacy records predate the automatic policy and were promised manual
+    # retention. Only records registered under the new policy opt in.
+    db.execute(
+        """UPDATE runs SET state='purged', stage='expired', result=NULL,
+           updated_at=?, exit_code=2
+           WHERE finished_at <= ? AND state!='purged' AND id IN (SELECT run_id FROM retention)""",
+        (now, now - EVIDENCE_TTL),
+    )
+    expired = db.execute(
+        """SELECT id FROM runs WHERE finished_at <= ? AND id IN (SELECT run_id FROM retention)""",
+        (now - METADATA_TTL,),
+    ).fetchall()
+    for (key,) in expired:
+        # Preserve the child's decision after its older parent has aged out.
+        db.execute("UPDATE runs SET parent_id=NULL WHERE parent_id=?", (key,))
+        db.execute("DELETE FROM agent_runs WHERE id=?", (key,))
+        db.execute("DELETE FROM events WHERE run_id=?", (key,))
+        db.execute("DELETE FROM runs WHERE id=?", (key,))
+    db.execute("DELETE FROM audit WHERE at <= ?", (now - METADATA_TTL,))
+
+
+def _status(db, run_id: str, after: int) -> tuple[dict, list[dict]]:
+    if type(after) is not int or not 0 <= after < 2**53:
+        raise RegistryError("Expected a valid event sequence.")
+    row = _get(db, run_id)
+    events = db.execute(
+        """SELECT sequence, stage FROM events WHERE run_id = ? AND sequence > ?
+           ORDER BY sequence LIMIT 16""",
+        (run_id, after),
+    )
+    return row, [dict(event) for event in events]
 
 
 class Registry:
@@ -126,9 +203,12 @@ class Registry:
         try:
             with closing(sqlite3.connect(self.path)) as db, db:
                 db.row_factory = sqlite3.Row
+                db.create_function("bisim_version", 0, lambda: __version__)
                 db.execute("PRAGMA foreign_keys = ON")
+                db.execute("PRAGMA secure_delete = ON")
                 db.execute("BEGIN IMMEDIATE")
                 now = time.time()
+                _retire(db, now)
                 db.execute(
                     """UPDATE runs SET
                         state = CASE WHEN cancel_requested THEN 'cancelled' ELSE 'error' END,
@@ -138,6 +218,12 @@ class Registry:
                        WHERE state IN ('queued', 'running') AND updated_at <= ?""",
                     (now, now, now - 15 * 60),
                 )
+                if db.total_changes:
+                    # A subsequent unavailable-ID or denied request must not
+                    # roll back the expiration which made that resource absent.
+                    db.commit()
+                    db.execute("BEGIN IMMEDIATE")
+                    now = time.time()
                 yield db, now
         except (sqlite3.Error, UnicodeError):
             raise RegistryError("Cannot access the private registry.") from None
@@ -150,7 +236,12 @@ class Registry:
         *,
         owner: str | None = None,
         grant: str | None = None,
+        actor: str = "cli",
     ) -> tuple[dict, bool]:
+        if actor not in ("cli", "viewer"):
+            raise RegistryError("Unknown registration source.")
+        if owner is not None:
+            actor = "mcp"
         encoded = _encode(plan)
         with self._transaction() as (db, now):
             key = None
@@ -165,6 +256,7 @@ class Registry:
                         self._require_owner(db, row["id"], owner)
                     if row["plan"] != encoded or row["parent_id"] != parent_id:
                         raise RegistryError("Request key already used for a different comparison.")
+                    _record(db, now, row["id"], actor, "retry")
                     return _decode(row), False
             if grant is not None and not self._ready(db, owner, grant, now):
                 raise RegistryError("Start bisim worker for this client in another terminal.")
@@ -181,6 +273,8 @@ class Registry:
             )
             if owner is not None:
                 db.execute("INSERT INTO agent_runs VALUES (?, ?)", (run_id, owner))
+            db.execute("INSERT INTO retention VALUES (?)", (run_id,))
+            _record(db, now, run_id, actor, "queued")
             return _get(db, run_id), True
 
     @staticmethod
@@ -236,6 +330,11 @@ class Registry:
                 raise RegistryError("A project worker is already active for this client.")
             elif worker["renewed"] <= now - 2:
                 db.execute("UPDATE workers SET renewed=? WHERE owner=?", (now, owner))
+                db.execute(
+                    """UPDATE runs SET updated_at=? WHERE state='queued' AND updated_at<=?
+                       AND id IN (SELECT id FROM agent_runs WHERE owner=?)""",
+                    (now, now - 60, owner),
+                )
             row = db.execute(
                 """SELECT runs.id FROM runs JOIN agent_runs USING(id)
                    WHERE owner=? AND state='queued' ORDER BY sequence LIMIT 1""",
@@ -250,14 +349,34 @@ class Registry:
                 self._cancel_pending(db, owner, now)
 
     def owned_run(self, run_id: str, owner: str, after: int = 0) -> tuple[dict, list[dict]]:
-        with self._transaction() as (db, _):
+        with self._transaction() as (db, now):
             self._require_owner(db, run_id, owner)
-            events = db.execute(
-                """SELECT sequence, stage FROM events WHERE run_id = ? AND sequence > ?
-                   ORDER BY sequence LIMIT 16""",
-                (run_id, after),
-            )
-            return _get(db, run_id), [dict(event) for event in events]
+            row, events = _status(db, run_id, after)
+            if row["result"] is not None:
+                _record(db, now, run_id, "mcp", "read")
+            return row, events
+
+    def status(self, run_id: str, after: int = 0) -> tuple[dict, list[dict]]:
+        """Atomically return a local operator's snapshot and next page of events."""
+        with self._transaction() as (db, _):
+            return _status(db, run_id, after)
+
+    def audit(self, run_id: str, action: str, actor: str = "viewer") -> None:
+        if action not in ("read", "export", "deny") or actor not in ("cli", "viewer", "mcp"):
+            raise RegistryError("Unknown audit operation.")
+        with self._transaction() as (db, now):
+            _get(db, run_id)
+            _record(db, now, run_id, actor, action)
+
+    def history(self, run_id: str) -> list[dict]:
+        with self._transaction() as (db, _):
+            _get(db, run_id)
+            return [
+                dict(row)
+                for row in db.execute(
+                    "SELECT * FROM audit WHERE run_id=? ORDER BY rowid", (run_id,)
+                )
+            ]
 
     def get(self, run_id: str) -> dict:
         with self._transaction() as (db, _):
@@ -322,11 +441,14 @@ class Registry:
             )
             return _get(db, run_id)
 
-    def cancel(self, run_id: str) -> dict:
+    def cancel(self, run_id: str, *, actor: str = "cli") -> dict:
+        if actor not in ("cli", "viewer", "mcp", "worker"):
+            raise RegistryError("Unknown cancellation source.")
         with self._transaction() as (db, now):
             row = _get(db, run_id)
             if row["exit_code"] is not None or row["cancel_requested"]:
                 return row
+            _record(db, now, run_id, actor, "cancel")
             if row["state"] == "queued":
                 db.execute(
                     """UPDATE runs SET state = 'cancelled', stage = 'cancelled',
@@ -349,7 +471,6 @@ class Registry:
                 raise RegistryError("Wait for the run to finish before deleting its evidence.")
             if row["state"] == "purged":
                 return row
-            db.execute("PRAGMA secure_delete = ON")
             db.execute(
                 """UPDATE runs SET state = 'purged', stage = 'purged', result = NULL,
                        exit_code = 2, updated_at = ? WHERE id = ?""",

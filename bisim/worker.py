@@ -47,7 +47,7 @@ def listen(root: Path, client: str) -> dict:
         finally:
             reg.stop_worker(access.owner, token)
             if active:
-                reg.cancel(active)
+                reg.cancel(active, actor="worker")
     return {"client": client, "worker": "stopped"}
 
 
