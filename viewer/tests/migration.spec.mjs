@@ -211,6 +211,8 @@ test.describe("live migration", () => {
       2,
     );
     await expect(button(page, "Accept results")).toBeDisabled();
+    await expect(page.getByText(/Candidate reader off/)).toBeVisible();
+    expect(new URL(page.url()).hash.startsWith("#migration/")).toBe(true);
     await capture(page, "missing");
     await button(page, "Reject results").click();
     await expect(

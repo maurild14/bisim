@@ -319,13 +319,17 @@ function RunReport({
 export function command({ plan, repair }: Run) {
   if (repair || plan.mode === "migration") return null;
   const args = ["bisim", plan.mode, "--reference", plan.reference.revision];
-  if (plan.candidate?.router === "flask") args.push("--target", "flask");
-  if (plan.candidate)
+  if (plan.candidate) {
+    args.push(
+      "--target",
+      plan.candidate.router === "flask" ? "flask" : "same-folder",
+    );
     args.push(
       ...(plan.candidate.revision.startsWith("worktree:")
         ? ["--worktree"]
         : ["--candidate", plan.candidate.revision]),
     );
+  }
   for (const f of plan.flows) args.push("--flow", f);
   for (const s of sides)
     if (plan[s] && !plan[s].reader) args.push("--without-reader", s);

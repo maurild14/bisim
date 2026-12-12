@@ -243,7 +243,16 @@ function outcome(item?: Case) {
 function problem(run: Run) {
   const failed = run.result?.cases?.find((item) => item.first_difference);
   const change = failed?.first_difference;
-  if (!failed || !change) return "Both flows need complete, passing evidence.";
+  if (!failed || !change) {
+    const missing = sides.filter((s) => !run.plan[s]?.reader);
+    if (missing.length === 2)
+      return "Both order readers are off. Stored totals are unverified.";
+    if (missing.length)
+      return title(missing[0]) + " reader off. Stored totals are unverified.";
+    if (run.state === "cancelled")
+      return "Cancelled. Reject the incomplete results to start a fresh plan.";
+    return "Both flows need complete, passing evidence.";
+  }
   const flow = title(failed.flow);
   if (
     change.field === "amount" &&
@@ -321,16 +330,22 @@ function Decision({
   useEffect(() => {
     if (busy) return;
     let live = true,
+      after = 0,
       timer: number;
     async function poll() {
       try {
         const next = await api<Plan>("migrationstatus", { id });
         if (!live) return;
+        // Status remains actionable even if a damaged report is withheld.
+        update(next);
         const reading = next.run_id
-          ? await api<{ run: Run }>("read", { id: next.run_id, after: 1 })
+          ? await api<{ run: Run; events: { sequence: number }[] }>("read", {
+              id: next.run_id,
+              after,
+            })
           : null;
         if (!live) return;
-        update(next);
+        after = reading?.events.at(-1)?.sequence ?? after;
         disconnect("");
         setRun(reading?.run);
         if (next.state === "accepted" || next.state === "rejected") return;
@@ -576,6 +591,10 @@ export function Migration({
 }) {
   const [plan, setPlan] = useState<Plan | null>();
   const [error, fail] = useState("");
+  useEffect(() => {
+    // Link to the persistent run. The task identifier stays out of the URL.
+    if (!link && plan?.run_id) location.replace("#migration/" + plan.run_id);
+  }, [link, plan?.run_id]);
   useEffect(() => {
     let live = true;
     api<Plan | null>("migrationstatus", link ? { run_id: link } : {}).then(
