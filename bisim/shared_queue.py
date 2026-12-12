@@ -25,10 +25,12 @@ LINK = 60
 WAIT = 900
 
 _SCHEMA = """
+CREATE TABLE IF NOT EXISTS active_engine (id INTEGER PRIMARY KEY CHECK(id=1), version TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY, owner BLOB NOT NULL, request BLOB NOT NULL, fingerprint BLOB NOT NULL,
     created REAL NOT NULL, state TEXT NOT NULL, finished REAL, plan BLOB, report BLOB,
-    runner BLOB, lease BLOB, expires REAL, link BLOB, deadline REAL, UNIQUE(owner, request)
+    runner BLOB, lease BLOB, expires REAL, link BLOB, deadline REAL, engine TEXT NOT NULL,
+    UNIQUE(owner, request)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS busy ON jobs(runner) WHERE state='running';
 CREATE TABLE IF NOT EXISTS spend (day INTEGER PRIMARY KEY, cents INTEGER NOT NULL);
@@ -80,8 +82,11 @@ def audit(db, job, now, actor, action):
 
 
 class Queue:
-    def __init__(self, directory: Path, scope: tuple[str, str], policy: Policy, key: bytes):
+    def __init__(
+        self, directory: Path, scope: tuple[str, str], policy: Policy, key: bytes, engine: str
+    ):
         self.policy = policy
+        self.engine = engine
         self.scope = digest(encode(scope))
         self.owners = {digest(self.scope + encode(member)) for member in policy.members}
         self.cipher = AESGCM(key)
@@ -111,7 +116,15 @@ class Queue:
                 tag = nonce + self.cipher.encrypt(nonce, b"", b"shared-queue-v1" + self.scope)
                 db.execute("INSERT INTO binding VALUES (1, ?)", (tag,))
             self._authenticate(db)
-            db.executescript(_SCHEMA)
+            db.executescript("BEGIN IMMEDIATE;\n" + _SCHEMA)
+            if "engine" not in {col[1] for col in db.execute("PRAGMA table_info(jobs)")}:
+                db.execute("ALTER TABLE jobs ADD COLUMN engine TEXT NOT NULL DEFAULT ''")
+            db.execute("INSERT OR REPLACE INTO active_engine VALUES (1,?)", (engine,))
+            db.execute(
+                """UPDATE jobs SET state='interrupted', finished=?, plan=NULL, lease=NULL
+                   WHERE state IN ('queued','running') AND engine!=?""",
+                (time.time(), engine),
+            )
 
     def _authenticate(self, db):
         try:
@@ -148,15 +161,21 @@ class Queue:
             db.execute("PRAGMA secure_delete=ON")
             db.execute("BEGIN IMMEDIATE")
             self._authenticate(db)
+            self._check_engine(db)
             now = time.time()
             self._retire(db, now)
             # A denied read must not undo an expiry or return expired evidence.
             if db.total_changes:
                 db.commit()
                 db.execute("BEGIN IMMEDIATE")
+                self._check_engine(db)
                 now = time.time()
                 self._retire(db, now)
             yield db, now
+
+    def _check_engine(self, db):
+        if not db.execute("SELECT 1 FROM active_engine WHERE version=?", (self.engine,)).fetchone():
+            raise PermissionError("The coordinator engine changed. Restart this worker.")
 
     def _retire(self, db, now):
         db.execute(

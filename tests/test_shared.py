@@ -295,6 +295,27 @@ class SharedTests(LocalPool):
         with self.assertRaises(PermissionError):
             self.read(job)
 
+    def test_engine_restart_interrupts_old_leases_and_unblocks_new_work(self):
+        first, queued = self.submit(), self.submit("waiting")
+        lease = self.pool.claim(STORE, self.runner)
+        previous = self.pool
+        with (
+            patch("bisim.shared.__version__", "999.0.0"),
+            patch("bisim.project.__version__", "999.0.0"),
+        ):
+            self.pool = self.restart()
+            with self.assertRaises(PermissionError):
+                self.pool.renew(STORE, self.runner, lease)
+            with self.assertRaises(PermissionError):
+                self.pool.finish(STORE, self.runner, lease, observations())
+            self.assertEqual(self.status(first), "interrupted")
+            self.assertEqual(self.status(queued), "interrupted")
+            current = self.submit("approved")
+            self.assertTrue(run_once(self.pool, STORE, self.backup, ROOT))
+            self.assertEqual(self.read(current)["plan"]["engine"], "999.0.0")
+        with self.assertRaises(PermissionError):
+            previous.finish(STORE, self.runner, lease, observations())
+
     def test_only_pinned_flask_source_reaches_the_candidate(self):
         with self.assertRaises(ValueError):
             self.submit(fixture="HEAD")

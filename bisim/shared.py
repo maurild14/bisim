@@ -80,7 +80,9 @@ class LocalCoordinator:
             if not org or not project or org not in keys or runners.intersection(policy.runners):
                 raise ConfigurationError("Invalid project or reused runner identity.")
             runners.update(policy.runners)
-            self._queues[scope] = Queue(private_directory(self._root), scope, policy, keys[org])
+            self._queues[scope] = Queue(
+                private_directory(self._root), scope, policy, keys[org], __version__
+            )
 
     def _member(self, scope, proof):
         queue = self._queues.get(scope)
@@ -116,6 +118,7 @@ class LocalCoordinator:
             candidate_folder=config.get("candidate_folder"),
         )
         plan = public_report({"plan": plan})["plan"]
+        _allow(plan["engine"] == queue.engine == __version__)
         key = digest(owner + encode(request))
         fingerprint = digest(encode(plan))
         with queue.transaction() as (db, now):
@@ -129,9 +132,17 @@ class LocalCoordinator:
             queue.admit(db, now)
             job = secrets.token_hex(16)
             db.execute(
-                """INSERT INTO jobs(id,owner,request,fingerprint,created,state,plan)
-                          VALUES (?,?,?,?,?,'queued',?)""",
-                (job, owner, key, fingerprint, now, queue.seal(job, owner, "plan", plan)),
+                """INSERT INTO jobs(id,owner,request,fingerprint,created,state,plan,engine)
+                          VALUES (?,?,?,?,?,'queued',?,?)""",
+                (
+                    job,
+                    owner,
+                    key,
+                    fingerprint,
+                    now,
+                    queue.seal(job, owner, "plan", plan),
+                    queue.engine,
+                ),
             )
             audit(db, job, now, owner, "submit")
             return job
@@ -184,7 +195,10 @@ class LocalCoordinator:
             if not row:
                 return None
             plan = queue.open(row, "plan")
-            _allow(plan["engine"] == __version__ and digest(encode(plan)) == row["fingerprint"])
+            _allow(
+                plan["engine"] == row["engine"] == __version__
+                and digest(encode(plan)) == row["fingerprint"]
+            )
             secret = secrets.token_bytes(32)
             db.execute(
                 """UPDATE jobs SET state='running', runner=?, lease=?, expires=? WHERE id=?""",
@@ -200,7 +214,11 @@ class LocalCoordinator:
                             AND state='running' AND expires>?""",
             (lease.job, runner, digest(lease.secret), now),
         ).fetchone()
-        _allow(row and digest(encode(lease.plan)) == row["fingerprint"])
+        _allow(
+            row
+            and lease.plan.get("engine") == row["engine"] == __version__
+            and digest(encode(lease.plan)) == row["fingerprint"]
+        )
         return row
 
     def renew(self, scope, key, lease):
