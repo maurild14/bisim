@@ -1,0 +1,167 @@
+"""Strictly scoped tools over the same plans and workers as the terminal."""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import __version__
+from .connections import Access
+from .coordinator import FLOWS
+from .project import STEPS, make_plan, resolve
+from .registry import Registry
+from .sandbox import Sandbox
+from .source import ConfigurationError
+from .worker import launch
+
+Flow = Literal["wholesale", "retail"]
+Key = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")]
+Revision = Annotated[str, Field(pattern=r"^[a-f0-9]{40}([a-f0-9]{24})?$")]
+
+
+class Empty(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class Start(Empty):
+    request_id: Key
+    flows: list[Flow] = Field(min_length=1, max_length=2)
+    reference: Revision | None = None
+    candidate: Revision | None = None
+
+
+class Run(Empty):
+    run_id: str = Field(pattern="^[a-f0-9]{32}$")
+
+
+class Status(Run):
+    after: int = Field(0, ge=0, le=2**53 - 1)
+
+
+class Explain(Run):
+    flow: Flow
+
+
+class Repeat(Run):
+    request_id: Key
+
+
+# The same schemas validate invocations and describe the interface to clients.
+TOOLS = {
+    "get_capabilities": (Empty, "Inspect the pinned revisions, permissions and limits.", False),
+    "list_flows": (Empty, "List checkout flows and required evidence.", False),
+    "list_runs": (Empty, "Recover up to ten recent run IDs for this connection.", False),
+    "get_status": (Status, "Read progress after an event sequence, coverage and verdict.", False),
+    "explain_difference": (Explain, "Read the first difference for one flow in USD cents.", False),
+    "start_comparison": (Start, "Queue the selected flows. Retry with the same request ID.", True),
+    "repeat_comparison": (Repeat, "Repeat the same plan on request with a fresh request ID.", True),
+    "cancel_comparison": (Run, "Request cancellation of one owned run. Safe to repeat.", True),
+}
+
+
+def inventory(access: Access) -> list[dict]:
+    return [
+        {
+            "name": name,
+            "description": description,
+            "inputSchema": model.model_json_schema(),
+            "annotations": {"readOnlyHint": not write, "openWorldHint": False},
+        }
+        for name, (model, description, write) in TOOLS.items()
+        if not (write and access.read_only)
+    ]
+
+
+def _summary(row: dict) -> dict:
+    return {
+        "run_id": row["id"],
+        **{k: row[k] for k in ("parent_id", "state", "stage", "exit_code", "cancel_requested")},
+    }
+
+
+def _queue(access, registry, inputs, prior=None):
+    if prior:
+        flows = prior["plan"]["flows"]
+    else:
+        flows = inputs.flows
+        if len(set(flows)) != len(flows):
+            raise ConfigurationError("Select each flow once.")
+        for side in ("reference", "candidate"):
+            if getattr(inputs, side) not in (None, access.profile[side]):
+                raise ConfigurationError("Revision outside the approved project profile.")
+    sources = resolve(access.root, access.profile)
+    plan = make_plan(sources, access.profile["folder"], "compare", flows, [], Sandbox().diagnose())
+    if prior and prior["plan"] != plan:
+        raise ConfigurationError("Plan changed. Request a fresh comparison.")
+    access.check(write=True)
+    row, created = registry.register(
+        plan, inputs.request_id, prior["id"] if prior else None, owner=access.owner
+    )
+    if created:
+        launch(access.root, registry, row["id"])
+    return _summary(row)
+
+
+def invoke(access: Access, name: str, arguments: dict) -> dict:
+    model, _, write = TOOLS[name]
+    access.check(write=write)
+    inputs = model.model_validate(arguments)
+    if name == "get_capabilities":
+        return {
+            "engine": __version__,
+            "client": access.client,
+            "project": access.path.parent.name[:16],
+            "revisions": {side: access.profile[side] for side in ("reference", "candidate")},
+            "permissions": [entry["name"] for entry in inventory(access)],
+            "limits": {"active": 1, "recent_runs": 10, "max_reply_bytes": 16384},
+            "evidence": ["review", "confirmation", "orders", "screenshot_digest_match"],
+        }
+    if name == "list_flows":
+        return {
+            "flows": [
+                {"flow": flow, "steps": STEPS, "required": ["review", "confirmation", "sqlite"]}
+                for flow in FLOWS
+            ]
+        }
+    registry = Registry(access.path.parent)
+    if name == "list_runs":
+        return {"runs": [_summary(row) for row in registry.owned_runs(access.owner)]}
+    if name == "start_comparison":
+        return _queue(access, registry, inputs)
+    row, events = registry.owned_run(inputs.run_id, access.owner, getattr(inputs, "after", 0))
+    if name == "cancel_comparison":
+        return _summary(registry.cancel(inputs.run_id))
+    if name == "repeat_comparison":
+        return _queue(access, registry, inputs, row)
+    result = row["result"] or {}
+    if name == "get_status":
+        return {
+            **_summary(row),
+            "events": events,
+            **{k: result.get(k) for k in ("verdict", "reason", "coverage", "first_difference")},
+        }
+    case = next((case for case in result.get("cases", []) if case["flow"] == inputs.flow), None)
+    if not case:
+        raise ConfigurationError("No evidence available for that flow.")
+    diff = case["first_difference"]
+    preceding = STEPS[:4] if diff and diff["step"] == "Save" else STEPS[:3] if diff else []
+    return {
+        **_summary(row),
+        "preceding_steps": preceding,
+        "unit": "USD cents for money",
+        "evidence_refs": [
+            f"cases/{inputs.flow}/{side}"
+            for side, observation in case["evidence"].items()
+            if observation
+        ],
+        **{
+            k: case[k]
+            for k in (
+                "flow",
+                "verdict",
+                "reason",
+                "coverage",
+                "first_difference",
+                "screenshots_match",
+            )
+        },
+    }

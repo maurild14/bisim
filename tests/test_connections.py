@@ -63,6 +63,18 @@ class ConnectionTests(TestCase):
         with self.assertRaises(ConfigurationError):
             new.check()
 
+    def test_read_only_downgrade_preserves_history_and_invalidates_writer(self):
+        save_profile(private_directory(self.root), self.profile)
+        configure(self.root, "codex", "mcp", confirm=True)
+        writer = Access(self.root, "codex")
+        configure(self.root, "codex", "mcp", confirm=True, read_only=True)
+        reader = Access(self.root, "codex")
+        self.assertEqual(reader.owner, writer.owner)
+        with self.assertRaises(ConfigurationError):
+            writer.check()
+        with self.assertRaises(ConfigurationError):
+            reader.check(write=True)
+
     def test_an_unowned_registration_survives_disconnect(self):
         from bisim.installation import plan_change
 

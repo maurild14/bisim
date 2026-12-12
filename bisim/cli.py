@@ -1,15 +1,15 @@
-"""Phase 1 CLI. Machine mode emits one versioned object and no raw subprocess output."""
+"""Local verifier and project-scoped connections."""
 
 import argparse
 import json
 import os
 import shutil
-import subprocess
 import sys
 import time
 from pathlib import Path
 
 from . import __version__
+from .connections import CLIENTS, configure, revoke
 from .coordinator import FLOWS, execute
 from .project import (
     DEFAULT_STORE,
@@ -25,6 +25,7 @@ from .project import (
 from .registry import Registry, RegistryError
 from .sandbox import Sandbox
 from .source import ConfigurationError, project_root
+from .worker import launch
 
 
 class Parser(argparse.ArgumentParser):
@@ -46,7 +47,24 @@ def parser() -> Parser:
     cli.add_argument("--version", action="version", version=f"bisim {__version__}")
     cli.add_argument("--project", type=Path, default=Path.cwd(), help="Git checkout to verify")
     commands = cli.add_subparsers(dest="command", required=True)
-    commands.add_parser("doctor", help="Check Docker isolation and the browser runtime")
+    doctor = commands.add_parser("doctor", help="Check runtime or agent connectivity")
+    doctor.add_argument("--client", choices=CLIENTS, help="Probe a project connection")
+    for name in ("connect", "disconnect"):
+        cmd = commands.add_parser(name, help=f"Preview or {name} one project integration")
+        cmd.add_argument("client", choices=CLIENTS)
+        cmd.add_argument("method", choices=["skill", "mcp"])
+        cmd.add_argument("--shared", action="store_true", help="Claude project .mcp.json only")
+        cmd.add_argument("--confirm", action="store_true", help="Apply the project change")
+        if name == "connect":
+            cmd.add_argument(
+                "--read-only", action="store_true", help="Deny comparison and cancellation tools"
+            )
+    cmd = commands.add_parser("revoke", help="Disable an MCP grant without editing client files")
+    cmd.add_argument("client", choices=CLIENTS)
+    cmd.add_argument("--confirm", action="store_true")
+    server = commands.add_parser("mcp", help="Serve authorized requests over stdio")
+    server.add_argument("--client", choices=CLIENTS, required=True)
+    server.add_argument("--engine", required=True)
     commands.add_parser("list", help="List private runs for this project")
     for command, description in [
         ("init", "Preview the two adapters and optionally save the resolved revisions"),
@@ -119,23 +137,6 @@ def _export(root: Path, target: Path, report: dict) -> None:
         raise ConfigurationError("Choose a new, writable export filename.") from None
 
 
-def _launch(root: Path, run_id: str) -> None:
-    flags = {}
-    if os.name == "nt":
-        flags["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
-    else:
-        flags["start_new_session"] = True
-    # Resolve the worker from the verifier installation, never from a candidate.
-    subprocess.Popen(
-        [sys.executable, "-E", "-s", "-m", "bisim.project", str(root), run_id],
-        cwd=Path(__file__).resolve().parents[1],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        **flags,
-    )
-
-
 def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
     parent = None
     if args.command == "repeat":
@@ -174,11 +175,7 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
     run_id = row["id"]
     if args.defer:
         if created:
-            try:
-                _launch(root, run_id)
-            except OSError:
-                reg.finish(run_id, {"verdict": "inconclusive", "reason": "launch_failed"}, 4)
-                raise ConfigurationError("Unable to start the local worker.") from None
+            launch(root, reg, run_id)
         return {"id": run_id, "state": row["state"], "registered": True}, 0
     if created:
         box.cancelled = lambda: reg.cancelled(run_id)
@@ -193,6 +190,25 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
 
 def dispatch(args, machine: bool) -> tuple[dict, int]:
     root = project_root(args.project)
+    if args.command in ("connect", "disconnect"):
+        if args.command == "connect" and args.method == "mcp":
+            _require_agents()
+        return configure(
+            root,
+            args.client,
+            args.method,
+            shared=args.shared,
+            confirm=args.confirm,
+            remove=args.command == "disconnect",
+            read_only=getattr(args, "read_only", False),
+        ), 0
+    if args.command == "revoke":
+        return revoke(root, args.client, confirm=args.confirm), 0
+    if args.command == "doctor" and args.client:
+        from .diagnostics import diagnose
+
+        status = diagnose(root, args.client)
+        return status, 0 if status["verified_call"] else 3
     if args.command == "doctor":
         runtime = Sandbox().diagnose()
         return {
@@ -274,11 +290,33 @@ def _display(report: dict) -> str:
     return "\n".join(lines)
 
 
+def _require_agents() -> None:
+    from importlib.util import find_spec
+
+    if find_spec("mcp_types") is None:
+        raise ConfigurationError("Install the agents extra from a trusted Bisim checkout.")
+
+
+def _mcp(args) -> int:
+    from .connections import Access
+    from .protocol import Protocol, serve
+
+    if args.engine != __version__:
+        raise ConfigurationError("Incompatible engine. Review the installed connection.")
+    access = Access(project_root(args.project), args.client)
+    serve(Protocol(access), sys.stdin.buffer, sys.stdout.buffer)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     tokens = list(sys.argv[1:] if argv is None else argv)
     machine = "--json" in tokens
     try:
         args = parser().parse_args([t for t in tokens if t not in ("--json", "--no-color")])
+        if args.command == "mcp":
+            machine = False
+            _require_agents()
+            return _mcp(args)
         report, code = dispatch(args, machine)
     except (ConfigurationError, RegistryError) as exc:
         report, code = {"error": str(exc)}, 3

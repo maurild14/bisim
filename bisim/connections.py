@@ -87,12 +87,17 @@ def configure(
                     )
                 grant = {"profile": profile, "read_only": read_only, "engine": __version__}
                 prior = receipt.get("grant") or {}
-                if change.action == "unchanged" and all(
-                    prior.get(k) == v for k, v in grant.items()
-                ):
+                same = (
+                    change.action == "unchanged"
+                    and prior.get("profile") == profile
+                    and prior.get("engine") == __version__
+                )
+                if same and prior["read_only"] == read_only:
                     record["grant"] = prior
                 else:
-                    record["grant"] = {**grant, "id": secrets.token_hex(24)}
+                    # Permission changes fence open pipes without losing history.
+                    owner = prior["owner"] if same else secrets.token_hex(24)
+                    record["grant"] = {**grant, "id": secrets.token_hex(24), "owner": owner}
                 report["authorized"] = True
     if not confirm:
         return report
@@ -116,7 +121,7 @@ class Access:
         self.path = _record(root, client, "mcp")
         self.grant = _receipt(self.path).get("grant")
         self.check()
-        self.owner = self.grant["id"]
+        self.owner = self.grant["owner"]
         self.profile = self.grant["profile"]
         self.read_only = self.grant["read_only"]
 
