@@ -14,6 +14,7 @@ from .coordinator import FLOWS, execute
 from .disclosure import public_report, public_summary
 from .project import (
     DEFAULT_STORE,
+    FLASK_STORE,
     STEPS,
     defaults,
     import_flow,
@@ -103,6 +104,12 @@ def parser() -> Parser:
             cmd.add_argument("id", help="Prior comparison ID")
         if command != "capture":
             cmd.add_argument("--candidate", help="Candidate Git revision")
+        if command in ("init", "compare"):
+            cmd.add_argument(
+                "--target",
+                choices=("flask", "same-folder"),
+                help="Use the bundled Python / Flask candidate or the reference store path",
+            )
         if command == "init":
             cmd.add_argument("--write", action="store_true", help="Save these revisions privately")
             continue
@@ -158,6 +165,8 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
         previous = reg.get(args.id)
         parent = previous["id"]
         old = previous["plan"]
+        if old["mode"] == "migration":
+            raise ConfigurationError("Review the migration in the viewer before a fresh plan.")
         if old["mode"] == "repair":
             raise ConfigurationError(
                 "This was a disposable proposal. Compare the reviewed working copy instead."
@@ -170,6 +179,10 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
     else:
         mode = args.command
         settings = defaults(reg.path.parent)
+        if getattr(args, "target", None) == "flask":
+            settings["candidate_folder"] = FLASK_STORE
+        elif getattr(args, "target", None) == "same-folder" or args.store:
+            settings.pop("candidate_folder", None)
         for key, value in [
             ("folder", args.store),
             ("reference", args.reference),
@@ -189,7 +202,15 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
             flows = [import_flow(args.import_flow)]
 
     box = Sandbox()
-    plan = make_plan(stores, settings["folder"], mode, flows, missing, box.diagnose())
+    plan = make_plan(
+        stores,
+        settings["folder"],
+        mode,
+        flows,
+        missing,
+        box.diagnose(),
+        candidate_folder=settings.get("candidate_folder"),
+    )
     row, created = reg.register(plan, args.request_id, parent)
     run_id = row["id"]
     if args.defer:
@@ -239,7 +260,7 @@ def dispatch(args, machine: bool) -> tuple[dict, int]:
             "free_bytes": shutil.disk_usage(root).free,
             "git": True,
             "permissions": "non-root, read-only, no capabilities",
-            "flow_adapters": ["pages", "app"],
+            "flow_adapters": ["pages", "app", "flask"],
             "steps": STEPS,
         }, 0
     if args.command == "init":
@@ -248,6 +269,8 @@ def dispatch(args, machine: bool) -> tuple[dict, int]:
             "candidate": args.candidate or "HEAD",
             "folder": args.store or DEFAULT_STORE,
         }
+        if args.target == "flask":
+            config["candidate_folder"] = FLASK_STORE
         stores = resolve(root, config)
         if args.write:
             save_profile(
@@ -305,6 +328,8 @@ def _display(report: dict) -> str:
     lines = [f"{report['id']}  {report['state']}"]
     if report.get("repair"):
         lines.append("Disposable proposal. This result covers only the proposed file.")
+    if report.get("plan", {}).get("mode") == "migration":
+        lines.append("Migration check. Review both flows in the viewer.")
     result = report.get("result") or {}
     for case in result.get("cases", []):
         line = f"{case['flow']} · {case['verdict'] or 'pending review'}"

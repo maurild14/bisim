@@ -149,7 +149,15 @@ class Review:
     def start(self, request, stores, config, flows, missing, parent=None):
         expect(type(request) is str and re.fullmatch(r"[0-9a-f-]{32,36}", request))
         runtime = Sandbox().diagnose()
-        plan = make_plan(stores, config["folder"], "compare", flows, missing, runtime)
+        plan = make_plan(
+            stores,
+            config["folder"],
+            "compare",
+            flows,
+            missing,
+            runtime,
+            candidate_folder=config.get("candidate_folder"),
+        )
         row, new = self.registry.register(plan, "view-" + request, parent, actor="viewer")
         if new:
             launch(self.root, self.registry, row["id"])
