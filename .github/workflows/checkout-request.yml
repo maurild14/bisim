@@ -1,0 +1,16 @@
+name: Checkout request
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+
+# Only the GitHub event is used. No checkout, artifacts, cache, or credentials.
+permissions: {}
+
+jobs:
+  request:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: echo "Requested independent checkout verification."

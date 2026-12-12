@@ -1,10 +1,10 @@
 name: Checkout advisory
-run-name: ${{ github.event_name == 'pull_request_target' && format('Checkout PR {0} at {1}', github.event.number, github.event.pull_request.head.sha) || 'Historical checkout' }}
+run-name: ${{ github.event_name == 'workflow_run' && format('Checkout PR {0} at {1}', github.event.workflow_run.pull_requests[0].number, github.event.workflow_run.head_sha) || 'Historical checkout' }}
 
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: [Checkout request]
+    types: [requested]
   workflow_dispatch:
     inputs:
       reference:
@@ -20,7 +20,7 @@ on:
 
 permissions: {}
 concurrency:
-  group: bisim-advisory-${{ github.event.number || github.run_id }}
+  group: bisim-advisory-${{ github.event.workflow_run.pull_requests[0].number || github.run_id }}
   cancel-in-progress: true
 
 # Never check out a PR head or install its dependencies. Resolve the head's Git
@@ -95,7 +95,7 @@ jobs:
 
   status:
     name: Publish advisory status
-    if: always() && github.event_name == 'pull_request_target' && github.ref == 'refs/heads/main'
+    if: always() && github.event_name == 'workflow_run' && github.ref == 'refs/heads/main'
     needs: report
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -91,6 +91,10 @@ test("keyboard, focus return, revision preview and project-scoped setup", async 
     page.getByRole("checkbox", { name: "Share .mcp.json" }),
   ).not.toBeChecked();
   await page.keyboard.press("ArrowLeft");
+  const selected = page.getByRole("tab", { selected: true });
+  await expect(selected).toHaveText("Codex");
+  await expect(selected).toHaveCSS("background-color", "rgb(255, 255, 255)");
+  await expect(selected).toHaveCSS("color", "rgb(0, 0, 0)");
   await accessible(page);
   await button(page, "Review changes").click();
   await expect(page.getByText(".codex/config.toml")).toBeVisible();

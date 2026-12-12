@@ -56,13 +56,21 @@ def review_event(env, event) -> Review:
     require(env["GITHUB_WORKFLOW_REF"] == f"{repo}/{WORKFLOW}@refs/heads/main")
     require(trusted == env["GITHUB_WORKFLOW_SHA"] == object_id("HEAD"))
     pull = None
-    if env["GITHUB_EVENT_NAME"] == "pull_request_target":
-        pr = event["pull_request"]
-        pull = event["number"]
+    if env["GITHUB_EVENT_NAME"] == "workflow_run":
+        # Consume only GitHub metadata. Never trust a PR job's code or artifacts.
+        source = event["workflow_run"]
+        require(event["action"] == "requested" and source["event"] == "pull_request")
+        require(source["path"] == ".github/workflows/checkout-request.yml")
+        require(source["repository"]["full_name"] == repo)
+        links = source["pull_requests"]
+        require(isinstance(links, list) and len(links) == 1)
+        pr = links[0]
+        pull = pr["number"]
         require(type(pull) is int and pull > 0)
-        require(pr["base"]["repo"]["full_name"] == repo and pr["base"]["ref"] == "main")
+        require(pr["base"]["repo"]["id"] == event["repository"]["id"])
+        require(pr["base"]["ref"] == "main")
         base, head = pr["base"]["sha"], pr["head"]["sha"]
-        require(base == trusted)
+        require(base == trusted and head == source["head_sha"])
     else:
         require(env["GITHUB_EVENT_NAME"] == "workflow_dispatch")
         base, head = event["inputs"]["reference"], event["inputs"]["candidate"]
@@ -110,7 +118,7 @@ def duplicate(review):
     runs = request(
         review.repository,
         "actions/workflows/advisory.yml/runs"
-        f"?event=pull_request_target&branch=main&head_sha={review.trusted}&status=success&per_page=20",
+        f"?event=workflow_run&branch=main&head_sha={review.trusted}&status=success&per_page=20",
     )
     for run in runs["workflow_runs"]:
         if (
@@ -118,7 +126,7 @@ def duplicate(review):
             and type(run["id"]) is int
             and run["head_sha"] == review.trusted
             and run["head_branch"] == "main"
-            and run["event"] == "pull_request_target"
+            and run["event"] == "workflow_run"
             and run["path"] == WORKFLOW
             and run["conclusion"] == "success"
             and run["status"] == "completed"

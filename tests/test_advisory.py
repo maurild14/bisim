@@ -171,7 +171,7 @@ class GitHubAdvisoryTests(unittest.TestCase):
         self.summary = Path(tmp.name) / "summary"
         self.env = {
             "GITHUB_REPOSITORY": RUN.repository,
-            "GITHUB_EVENT_NAME": "pull_request_target",
+            "GITHUB_EVENT_NAME": "workflow_run",
             "GITHUB_WORKFLOW_SHA": BASE,
             "GITHUB_WORKFLOW_REF": f"{RUN.repository}/{gh.WORKFLOW}@refs/heads/main",
             "GITHUB_REF": "refs/heads/main",
@@ -188,14 +188,21 @@ class GitHubAdvisoryTests(unittest.TestCase):
         }
         self.review = replace(RUN, trusted=BASE, pull=42)
         self.pr = {
-            "base": {"sha": BASE, "ref": "main", "repo": {"full_name": RUN.repository}},
+            "number": 42,
+            "base": {"sha": BASE, "ref": "main", "repo": {"id": 123}},
             "head": {"sha": FIX},
             "state": "open",
         }
         self.event = {
-            "repository": {"full_name": RUN.repository, "default_branch": "main"},
-            "pull_request": self.pr,
-            "number": 42,
+            "repository": {"full_name": RUN.repository, "default_branch": "main", "id": 123},
+            "action": "requested",
+            "workflow_run": {
+                "event": "pull_request",
+                "path": ".github/workflows/checkout-request.yml",
+                "repository": {"full_name": RUN.repository},
+                "pull_requests": [self.pr],
+                "head_sha": FIX,
+            },
         }
         self.tip = BASE
         self.posts = []
@@ -271,6 +278,21 @@ class GitHubAdvisoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             gh.review_event(self.env, self.event)
 
+    def test_require_one_pull_bound_to_the_actual_request(self):
+        for change in (
+            {"event": "push"},
+            {"path": ".github/workflows/ci.yml"},
+            {"repository": {"full_name": "foreign/fork"}},
+            {"head_sha": LOST},
+            {"pull_requests": []},
+            {"pull_requests": [self.pr, self.pr]},
+            {"pull_requests": [{**self.pr, "base": {"repo": {"id": 55}}}]},
+        ):
+            event = {**self.event, "workflow_run": {**self.event["workflow_run"], **change}}
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                gh.review_event(self.env, event)
+        self.assertEqual(self.posts, [])
+
     def test_stale_base_candidate_or_closed_pr_cannot_publish(self):
         self.tip = LOST
         with self.assertRaises(ValueError):
@@ -310,7 +332,7 @@ class GitHubAdvisoryTests(unittest.TestCase):
                 "id": 13,
                 "head_sha": BASE,
                 "head_branch": "main",
-                "event": "pull_request_target",
+                "event": "workflow_run",
                 "path": gh.WORKFLOW,
                 "conclusion": "success",
                 "status": "completed",

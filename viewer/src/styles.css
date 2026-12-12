@@ -287,6 +287,7 @@ code {
   color: #d4d4d8;
 }
 .tab-list [data-state="active"] {
+  background: white;
   color: black;
 }
 .mobile {
@@ -815,8 +816,9 @@ input::placeholder {
 .selection {
   position: absolute;
   inset: 0;
+  pointer-events: none;
+  border: 1px solid white;
   z-index: -1;
-  background: white;
   border-radius: inherit;
 }
 .bar div {
