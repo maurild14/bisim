@@ -1,4 +1,7 @@
 // Adapted from shadcn/ui's New York registry (MIT, see LICENSE.shadcn).
+// Sliding selection adapted from Elia Kuratli's Animated Tabs (LICENSE.arc).
+import { LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { useId } from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { clsx } from "clsx";
@@ -70,26 +73,47 @@ export function Selector<T extends string>({
   panel?: (value: T) => ReactNode;
   className?: string;
 }) {
+  const identity = useId();
+  const reduced = useReducedMotion();
   return (
-    <Tabs.Root
-      data-slot="tabs"
-      className={clsx("tabs", className)}
-      value={value}
-      onValueChange={(v) => change(v as T)}
-    >
-      <Tabs.List data-slot="tabs-list" aria-label={label} className="tab-list">
+    <LayoutGroup id={identity}>
+      <Tabs.Root
+        data-slot="tabs"
+        className={clsx("tabs", className)}
+        value={value}
+        onValueChange={(v) => change(v as T)}
+      >
+        <Tabs.List
+          data-slot="tabs-list"
+          aria-label={label}
+          className="tab-list"
+        >
+          {options.map((v) => (
+            <Tabs.Trigger key={v} data-slot="tabs-trigger" value={v}>
+              {value === v && (
+                <motion.span
+                  className="selection"
+                  layoutId="selection"
+                  layoutDependency={value}
+                  transition={
+                    reduced
+                      ? { duration: 0 }
+                      : { type: "spring", stiffness: 460, damping: 36 }
+                  }
+                  aria-hidden="true"
+                />
+              )}
+              {v}
+            </Tabs.Trigger>
+          ))}
+        </Tabs.List>
         {options.map((v) => (
-          <Tabs.Trigger key={v} data-slot="tabs-trigger" value={v}>
-            {v}
-          </Tabs.Trigger>
+          <Tabs.Content value={v} key={v}>
+            {panel?.(v)}
+          </Tabs.Content>
         ))}
-      </Tabs.List>
-      {options.map((v) => (
-        <Tabs.Content value={v} key={v}>
-          {panel?.(v)}
-        </Tabs.Content>
-      ))}
-    </Tabs.Root>
+      </Tabs.Root>
+    </LayoutGroup>
   );
 }
 export function More({ items }: { items: [string, () => void][] }) {

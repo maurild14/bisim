@@ -287,7 +287,6 @@ code {
   color: #d4d4d8;
 }
 .tab-list [data-state="active"] {
-  background: white;
   color: black;
 }
 .mobile {
@@ -620,5 +619,274 @@ input {
   }
   .work section {
     padding: 6px 14px 16px;
+  }
+}
+
+.result {
+  width: min(100%, 840px);
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+}
+.modal.wide {
+  width: min(calc(100% - 32px), 580px);
+}
+.changes > div > code {
+  display: block;
+  overflow-wrap: anywhere;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 20px;
+  table-layout: fixed;
+}
+td,
+th {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: right;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+th {
+  font-weight: 400;
+  color: var(--dim);
+}
+th:first-child {
+  text-align: left;
+}
+.marked {
+  box-shadow: 0 2px var(--accent);
+  padding: 0 0 2px;
+}
+.report h1 {
+  margin-bottom: 12px;
+}
+.report .rows {
+  margin: 28px 0 12px;
+}
+.rows .spread {
+  width: 100%;
+  border-bottom: 1px solid var(--line);
+}
+.rows .spread:hover span {
+  color: white;
+}
+details {
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+summary {
+  cursor: pointer;
+  color: var(--dim);
+}
+details[open] summary {
+  margin-bottom: 12px;
+}
+.modal.drawer {
+  right: 0;
+  left: auto;
+  top: 0;
+  transform: none;
+  height: 100dvh;
+  max-height: 100dvh;
+  width: min(100%, 410px);
+  border-radius: 0;
+  text-align: left;
+  padding: 36px 24px;
+}
+[cmdk-item] {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  border-radius: 10px;
+  padding: 12px;
+}
+[cmdk-item] span {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+}
+[cmdk-item] span + span {
+  text-align: right;
+}
+[cmdk-item][aria-selected="true"] {
+  background: var(--fill);
+}
+[cmdk-item] small {
+  color: var(--dim);
+  font-size: 12px;
+}
+[cmdk-list] {
+  margin-top: 20px;
+}
+@media (max-width: 520px) {
+  table {
+    font-size: 13px;
+  }
+  td,
+  th {
+    padding: 10px 2px;
+  }
+  .wide .tab-list button {
+    padding: 0 12px;
+  }
+  .report .actions .icon {
+    padding: 0;
+  }
+  .report .actions {
+    gap: 8px;
+  }
+  .report .actions .button {
+    padding: 0 8px;
+    font-size: 13px;
+    gap: 6px;
+  }
+}
+.ref-input input:focus-visible {
+  outline: none !important;
+}
+input::placeholder {
+  color: var(--dim);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.brand svg {
+  width: 29px;
+  height: 23px;
+}
+.contours {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: clamp(145px, 29vh, 340px);
+  pointer-events: none;
+  z-index: -1;
+  mask-image: radial-gradient(
+    ellipse 41% 62% at 50% 4%,
+    transparent 30%,
+    #000 100%
+  );
+}
+.motion {
+  position: fixed;
+  right: 18px;
+  bottom: 14px;
+  background: #000b;
+  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+}
+.stale {
+  position: fixed;
+  top: 60px;
+  color: white;
+  background: #171717;
+  border-radius: 8px;
+  padding: 6px 12px;
+  z-index: 1;
+}
+.motion svg {
+  width: 13px;
+  height: 13px;
+}
+.screen svg,
+.reader svg,
+.spread svg,
+.rows .spread:hover svg,
+.changes svg {
+  color: #70adff;
+}
+.stat .mismatch,
+.marked {
+  box-shadow: 0 2px var(--accent);
+}
+.tab-list button {
+  position: relative;
+  isolation: isolate;
+}
+.selection {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: white;
+  border-radius: inherit;
+}
+.bar div {
+  background: var(--accent);
+}
+@keyframes enter {
+  from {
+    translate: 0 5px;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+@keyframes reveal {
+  from {
+    clip-path: inset(0 50% round 32%);
+    opacity: 0.5;
+  }
+  to {
+    clip-path: inset(0);
+    opacity: 1;
+  }
+}
+@keyframes slide {
+  from {
+    translate: 16px 0;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .bar div {
+    transition: transform 0.35s ease;
+  }
+  .modal,
+  .form,
+  .compare,
+  [role="tabpanel"][data-state="active"],
+  .dropdown {
+    animation: enter 0.22s ease-out;
+  }
+  .modal.drawer {
+    animation: slide 0.24s ease-out;
+  }
+  .paths {
+    animation: reveal 1.4s cubic-bezier(0.25, 0.7, 0.3, 1);
+  }
+  .button:active:not(:disabled) {
+    scale: 0.98;
+  }
+}
+@media (max-width: 760px), (max-height: 725px) {
+  .contours {
+    height: clamp(90px, 19vh, 155px);
+    mask-image: linear-gradient(0deg, #000 42%, transparent);
+  }
+  .motion {
+    right: 10px;
+    bottom: 8px;
+  }
+}
+@media (max-height: 640px) {
+  .contours {
+    mask-image: linear-gradient(
+      90deg,
+      #000,
+      transparent 20%,
+      transparent 80%,
+      #000
+    );
   }
 }

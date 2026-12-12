@@ -52,7 +52,12 @@ function Value({
   item: Case;
 }) {
   const diff = item.first_difference;
-  const field = step < 4 ? "review" : (diff?.field ?? "amount");
+  const field =
+    step < 4
+      ? "review"
+      : diff?.field === "review"
+        ? "amount"
+        : (diff?.field ?? "amount");
   const orders = data?.orders;
   const order = orders?.length === 1 ? orders[0] : null;
   const frame = data?.trace?.find((f) => f.step === steps[step]);

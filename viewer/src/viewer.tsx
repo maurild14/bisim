@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Tooltip } from "radix-ui";
 import { History as Clock, Plug, Plus } from "lucide-react";
+import { Mark, Contours } from "./identity";
 import { Home } from "./home";
-import { Compare } from "./compare";
+import { Result } from "./report";
+import { HistoryPanel } from "./history";
 import { example, type Run } from "./model";
 import { api, go, Offline, type History } from "./api";
 import { Button, IconButton } from "./ui";
@@ -12,7 +14,15 @@ import { Project } from "./project";
 import { ProgressView } from "./progress";
 
 type Reading = { run: Run; events: { sequence: number; stage: string }[] };
-function RunPage({ id, flow }: { id: string; flow?: string }) {
+function RunPage({
+  id,
+  flow,
+  report = false,
+}: {
+  id: string;
+  flow?: string;
+  report?: boolean;
+}) {
   const [run, setRun] = useState<Run | undefined>(
     id === "example" ? example : undefined,
   );
@@ -34,7 +44,10 @@ function RunPage({ id, flow }: { id: string; flow?: string }) {
         }
         mark(false);
         setRun(data.run);
-        if (data.run.exit_code !== null && data.events.length < 16) return;
+        if (data.run.exit_code !== null && data.events.length < 16) {
+          timer = window.setTimeout(observe, 30000);
+          return;
+        }
       } catch (e) {
         if (!current) return;
         if (!(e instanceof Offline)) {
@@ -59,19 +72,15 @@ function RunPage({ id, flow }: { id: string; flow?: string }) {
       </div>
     );
   if (run.exit_code === null) return <ProgressView run={run} stale={stale} />;
-  const cases = run.result?.cases ?? [];
-  const item = flow
-    ? cases.find((c) => c.flow === flow)
-    : (cases.find((c) => c.first_difference) ?? cases[0]);
-  if (!item) return <Unavailable error={run.stage} />;
   return (
-    <Compare
-      key={item.flow}
-      run={run}
-      item={item}
-      evidence={() => {}}
-      items={[["Back to Bisim", () => go("home")]]}
-    />
+    <>
+      {stale && (
+        <p role="status" className="stale">
+          Disconnected · Last known result
+        </p>
+      )}
+      <Result run={run} flow={flow} report={report} />
+    </>
   );
 }
 function Unavailable({ error }: { error: string }) {
@@ -87,17 +96,38 @@ function App() {
   const [route, setRoute] = useState(location.hash.slice(1));
   const [index, save] = useState<History>();
   const [agent, connect] = useState(false);
+  const [search, show] = useState(false);
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (
+        (e.ctrlKey || e.metaKey) &&
+        e.key.toLowerCase() === "k" &&
+        !document.querySelector("[role=dialog]") &&
+        index &&
+        route !== "example" &&
+        route !== "home"
+      ) {
+        e.preventDefault();
+        show(true);
+      }
+    }
+    document.addEventListener("keydown", shortcut);
+    return () => document.removeEventListener("keydown", shortcut);
+  }, [index, route]);
   const [error, fail] = useState("");
   useEffect(() => {
     const routeChanged = () => {
       setRoute(location.hash.slice(1));
       connect(false);
+      show(false);
+      fail("");
     };
     window.addEventListener("hashchange", routeChanged);
     return () => window.removeEventListener("hashchange", routeChanged);
   }, []);
   useEffect(() => {
-    if (route === "home" || route === "example") return;
+    if (route === "home" || route === "example" || route === "report/example")
+      return;
     let current = true;
     api<History>("history").then(
       (info) => {
@@ -118,7 +148,19 @@ function App() {
   }, [route]);
   if (route === "home")
     return <Home open={() => go("project")} example={() => go("example")} />;
-  if (route === "example") return <RunPage id="example" />;
+  if (route === "example" || route === "report/example")
+    return (
+      <>
+        <header>
+          <button className="brand" onClick={() => go("home")}>
+            <Mark />
+            Bisim
+          </button>
+        </header>
+        <Contours />
+        <RunPage id="example" report={route.startsWith("report/")} />
+      </>
+    );
   if (error) return <Unavailable error={error} />;
   if (!index)
     return (
@@ -127,12 +169,13 @@ function App() {
   const [view, id, flow] = route.split("/");
   return (
     <>
+      <Contours />
       <header>
         <button className="brand" onClick={() => go("home")}>
-          Bisim
+          <Mark /> Bisim
         </button>
         <nav>
-          <IconButton label="Run history" onClick={() => go("history")}>
+          <IconButton label="Run history" onClick={() => show(true)}>
             <Clock />
           </IconButton>
           <IconButton label="Integrations" onClick={() => connect(true)}>
@@ -143,14 +186,15 @@ function App() {
           </IconButton>
         </nav>
       </header>
-      {view === "run" ? (
-        <RunPage key={id} id={id} flow={flow} />
+      {view === "run" || view === "report" ? (
+        <RunPage key={id} id={id} flow={flow} report={view === "report"} />
       ) : (
         <Project
           pins={index.pins}
           pinned={(pins) => save({ ...index, pins })}
         />
       )}
+      {search && <HistoryPanel close={() => show(false)} />}
       {agent && <Agents close={() => connect(false)} />}
     </>
   );

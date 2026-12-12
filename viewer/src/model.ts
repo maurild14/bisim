@@ -95,7 +95,17 @@ export const money = (n: number | null | undefined) =>
       }).format(n / 100);
 export const firstStep = (c: Case) =>
   c.first_difference?.step === "Review" ? 3 : 4;
-const sample = (amount: number): Evidence => ({
+// Timings from the bundled Pages and App wholesale checkout, in milliseconds.
+const sample = (amount: number, times: number[]): Evidence => ({
+  trace: steps.map((step, i) => ({
+    step,
+    total: 9000,
+    elapsed_ms: times[i],
+    network:
+      step === "save"
+        ? { method: "POST", operation: "create_order", status: 201 }
+        : null,
+  })),
   review: 9000,
   confirmation: 9000,
   orders: [{ amount, currency: "USD", sku: "SKU-01", quantity: 1 }],
@@ -131,9 +141,9 @@ export const example: Run = {
           actual: 10000,
         },
         evidence: {
-          reference: sample(9000),
-          repeat: sample(9000),
-          candidate: sample(10000),
+          reference: sample(9000, [933, 971, 1023, 1069, 1424, 1920]),
+          repeat: sample(9000, [1228, 1297, 1355, 1392, 1709, 1754]),
+          candidate: sample(10000, [2395, 2457, 2514, 2553, 3480, 3918]),
         },
         screenshots_match: true,
       },

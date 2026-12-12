@@ -30,7 +30,7 @@ bisim = "bisim.cli:main"
 packages = ["bisim"]
 
 [tool.setuptools.package-data]
-bisim = ["web/index.html", "web/styles.css", "web/viewer.js"]
+bisim = ["web/index.html", "web/styles.css", "web/viewer.js", "web/notices.txt"]
 
 [tool.ruff]
 line-length = 100
