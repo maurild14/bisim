@@ -63,9 +63,14 @@ class Sandbox:
             raise ConfigurationError("Select a local Docker socket or named pipe.")
         self.cancelled = cancelled
         self.endpoint = endpoint
-        self.image = self._run("image", "inspect", IMAGE, "--format", "{{.Id}}")
+        try:
+            self.image = self._run("image", "inspect", IMAGE, "--format", "{{.Id}}")
+        except ConfigurationError:
+            raise ConfigurationError(
+                f"Start local Linux Docker and build the runtime with docker build -t {IMAGE} runtime"
+            ) from None
         if not re.fullmatch(r"sha256:[0-9a-f]{64}", self.image):
-            raise ConfigurationError("Build the local pilot runtime first.")
+            raise ConfigurationError("Expected a valid local pilot image ID.")
 
     def _run(self, *args: str, data: bytes | None = None) -> str:
         return _docker("--host", self.endpoint, *args, data=data)
@@ -176,7 +181,7 @@ class Sandbox:
                 "node",
                 "/opt/bisim/observer.cjs",
                 flow,
-                source.router,
+                source.save_action,
                 "sqlite" if reader else "none",
             ]
             return self._collect(command)

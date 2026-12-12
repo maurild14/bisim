@@ -96,12 +96,24 @@ class Snapshot:
     digest: str
     archive: bytes = field(repr=False)
 
+    @property
+    def save_action(self) -> str:
+        return "Save" if self.router == "pages" else "Confirm purchase"
+
     def descriptor(self, reader: bool) -> dict:
         return {
             "revision": self.revision,
             "router": self.router,
             "sha256": self.digest,
             "reader": "sqlite" if reader else None,
+            "actions": {"review": "Review order", "back": "Back", "save": self.save_action},
+            "lifecycle": {
+                "prepare": "copy verified source into the isolated Next.js runtime",
+                "start": "next dev --webpack on loopback",
+                "ready": "HTTP GET / succeeds",
+                "reset": "fresh SQLite volume",
+                "stop": "remove both containers and the volume",
+            },
         }
 
 

@@ -215,7 +215,6 @@ def dispatch(args, machine: bool) -> tuple[dict, int]:
         return {
             "saved": args.write,
             "scope": "private project profile",
-            "lifecycle": ["isolated Next.js", "HTTP readiness", "fresh data volume", "destroy"],
             **{side: store.descriptor(True) for side, store in stores.items()},
         }, 0
 

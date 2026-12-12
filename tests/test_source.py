@@ -69,8 +69,10 @@ class SourceTests(unittest.TestCase):
         first = snapshot(self.root, "HEAD", "store")
         self.assertEqual(first.revision, self.git("rev-parse", "HEAD"))
         self.assertEqual(first.digest, hashlib.sha256(first.archive).hexdigest())
+        description = first.descriptor(True)
+        self.assertEqual(description["actions"]["save"], "Save")
         self.assertEqual(
-            first.descriptor(True),
+            {key: description[key] for key in ("revision", "router", "sha256", "reader")},
             {
                 "revision": first.revision,
                 "router": "pages",

@@ -39,6 +39,9 @@ class CliTests(unittest.TestCase):
         self.assertFalse(self.home.exists())
         self.assertEqual(plan["reference"]["reader"], "sqlite")
         self.assertEqual(plan["candidate"]["router"], "app")
+        for side in ("reference", "candidate"):
+            self.assertEqual(plan[side]["lifecycle"]["reset"], "fresh SQLite volume")
+            self.assertEqual(plan[side]["actions"]["save"], "Confirm purchase")
 
     def test_errors_never_echo_user_supplied_input(self):
         for args in [

@@ -6,7 +6,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { chromium } = require("playwright-core");
 
 const origin = "http://127.0.0.1:3000";
-const [flow, router, reader] = process.argv.slice(2);
+const [flow, saveAction, reader] = process.argv.slice(2);
 
 async function ready() {
   const stop = Date.now() + 45000;
@@ -113,7 +113,7 @@ async function observe(out) {
       if (response.url() === origin + "/api/orders" && response.request().method() === "POST"
           && response.status() === 201) committed = true;
     });
-    await click(router === "pages" ? "Save" : "Confirm purchase");
+    await click(saveAction);
     try {
       await page.getByRole("heading", {name: "Order confirmed", exact: true}).waitFor();
       out.confirmation = await money();
