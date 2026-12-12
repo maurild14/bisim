@@ -10,7 +10,7 @@ from .comparison import check_reference, compare
 from .coordinator import FLOWS, _summary
 from .disclosure import public_report
 from .project import DEFAULT_STORE, FLASK_STORE, make_plan, private_directory, resolve
-from .shared_queue import LEASE, LINK, Policy, Queue, audit, digest, encode
+from .shared_queue import LEASE, LINK, Policy, Queue, audit, digest, encode, valid_identity
 from .source import ConfigurationError
 
 Scope = tuple[str, str]
@@ -33,6 +33,10 @@ class Lease:
 def _allow(condition):
     if not condition:
         raise PermissionError("Shared resource unavailable.")
+
+
+def _identity_pair(value):
+    return type(value) is tuple and len(value) == 2 and all(valid_identity(part) for part in value)
 
 
 def _evaluate(plan, observations):
@@ -76,24 +80,31 @@ class LocalCoordinator:
         self._verify = verify
         self._runtime = runtime.copy()
         for scope, policy in projects.items():
-            org, project = scope
-            if not org or not project or org not in keys or runners.intersection(policy.runners):
+            if (
+                not _identity_pair(scope)
+                or scope[0] not in keys
+                or runners.intersection(policy.runners)
+            ):
                 raise ConfigurationError("Invalid project or reused runner identity.")
             runners.update(policy.runners)
             self._queues[scope] = Queue(
-                private_directory(self._root), scope, policy, keys[org], __version__
+                private_directory(self._root), scope, policy, keys[scope[0]], __version__
             )
 
     def _member(self, scope, proof):
+        _allow(_identity_pair(scope))
         queue = self._queues.get(scope)
         try:
-            org, subject = self._verify(proof)
+            identity = self._verify(proof)
         except Exception:  # noqa: BLE001 - never expose identity provider failures
             raise PermissionError("Sign-in required.") from None
+        _allow(_identity_pair(identity))
+        org, subject = identity
         _allow(queue and org == scope[0] and subject in queue.policy.members)
         return queue, digest(queue.scope + encode(subject))
 
     def _runner(self, scope, key):
+        _allow(_identity_pair(scope))
         queue = self._queues.get(scope)
         _allow(queue and type(key) is bytes and len(key) == 32)
         runner = digest(key)

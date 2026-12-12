@@ -40,6 +40,10 @@ CREATE TABLE IF NOT EXISTS audit (
 """
 
 
+def valid_identity(value):
+    return type(value) is str and bool(value) and value.strip() == value
+
+
 @dataclass(frozen=True)
 class Policy:
     members: frozenset[str]
@@ -52,6 +56,11 @@ class Policy:
     metadata_ttl: int = METADATA_TTL
 
     def __post_init__(self):
+        for field in ("members", "runners"):
+            values = getattr(self, field)
+            if type(values) not in (set, frozenset):
+                raise ConfigurationError("Expected a set of project identities.")
+            object.__setattr__(self, field, frozenset(values))
         limits = (
             self.concurrency,
             self.pending,
@@ -64,6 +73,7 @@ class Policy:
             any(type(x) is not int or not 0 < x <= 2**31 for x in limits)
             or self.evidence_ttl > min(EVIDENCE_TTL, self.metadata_ttl)
             or self.metadata_ttl > METADATA_TTL
+            or any(not valid_identity(x) for x in self.members)
             or any(type(x) is not bytes or len(x) != 32 for x in self.runners)
         ):
             raise ConfigurationError("Invalid project limits or runner identities.")

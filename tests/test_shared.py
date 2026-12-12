@@ -161,6 +161,32 @@ class SharedTests(LocalPool):
         with self.assertRaises(PermissionError):
             self.submit("new")
 
+    def test_project_identities_are_copied_and_checked_before_use(self):
+        members = {"member"}
+        runners = {digest(self.runner)}
+        self.projects[STORE] = Policy(members, runners)
+        self.pool = self.restart()
+        members.add("peer")
+        runners.add(digest(self.backup))
+        job = self.submit()
+        with self.assertRaises(PermissionError):
+            self.pool.submit(STORE, self.peer, "peer", "fix")
+        with self.assertRaises(PermissionError):
+            self.pool.claim(STORE, self.backup)
+        for identity in (
+            ["north", "member"],
+            {"north": "org", "member": "user"},
+            ("north", " "),
+            ("", "member"),
+            ("north", None),
+        ):
+            self.sessions[self.proof] = identity
+            with self.assertRaises(PermissionError):
+                self.status(job)
+        for member in ("", " ", " member", None):
+            with self.assertRaises(ConfigurationError):
+                Policy({member}, runners)
+
     def test_removing_a_member_fences_running_and_waiting_jobs(self):
         self.submit()
         self.submit("next")
