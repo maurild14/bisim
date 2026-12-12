@@ -1,0 +1,25 @@
+name: Proposal
+description: Suggest a migration scenario, contract change, or repository improvement.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: "Write in English. Use a synthetic example. Keep private projects, logs, and credentials out of this form."
+  - type: textarea
+    id: use-case
+    attributes:
+      label: What operation or task should change?
+      description: For a migration, include the source and target stacks and the business outcome to preserve.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: How would we verify the outcome?
+      description: Include a positive example and a case that should fail or stay inconclusive.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope, privacy considerations, and alternatives

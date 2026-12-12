@@ -1,0 +1,24 @@
+name: Documentation correction
+description: Flag a missing requirement, unclear example, or broken link.
+labels: ["documentation"]
+body:
+  - type: markdown
+    attributes:
+      value: "Write in English. Use synthetic data only. Report security concerns privately."
+  - type: input
+    id: location
+    attributes:
+      label: File, heading, or requirement ID
+      placeholder: "docs/product/acceptance.md · A8"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is missing or misleading?
+    validations:
+      required: true
+  - type: textarea
+    id: correction
+    attributes:
+      label: Suggested correction and how to check it

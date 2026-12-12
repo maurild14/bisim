@@ -1,0 +1,27 @@
+name: Bug or question
+description: Report a reproducible problem or ask for help with the project.
+body:
+  - type: markdown
+    attributes:
+      value: "Use English and synthetic data. Never paste raw logs, credentials, personal paths, or private repository URLs. Use private reporting for security issues."
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What do you need?
+      options:
+        - Report a bug
+        - Ask a question
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: What were you trying to do?
+      description: Describe the expected outcome and what you observed.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Minimal steps to reproduce
+      description: Include the relevant public revision, operating system, and tool versions if applicable.

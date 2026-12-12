@@ -1,4 +1,4 @@
-# Datos locales y credenciales
+# Local data and credentials
 .env
 .env.*
 !.env.example
@@ -19,7 +19,7 @@ secrets*.json
 .mcp.json
 CLAUDE.local.md
 
-# Estado y evidencia de ejecuciones
+# Run state and evidence
 .bisim/
 *.sqlite*
 *.db
@@ -41,7 +41,7 @@ evidence/
 traces/
 tmp/
 
-# Herramientas
+# Development tools
 .DS_Store
 Thumbs.db
 .idea/
