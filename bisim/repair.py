@@ -446,8 +446,19 @@ class Repairs:
             except (ConfigurationError, RegistryError):
                 return True
 
-        runner = self.runner(cancelled)
-        _require(runner.diagnose() == plan["runtime"])
+        try:
+            runner = self.runner(cancelled)
+            _require(runner.diagnose() == plan["runtime"])
+        except (ConfigurationError, OSError):
+            with self._live(scope, key) as live:
+                if live:
+                    a, _, audit = live
+                    a.update(
+                        state="stopped",
+                        reason="Checkout runtime unavailable or changed. Run bisim doctor before retrying.",
+                    )
+                    audit("repair_runtime_unavailable", a["provider"], "worker")
+            return
         for stage, flows in (("check", [scope[1]]), ("suite", FLOWS)):
             if cancelled():
                 return

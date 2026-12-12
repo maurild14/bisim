@@ -271,6 +271,20 @@ class RepairTests(Project):
             self.apply(item)
         self.assertEqual(self.file.read_bytes(), self.before)
 
+    def test_unavailable_or_changed_runtime_preserves_the_proposal_without_approval(self):
+        for probe in (ConfigurationError("private detail"), {**RUNTIME, "node": "changed"}):
+            with patch.object(self.browser, "diagnose", side_effect=[probe]):
+                item = self.run_attempt("stopped")
+            self.assertIn("runtime", item["reason"])
+            self.assertNotIn("private detail", item["reason"])
+            self.assertIn("private-marker", item["diff"])
+            self.assertIsNone(item["check"])
+            self.assertIsNone(item["suite"])
+            with self.assertRaises(ConfigurationError):
+                self.apply(item)
+        self.assertEqual(self.registry.list_runs(), [self.parent])
+        self.assertEqual(self.file.read_bytes(), self.before)
+
     def test_private_proposal_stays_out_of_reports_and_is_erased_with_parent(self):
         item = self.run_attempt()
         self.assertIn("private-marker", item["diff"])
