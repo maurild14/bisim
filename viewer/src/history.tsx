@@ -58,6 +58,7 @@ export function HistoryPanel({ close }: { close: () => void }) {
                 r.verdict,
                 ...r.flows,
                 r.repair ? "repair check" : "",
+                r.migration ? "migration" : "",
               ].join(" ")}
               onSelect={() => {
                 close();
@@ -66,6 +67,7 @@ export function HistoryPanel({ close }: { close: () => void }) {
             >
               <span>
                 {r.repair && <small>Repair check</small>}
+                {r.migration && <small>Migration check</small>}
                 {r.flows.map(title).join(" + ")}
                 <code>{r.id.slice(0, 8)}</code>
               </span>

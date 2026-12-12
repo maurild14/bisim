@@ -1,5 +1,6 @@
 """Serve only a disposable full clone for the Playwright suite."""
 
+import json
 import os
 import subprocess
 import sys
@@ -36,7 +37,10 @@ def main():
                 thread.start()
                 try:
                     # A private pipe to the parent Playwright worker only.
-                    print(app.link(), flush=True)
+                    if sys.argv[1:] == ["--task"]:
+                        print(json.dumps({"url": app.link(), "base": str(base)}), flush=True)
+                    else:
+                        print(app.link(), flush=True)
                     sys.stdin.readline()
                 finally:
                     app.shutdown()

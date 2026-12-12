@@ -262,15 +262,17 @@ function RunReport({
               <div key={s} className="spread">
                 <span>{title(s)}</span>
                 <code>
-                  {shortRevision(plan[s], 10)} ·{" "}
+                  {shortRevision(plan[s], 10)} · {title(plan[s]!.router)} ·{" "}
                   {plan[s]?.reader ? "SQLite" : "No reader"}
                 </code>
               </div>
             ),
         )}
         <details>
-          <summary>{run.repair ? "Verification details" : "Reproduce"}</summary>
-          {!run.repair && <code>{command(run)}</code>}
+          <summary>
+            {command(run) ? "Reproduce" : "Verification details"}
+          </summary>
+          {command(run) && <code>{command(run)}</code>}
           <p>
             Engine {plan.engine} · {plan.contract} · No exceptions
           </p>
@@ -285,6 +287,11 @@ function RunReport({
         </details>
       </div>
       <div className="actions">
+        {plan.mode === "migration" && (
+          <Button variant="outline" onClick={() => go("migration/" + run.id)}>
+            Migration review
+          </Button>
+        )}
         {run.id !== "example" && !run.repair && plan.mode === "compare" && (
           <Button
             variant={cases.length ? "outline" : "default"}
@@ -310,8 +317,9 @@ function RunReport({
   );
 }
 export function command({ plan, repair }: Run) {
-  if (repair) return null;
+  if (repair || plan.mode === "migration") return null;
   const args = ["bisim", plan.mode, "--reference", plan.reference.revision];
+  if (plan.candidate?.router === "flask") args.push("--target", "flask");
   if (plan.candidate)
     args.push(
       ...(plan.candidate.revision.startsWith("worktree:")
@@ -374,6 +382,7 @@ export function Result({
     run.state !== "finished" || !!run.result?.coverage?.unfinished.length;
   if (
     original &&
+    run.plan.candidate?.router === "app" &&
     !incomplete &&
     item?.verdict === "regression" &&
     item.first_difference

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight, CircleCheck } from "lucide-react";
 import { Button, IconButton, More, Selector } from "./ui";
+import { go } from "./api";
 import {
   firstStep,
   labels,
@@ -114,6 +115,11 @@ export function Compare({
       </div>
       <h1>{title(item.flow)} checkout</h1>
       {run.repair && <p className="notice">{repairLabel}</p>}
+      {run.plan.mode === "migration" && (
+        <Button variant="muted" onClick={() => go("migration/" + run.id)}>
+          Migration review <ChevronRight />
+        </Button>
+      )}
       <div className="pair desktop">
         {sides.map((s, i) => (
           <section key={s}>

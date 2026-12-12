@@ -1,4 +1,11 @@
-import { type Run, title, money, sides, repairLabel } from "./model";
+import {
+  type Run,
+  title,
+  money,
+  sides,
+  repairLabel,
+  migrationLabel,
+} from "./model";
 
 declare const __FONT_LICENSES__: string;
 
@@ -42,6 +49,7 @@ function documentFor(run: Run, command: string | null) {
     return el;
   }
   if (run.repair) line("strong", repairLabel);
+  if (run.plan.mode === "migration") line("strong", migrationLabel);
   line("h1", "Bisim · " + title(run.result?.verdict ?? run.state));
   line("p", run.id + " · " + title(run.stage));
   if (run.repair && run.parent_id) line("p", "Original run · " + run.parent_id);
@@ -57,6 +65,8 @@ function documentFor(run: Run, command: string | null) {
         title(s) +
           " · " +
           source.revision +
+          " · " +
+          title(source.router) +
           " · " +
           (source.reader ?? "No reader"),
       );

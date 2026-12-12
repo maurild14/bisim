@@ -86,6 +86,8 @@ export type Run = {
   } | null;
 };
 export const repairLabel = "Repair check · Temporary candidate copy";
+export const migrationLabel =
+  "Migration check · Review required before acceptance";
 export const shortRevision = (source?: Source, size = 8) =>
   source?.revision.startsWith("worktree:")
     ? "Copy " + source.revision.slice(9, 17)

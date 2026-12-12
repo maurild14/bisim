@@ -29,7 +29,13 @@ export function ProgressView({ run, stale }: { run: Run; stale: boolean }) {
           ? "Disconnected · Last known progress"
           : (descriptions[stage ?? flow] ?? title(run.stage))}
       </div>
-      <h1>{run.repair ? "Checking proposed patch" : "Comparing checkout"}</h1>
+      <h1>
+        {run.repair
+          ? "Checking proposed patch"
+          : run.plan.mode === "migration"
+            ? "Checking migration"
+            : "Comparing checkout"}
+      </h1>
       <BorderBeam
         active={motion && show}
         theme="dark"
@@ -39,7 +45,7 @@ export function ProgressView({ run, stale }: { run: Run; stale: boolean }) {
         className="work"
       >
         <section>
-          {flows.map((f) => {
+          {(run.plan.mode === "migration" ? run.plan.flows : flows).map((f) => {
             const result = done.find((c) => c.flow === f);
             const omitted = !run.plan.flows.includes(f);
             return (
@@ -67,7 +73,7 @@ export function ProgressView({ run, stale }: { run: Run; stale: boolean }) {
           <Bar total={run.plan.flows.length} completed={done.length} />
         </section>
       </BorderBeam>
-      <code>{run.id.slice(0, 8)}</code>
+      {run.plan.mode !== "migration" && <code>{run.id.slice(0, 8)}</code>}
       <div className="actions">
         <Button
           variant="outline"

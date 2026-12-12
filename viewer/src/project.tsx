@@ -5,6 +5,7 @@ import {
   Database,
   FolderOpen,
   GitCommitHorizontal,
+  GitPullRequestArrow,
   TriangleAlert,
 } from "lucide-react";
 import { api, go, useAction, type Pins, type Summary } from "./api";
@@ -120,52 +121,7 @@ export function Project({
         </p>
       )}
       <fieldset disabled={busy}>
-        <div className="sources">
-          {sides.map((s, i) => (
-            <div key={s}>
-              <label>
-                {names[i]}
-                <div className="ref-input">
-                  <GitCommitHorizontal />
-                  <Input
-                    value={refs[s]}
-                    aria-label={names[i] + " revision"}
-                    maxLength={200}
-                    onChange={(e) => setRefs({ ...refs, [s]: e.target.value })}
-                  />
-                </div>
-              </label>
-              <button
-                className="reader"
-                type="button"
-                aria-label={names[i] + " order reader"}
-                aria-pressed={!missing.includes(s)}
-                onClick={() =>
-                  omit(
-                    missing.includes(s)
-                      ? missing.filter((x) => x !== s)
-                      : [...missing, s],
-                  )
-                }
-              >
-                {missing.includes(s) ? (
-                  <>
-                    <TriangleAlert />
-                    Reader off
-                  </>
-                ) : (
-                  <>
-                    <Database />
-                    {preview
-                      ? (preview[s].router === "app" ? "App" : "Pages") +
-                        " · SQLite"
-                      : "Order reader"}
-                  </>
-                )}
-              </button>
-            </div>
-          ))}
-        </div>
+        <Revisions {...{ refs, setRefs, missing, omit, preview }} />
         <Line />
         {flows.map((f) => (
           <Choice
@@ -207,6 +163,75 @@ export function Project({
           Run comparison <ArrowRight />
         </Button>
       </div>
+      <Button
+        className="plan-link"
+        variant="muted"
+        onClick={() => go("migration")}
+      >
+        <GitPullRequestArrow /> Plan migration
+      </Button>
     </main>
+  );
+}
+
+export function Revisions({
+  refs,
+  setRefs,
+  missing,
+  omit,
+  preview,
+}: {
+  refs: Pins;
+  setRefs: (pins: Pins) => void;
+  missing: Side[];
+  omit: (s: Side[]) => void;
+  preview?: Record<Side, Source>;
+}) {
+  return (
+    <div className="sources">
+      {sides.map((s, i) => (
+        <div key={s}>
+          <label>
+            {names[i]}
+            <div className="ref-input">
+              <GitCommitHorizontal />
+              <Input
+                value={refs[s]}
+                aria-label={names[i] + " revision"}
+                maxLength={200}
+                onChange={(e) => setRefs({ ...refs, [s]: e.target.value })}
+              />
+            </div>
+          </label>
+          <button
+            className="reader"
+            type="button"
+            aria-label={names[i] + " order reader"}
+            aria-pressed={!missing.includes(s)}
+            onClick={() =>
+              omit(
+                missing.includes(s)
+                  ? missing.filter((x) => x !== s)
+                  : [...missing, s],
+              )
+            }
+          >
+            {missing.includes(s) ? (
+              <>
+                <TriangleAlert />
+                Reader off
+              </>
+            ) : (
+              <>
+                <Database />
+                {preview
+                  ? title(preview[s].router) + " · SQLite"
+                  : "Order reader"}
+              </>
+            )}
+          </button>
+        </div>
+      ))}
+    </div>
   );
 }

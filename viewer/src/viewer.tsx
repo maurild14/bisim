@@ -11,6 +11,7 @@ import { api, go, Offline, type History } from "./api";
 import { Button, IconButton } from "./ui";
 import { Agents } from "./agents";
 import { Project } from "./project";
+import { Migration } from "./migration";
 import { ProgressView } from "./progress";
 
 type Reading = { run: Run; events: { sequence: number; stage: string }[] };
@@ -136,7 +137,11 @@ function App() {
         save(info);
         if (!route) {
           const latest = info.runs.find((run) => !run.repair);
-          location.replace(latest ? "#run/" + latest.id : "#home");
+          location.replace(
+            latest
+              ? (latest.migration ? "#migration/" : "#run/") + latest.id
+              : "#home",
+          );
         }
       },
       (e) => {
@@ -198,7 +203,9 @@ function App() {
           </IconButton>
         </nav>
       </header>
-      {view === "run" || view === "report" ? (
+      {view === "migration" ? (
+        <Migration key={id} link={id} project={index.project} />
+      ) : view === "run" || view === "report" ? (
         <RunPage key={id} id={id} flow={flow} report={view === "report"} />
       ) : (
         <Project

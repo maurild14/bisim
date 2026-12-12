@@ -1,0 +1,193 @@
+.form .plan-link {
+  margin-top: 12px;
+}
+.migration legend {
+  text-align: left;
+  margin-bottom: 10px;
+  padding: 0;
+  font-weight: 500;
+}
+.migration .tab-list {
+  width: 100%;
+  margin-bottom: 24px;
+}
+.migration .tab-list button {
+  flex: 1;
+  padding: 0 4px;
+}
+.migration .folder {
+  min-height: 32px;
+}
+.migration .scope {
+  text-align: left;
+  margin-top: 20px;
+}
+.migration .scope > * {
+  border-top: 1px solid var(--line);
+  min-height: 50px;
+}
+.migration .scope select {
+  font:
+    500 14px/20px Geist,
+    sans-serif;
+}
+.migration .scope span,
+.migration .rule {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: white;
+}
+.migration .scope div span svg,
+.migration .rule svg {
+  color: #70adff;
+}
+.migration .rule {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin-top: 2px;
+  text-align: left;
+}
+.migration .button:active:not(:disabled) {
+  scale: 0.96;
+}
+.form.migration .subhead {
+  color: var(--dim);
+  margin: -20px 0 30px;
+}
+.form.migration .hint {
+  text-wrap: balance;
+  margin-inline: auto;
+  max-width: 420px;
+}
+.migration .manual-task,
+.migration .proposal pre {
+  display: block;
+  margin-top: 14px;
+  text-align: left;
+  background: var(--panel);
+  padding: 15px;
+  border-radius: 12px;
+  font:
+    13px/20px GeistMono,
+    monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 30dvh;
+  overflow: auto;
+}
+.manual-task {
+  user-select: all;
+}
+.migration .proposal {
+  text-align: left;
+  padding: 0 0 6px;
+}
+.proposal > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.proposal .button {
+  padding-inline: 4px;
+  font-size: 13px;
+}
+.migration .proposal pre {
+  margin: 4px 0;
+  max-height: 24dvh;
+}
+.proposal .added,
+.proposal .removed {
+  display: block;
+  padding: 2px 0;
+}
+.proposal .removed {
+  color: #c0c0c8;
+}
+.proposal .added {
+  color: #9bc5ff;
+}
+.proposal [aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.form.decision {
+  background: linear-gradient(transparent 50%, #000e 74%);
+  box-shadow: 0 24px 32px 12px #000;
+}
+.migration .results button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 136px 16px;
+  gap: 12px;
+  align-items: center;
+  padding: 16px 4px;
+  text-align: left;
+  border-top: 1px solid var(--line);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.migration .results {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+.migration .results button:hover:enabled {
+  background: var(--panel);
+}
+.migration .results small {
+  display: block;
+  color: var(--dim);
+  font-size: 13px;
+  font-weight: 400;
+}
+.migration .results strong {
+  font-size: 20px;
+  letter-spacing: -0.04em;
+  font-weight: 550;
+}
+.migration .results span + strong + span {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.migration .results svg {
+  color: var(--dim);
+}
+.migration .results span svg {
+  color: #70adff;
+}
+.decision .actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 520px) {
+  .migration .tab-list button {
+    font-size: 13px;
+  }
+  .migration .scope > div {
+    padding: 10px 0;
+  }
+  .migration .actions .button {
+    padding-inline: 14px;
+  }
+  .migration .actions {
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .migration .results button {
+    grid-template-columns: 1fr auto 16px;
+    gap: 0 10px;
+  }
+  .migration .results button span:first-child {
+    grid-row: 1/3;
+  }
+  .migration .results button strong {
+    text-align: right;
+  }
+  .migration .results button span:last-of-type {
+    grid-area: 2 / 2;
+    font-size: 13px;
+  }
+  .migration .results button > svg {
+    grid-area: 1 / 3 / 3;
+  }
+}

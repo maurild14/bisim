@@ -32,7 +32,7 @@ export type Pins = Record<Side, string>;
 export type Summary = Pick<
   Run,
   "id" | "repair" | "state" | "stage" | "created_at" | "exit_code"
-> & { flows: Flow[]; verdict: string | null };
+> & { migration?: boolean; flows: Flow[]; verdict: string | null };
 export type History = { project?: string; pins: Pins | null; runs: Summary[] };
 export const go = (path: string) => {
   location.hash = path;

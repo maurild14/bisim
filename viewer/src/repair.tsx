@@ -213,7 +213,7 @@ const stages = {
 const active = (a?: Attempt) =>
   !!a && ["proposing", "checking", "suite"].includes(a.state);
 
-function savePatch(text: string) {
+export function savePatch(text: string) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
   link.download = "bisim.patch";
