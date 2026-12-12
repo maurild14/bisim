@@ -67,7 +67,7 @@ export default function Checkout() {
         )}
         <div className="total">
           <dt>Total</dt>
-          <dd data-testid="total"><data value={quote(draft.tier).total}>{money(total)}</data></dd>
+          <dd data-testid="total"><data value={total}>{money(total)}</data></dd>
         </div>
       </dl>
       {step === "Checkout" && (
