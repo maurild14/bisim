@@ -2,4 +2,6 @@
 !package.json
 !package-lock.json
 !observer.cjs
+!reader.cjs
+!reader.test.cjs
 !start.sh
