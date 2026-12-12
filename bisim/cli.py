@@ -11,6 +11,7 @@ from pathlib import Path
 from . import __version__
 from .connections import CLIENTS, configure, revoke
 from .coordinator import FLOWS, execute
+from .disclosure import public_report
 from .project import (
     DEFAULT_STORE,
     STEPS,
@@ -121,12 +122,6 @@ def parser() -> Parser:
     return cli
 
 
-def _public(row: dict) -> dict:
-    result = dict(row)
-    result["plan"] = {key: value for key, value in row["plan"].items() if key != "folder"}
-    return result
-
-
 def _export(root: Path, target: Path, report: dict) -> None:
     if target.resolve().is_relative_to(root) or target.suffix.lower() != ".json":
         raise ConfigurationError("Export a new JSON file outside the project.")
@@ -187,7 +182,7 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
         while row["exit_code"] is None:
             time.sleep(0.25)
             row = reg.get(run_id)
-    return _public(row), row["exit_code"]
+    return public_report(row), row["exit_code"]
 
 
 def dispatch(args, machine: bool) -> tuple[dict, int]:
@@ -250,14 +245,22 @@ def dispatch(args, machine: bool) -> tuple[dict, int]:
             ]
         }, 0
     if args.command == "inspect":
-        report = _public(reg.get(args.id))
+        row = reg.get(args.id)
+        try:
+            report = public_report(row)
+        except ConfigurationError:
+            reg.audit(args.id, "deny", actor="cli")
+            raise
         if args.export:
+            if row["state"] == "purged":
+                raise ConfigurationError("Evidence is unavailable.")
             _export(root, args.export, report)
+        reg.audit(args.id, "export" if args.export else "read", actor="cli")
         return report, 0
     if args.command == "cancel":
-        return _public(reg.cancel(args.id)), 0
+        return public_report(reg.cancel(args.id)), 0
     if args.command == "purge":
-        return _public(reg.purge(args.id)), 0
+        return public_report(reg.purge(args.id)), 0
     return _submit(root, reg, args, machine)
 
 

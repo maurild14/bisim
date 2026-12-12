@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import __version__
 from .connections import Access
 from .coordinator import FLOWS
+from .disclosure import BLOCKED, check_payload
 from .project import STEPS, make_plan, resolve
 from .registry import Registry
 from .sandbox import Sandbox
@@ -93,6 +94,7 @@ def _status(access: Access, registry: Registry, inputs: Status) -> dict:
             break
         # Never hold a registry transaction while the worker is writing.
         time.sleep(min(remaining, 0.4))
+    _check_reader(row)
     result = row["result"] or {}
     return {
         **_summary(row),
@@ -102,6 +104,17 @@ def _status(access: Access, registry: Registry, inputs: Status) -> dict:
         ),
         **{k: result.get(k) for k in ("reason", "coverage", "first_difference")},
     }
+
+
+def _check_reader(row):
+    for case in (row["result"] or {}).get("cases", []):
+        for evidence in case.get("evidence", {}).values():
+            if not evidence:
+                continue
+            if evidence.get("issue") == "invalid_evidence":
+                raise ConfigurationError(BLOCKED)
+            if "trace" in evidence:
+                check_payload(evidence["trace"], "trace")
 
 
 def _observations(evidence: dict) -> dict:
@@ -142,6 +155,13 @@ def _queue(access, registry, inputs, prior=None):
 
 
 def invoke(access: Access, name: str, arguments: dict) -> dict:
+    payload = _invoke(access, name, arguments)
+    if name not in ("get_capabilities", "list_flows"):
+        check_payload(payload)
+    return payload
+
+
+def _invoke(access: Access, name: str, arguments: dict) -> dict:
     model, _, write = TOOLS[name]
     access.check(write=write)
     inputs = model.model_validate(arguments)
@@ -177,6 +197,7 @@ def invoke(access: Access, name: str, arguments: dict) -> dict:
         return _summary(registry.cancel(inputs.run_id, actor="mcp"))
     if name == "repeat_comparison":
         return _queue(access, registry, inputs, row)
+    _check_reader(row)
     result = row["result"] or {}
     case = next((case for case in result.get("cases", []) if case["flow"] == inputs.flow), None)
     if not case:
