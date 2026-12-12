@@ -10,6 +10,7 @@ import math
 import secrets
 import statistics
 import subprocess
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from contextlib import ExitStack
 from pathlib import Path
 from time import monotonic
@@ -41,6 +42,7 @@ FAULTS = (
 
 def channel(stack, engine, *args):
     """Use bounded line exchanges over Docker stdin, with no host ports or mounts."""
+    reader = stack.enter_context(ThreadPoolExecutor(max_workers=1))
     process = stack.enter_context(
         subprocess.Popen(
             ["docker", "--host", engine.endpoint, *args],
@@ -54,7 +56,7 @@ def channel(stack, engine, *args):
     def exchange(value):
         process.stdin.write(json.dumps(value).encode() + b"\n")
         process.stdin.flush()
-        line = process.stdout.readline(16 * 1024)
+        line = reader.submit(process.stdout.readline, 16 * 1024).result(timeout=125)
         if not line.endswith(b"\n"):
             raise RuntimeError("The measurement process stopped or exceeded its output limit.")
         return json.loads(line)
@@ -220,4 +222,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--smoke", action="store_true", help="Run all seeds and one timing batch.")
     args = parser.parse_args()
-    print(json.dumps(measure(args.smoke), sort_keys=True))
+    try:
+        print(json.dumps(measure(args.smoke), sort_keys=True))
+    except (OSError, ValueError, RuntimeError, TimeoutError, subprocess.SubprocessError):
+        raise SystemExit(
+            "Measurement interrupted. Check the trusted image and local engine."
+        ) from None

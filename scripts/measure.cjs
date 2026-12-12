@@ -36,9 +36,11 @@ function reset(name) {
 }
 
 async function main() {
-  const input = createInterface({input: process.stdin, terminal: false});
+  // Attach stdin only once the consumer is ready. Eager readline listeners can
+  // otherwise discard the first request while Chromium is launching.
+  const input = () => createInterface({input: process.stdin, terminal: false});
   if (process.argv[1] === "reset") {
-    for await (const line of input) {
+    for await (const line of input()) {
       reset(JSON.parse(line));
       console.log("true");
     }
@@ -48,7 +50,7 @@ async function main() {
   await ready();
   const browser = await launch();
   try {
-    for await (const line of input) {
+    for await (const line of input()) {
       const { flow, path, action } = JSON.parse(line);
       const other = flow === "wholesale" ? "Retail" : "Wholesale";
       const tier = flow === "wholesale" ? "Wholesale" : "Retail";
