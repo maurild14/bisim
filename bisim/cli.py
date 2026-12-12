@@ -63,6 +63,9 @@ def parser() -> Parser:
     proposal.add_argument("flow", choices=FLOWS)
     proposal.add_argument("attempt")
     proposal.add_argument("--submit", action="store_true", help="Read replacement UTF-8 from stdin")
+    proposal.add_argument(
+        "--mcp", action="store_true", help="Serve this authorized Codex task over stdio"
+    )
     doctor = commands.add_parser("doctor", help="Check runtime or agent connectivity")
     doctor.add_argument("--client", choices=CLIENTS, help="Probe a project connection")
     for name in ("connect", "disconnect"):
@@ -358,6 +361,16 @@ def main(argv: list[str] | None = None) -> int:
             if machine:
                 raise ConfigurationError("Use inspect for a JSON report.")
             return serve(args.project, args.id, args.flow, providers=args.session)
+        if args.command == "proposal" and args.mcp:
+            if machine or args.submit:
+                raise ConfigurationError("Choose one proposal transport.")
+            _require_agents()
+            from .proposal_tools import ProposalTools
+            from .protocol import serve
+
+            task = ProposalTools(project_root(args.project), args.id, args.flow, args.attempt)
+            serve(task, sys.stdin.buffer, sys.stdout.buffer)
+            return 0
         if args.command == "mcp":
             machine = False
             _require_agents()

@@ -1,8 +1,10 @@
 """Simulate login checks and desktop launches without accessing an account or opening a window."""
 
+import json
 import os
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import ExitStack
@@ -81,6 +83,29 @@ class SessionTests(unittest.TestCase):
             self.start.call_args.args[0], ["gnome-terminal", "--wait", "--", "claude", TASK]
         )
         self.assertTrue(self.start.call_args.kwargs["start_new_session"])
+
+    def test_codex_config_is_per_process_and_limits_the_tool_to_one_attempt(self):
+        if sys.version_info >= (3, 11):
+            import tomllib
+        else:
+            import tomli as tomllib
+
+        scope = ("c" * 32, "wholesale", "a" * 32)
+        self.check.return_value = _status(stderr=b"Logged in using ChatGPT")
+        with patch.object(session, "_terminal", return_value=([], {})):
+            session.launch_session(self.root, "codex", TASK, proposal=scope)
+        args = self.start.call_args.args[0]
+        self.assertEqual(args[:4], ["codex", "-c", 'model_provider="openai"', "-c"])
+        self.assertEqual(args[-1], TASK)
+        config = tomllib.loads(args[4])["mcp_servers"]["bisim_repair"]
+        self.assertEqual(config["cwd"], str(self.root))
+        self.assertEqual(config["command"], sys.executable)
+        self.assertEqual(config["args"], ["-I", "-m", "bisim", "proposal", *scope, "--mcp"])
+        self.assertEqual(config["env_vars"], ["BISIM_STATE_HOME", "LOCALAPPDATA", "XDG_STATE_HOME"])
+        self.assertNotIn("private", json.dumps(config["args"]))
+        self.assertEqual(list(self.root.iterdir()), [])
+        with self.assertRaises(ConfigurationError):
+            session.proposal_config(self.root, scope[0], "wholesale", "--help")
 
     def test_api_key_unknown_and_missing_sign_in_leave_session_closed(self):
         for client, status in [

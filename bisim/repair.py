@@ -7,6 +7,7 @@ import secrets
 import threading
 from contextlib import contextmanager
 from functools import lru_cache
+from importlib.util import find_spec
 from pathlib import Path
 
 from . import __version__
@@ -99,14 +100,24 @@ def _passed(row, flows):
     )
 
 
-def _prompt(scope, key):
+def _prompt(scope, key, *, tools=False):
+    read = (
+        "Use the bisim_repair MCP tool read_repair in this project. "
+        if tools
+        else f"In this project, run bisim proposal {scope[0]} {scope[1]} {key} --json. "
+    )
+    submit = (
+        "Call submit_repair with the complete replacement source in content. "
+        "Use only these two tools. Do not use the shell. "
+        if tools
+        else "Pipe the complete UTF-8 replacement with its final newline to the same command with --submit. "
+    )
     return (
-        f"In this project, run bisim proposal {scope[0]} {scope[1]} {key} --json. "
+        f"{read}"
         f"The failing purchase goes through {scope[1].title()}, Review, Back, Review, "
         "then Confirm purchase. Save exactly one order for 9000 cents wholesale or "
         "10000 cents retail. Fix only the returned source, which may differ from disk. "
-        "Pipe the complete UTF-8 replacement with its final newline to the same command "
-        "with --submit. Do not edit files, apply changes or run purchases. Bisim will test it."
+        f"{submit}Do not edit files, apply changes or run purchases. Bisim will test it."
     )
 
 
@@ -399,7 +410,14 @@ class Repairs:
                         yield
 
                 try:
-                    launch_session(self.root, provider, _prompt(scope, key), permission=permission)
+                    tools = provider == "codex" and find_spec("mcp_types") is not None
+                    launch_session(
+                        self.root,
+                        provider,
+                        _prompt(scope, key, tools=tools),
+                        proposal=(*scope, key) if tools else None,
+                        permission=permission,
+                    )
                     message = None
                 except ConfigurationError:
                     message = (

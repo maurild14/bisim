@@ -83,6 +83,25 @@ class ProjectViewer(unittest.TestCase):
 class BrowserLaunch(ProjectViewer):
     """Drive the real launch button. Substitute the desktop, model replies and checkout runner."""
 
+    def codex_tools(self, root, proposal, replacement):
+        from live_codex import session
+        from test_clients import isolated_environment
+
+        with tempfile.TemporaryDirectory() as folder:
+            env = isolated_environment(Path(folder).resolve())
+            env["BISIM_STATE_HOME"] = os.environ["BISIM_STATE_HOME"]
+            tools, task = session(root, env, "read_repair", {}, proposal=proposal)
+            self.assertEqual(tools, {"read_repair", "submit_repair"})
+            self.assertEqual(task["provider"], "codex")
+            self.assertEqual(task["failure"]["actual"], 10000)
+            self.assertEqual(
+                task["source"].encode(), (root / DEFAULT_STORE / "lib/checkout.js").read_bytes()
+            )
+            _, receipt = session(
+                root, env, "submit_repair", {"content": replacement}, proposal=proposal
+            )
+            self.assertEqual(receipt, {"submitted": True})
+
     def scenario(self, provider):
         from repair_clients import submit
         from test_coordinator import Browser
@@ -99,9 +118,14 @@ class BrowserLaunch(ProjectViewer):
         replacement = snapshot(root, "9944233", DEFAULT_STORE).files()[file].decode()
         jobs = []
 
-        def terminal(project, client, prompt, *, permission):
+        def terminal(project, client, prompt, *, permission, proposal):
             with permission():
                 self.assertEqual((project, client), (root, provider))
+                if proposal:
+                    self.assertEqual((client, proposal[:2]), ("codex", (row["id"], "wholesale")))
+                    self.assertIn("submit_repair", prompt)
+                    jobs.append(pool.submit(self.codex_tools, project, proposal, replacement))
+                    return
                 task = re.search(
                     r"bisim proposal ([a-f0-9]{32}) (wholesale) ([a-f0-9]{32}) --json", prompt
                 )

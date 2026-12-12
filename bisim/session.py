@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import sys
 from contextlib import nullcontext
@@ -115,7 +116,27 @@ def _terminal(root, env):
     raise ConfigurationError("No supported desktop terminal is available. Copy the task instead.")
 
 
-def launch_session(root: Path, provider: str, prompt: str, *, permission=nullcontext) -> None:
+def proposal_config(root, run, flow, attempt):
+    """Configure a single stdio server for this invocation only. No shell or saved config."""
+    if flow not in ("wholesale", "retail") or not all(
+        re.fullmatch(r"[a-f0-9]{32}", value) for value in (run, attempt)
+    ):
+        raise ConfigurationError("Invalid proposal scope.")
+    args = ["-I", "-m", "bisim", "proposal", run, flow, attempt, "--mcp"]
+    # TOML accepts JSON string literals and arrays of strings.
+    config = {
+        "command": sys.executable,
+        "args": args,
+        "cwd": str(root),
+        "env_vars": ["BISIM_STATE_HOME", "LOCALAPPDATA", "XDG_STATE_HOME"],
+    }
+    parts = [f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in config.items()]
+    return "mcp_servers.bisim_repair={" + ", ".join(parts) + "}"
+
+
+def launch_session(
+    root: Path, provider: str, prompt: str, *, proposal=None, permission=nullcontext
+) -> None:
     """Hand one server-generated task to a visible client. The user controls its lifetime."""
     if provider not in ("codex", "claude") or not prompt.strip() or prompt.lstrip().startswith("-"):
         raise ConfigurationError("Invalid session request.")
@@ -134,6 +155,8 @@ def launch_session(root: Path, provider: str, prompt: str, *, permission=nullcon
             raise ConfigurationError("Sign in with ChatGPT or Claude.ai in the selected client.")
         # Use the built-in provider for this launch even if Codex has a custom default.
         flags = ["-c", 'model_provider="openai"'] if provider == "codex" else []
+        if provider == "codex" and proposal:
+            flags.extend(["-c", proposal_config(root, *proposal)])
         # A login check can take seconds. Serialize the actual launch with Stop.
         with permission():
             process = subprocess.Popen(

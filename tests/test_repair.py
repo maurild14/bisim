@@ -182,6 +182,48 @@ class RepairTests(Project):
         with self.assertRaises(ConfigurationError):
             self.proposal(key, self.change)
 
+    def test_codex_tools_bind_one_launched_task_and_respect_revocation(self):
+        from test_protocol import META, message
+
+        from bisim.proposal_tools import ProposalTools
+
+        manual = self.start()
+        listing = message("tools/list", {"_meta": META})
+        disabled = ProposalTools(self.root, *self.scope, manual)
+        self.assertIn("error", disabled.reply(listing))
+        self.request("repairstop", attempt=manual)
+        key = self.start(launch=True)
+        tools = ProposalTools(self.root, *self.scope, key)
+        names = [t["name"] for t in tools.reply(listing)["result"]["tools"]]
+        self.assertEqual(names, ["read_repair", "submit_repair"])
+
+        def call(name, **data):
+            return tools.reply(
+                message("tools/call", {"_meta": META, "name": name, "arguments": data})
+            )
+
+        for name, data in (
+            ("start_comparison", {}),
+            ("repairapply", {}),
+            ("read_repair", {"path": "other"}),
+            ("submit_repair", {"content": self.change, "file": "other"}),
+            ("submit_repair", {"content": None}),
+        ):
+            self.assertIn("error", call(name, **data))
+        task = call("read_repair")["result"]["structuredContent"]
+        self.assertEqual(task, self.proposal(key))
+        self.assertNotIn(key, json.dumps(task))
+        for content in (self.change.rstrip("\n"), self.change.replace("\n", "\r\n")):
+            self.assertEqual(
+                call("submit_repair", content=content)["result"]["structuredContent"],
+                {"submitted": True},
+            )
+        self.assertTrue(call("submit_repair", content="different")["result"]["isError"])
+        self.request("repairstop", attempt=key)
+        self.assertIn("error", call("read_repair"))
+        self.assertIn("error", call("submit_repair", content=self.change))
+        self.assertEqual(self.file.read_bytes(), self.before)
+
     def test_interruption_does_not_reset_the_shared_fifteen_minutes(self):
         with patch("time.time", return_value=self.parent["finished_at"]) as clock:
             self.start()
