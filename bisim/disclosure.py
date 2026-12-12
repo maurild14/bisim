@@ -221,6 +221,13 @@ def _plan(plan):
     return {k: v for k, v in plan.items() if k != "folder"}
 
 
+def public_summary(row: dict) -> dict:
+    """Only release bounded queue metadata, even for historical records."""
+    summary = {k: row[k] for k in ("id", "state", "stage", "created_at", "exit_code")}
+    check_payload(summary)
+    return summary
+
+
 def public_report(row: dict) -> dict:
     try:
         report = {k: v for k, v in row.items() if k != "plan"}

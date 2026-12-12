@@ -11,7 +11,7 @@ from pathlib import Path
 from . import __version__
 from .connections import CLIENTS, configure, revoke
 from .coordinator import FLOWS, execute
-from .disclosure import public_report
+from .disclosure import public_report, public_summary
 from .project import (
     DEFAULT_STORE,
     STEPS,
@@ -176,7 +176,8 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
     if args.defer:
         if created:
             launch(root, reg, run_id)
-        return {"id": run_id, "state": row["state"], "registered": True}, 0
+        summary = public_summary(row)
+        return {"id": summary["id"], "state": summary["state"], "registered": True}, 0
     if created:
         box.cancelled = lambda: reg.cancelled(run_id)
         show = None if machine else lambda stage: print(f"{run_id}  {stage}", file=sys.stderr)
@@ -241,12 +242,7 @@ def dispatch(args, machine: bool) -> tuple[dict, int]:
 
     reg = Registry(private_directory(root))
     if args.command == "list":
-        return {
-            "runs": [
-                {k: row[k] for k in ("id", "state", "stage", "created_at", "exit_code")}
-                for row in reg.list_runs()
-            ]
-        }, 0
+        return {"runs": [public_summary(row) for row in reg.list_runs()]}, 0
     if args.command == "inspect":
         row = reg.get(args.id)
         try:

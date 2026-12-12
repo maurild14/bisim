@@ -10,7 +10,7 @@ from pathlib import Path
 from .connections import CLIENTS, configure
 from .coordinator import FLOWS
 from .diagnostics import diagnose
-from .disclosure import check_payload, public_report
+from .disclosure import check_payload, public_report, public_summary
 from .project import defaults, make_plan, private_directory, resolve, restore, save_profile
 from .registry import Registry
 from .sandbox import Sandbox
@@ -51,7 +51,7 @@ def _choices(data):
 
 
 def _summary(row):
-    payload = {k: row[k] for k in ("id", "state", "stage", "created_at", "exit_code")}
+    payload = public_summary(row)
     payload["flows"] = row["plan"]["flows"]
     payload["verdict"] = (row["result"] or {}).get("verdict")
     check_payload(payload)

@@ -7,6 +7,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+
+from bisim.project import private_directory
+from bisim.registry import Registry
 
 
 class CliTests(unittest.TestCase):
@@ -58,6 +62,18 @@ class CliTests(unittest.TestCase):
         self.invoke("init", "--reference", "HEAD", "--w", code=3)
         self.invoke("purge", "bogus", "--conf", code=3)
         self.assertFalse(self.home.exists())
+
+    def test_list_rejects_unrecognized_progress_before_disclosure(self):
+        with patch.dict(os.environ, self.env):
+            registry = Registry(private_directory(Path.cwd()))
+            row, _ = registry.register({"flows": ["wholesale"]})
+            self.assertTrue(registry.claim(row["id"]))
+            registry.progress(row["id"], "wholesale.reference")
+            self.assertEqual(self.invoke("list")["runs"][0]["stage"], "wholesale.reference")
+            registry.progress(row["id"], "private-marker")
+            reply = self.invoke("list", code=3)
+            self.assertIn("withheld", reply["error"])
+            self.assertNotIn("private-marker", str(reply))
 
     def test_missing_isolation_blocks_execution(self):
         self.env["DOCKER_HOST"] = "tcp://invalid.invalid:1"
