@@ -1,0 +1,167 @@
+"""Project-private transactional storage for the local shared coordinator."""
+
+import base64
+import hashlib
+import json
+import os
+import secrets
+import sqlite3
+import stat
+import time
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+
+from cryptography.exceptions import InvalidTag
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+from . import __version__
+from .registry import EVIDENCE_TTL, METADATA_TTL
+from .source import ConfigurationError
+
+DAY = 86400
+LEASE = 60
+LINK = 60
+WAIT = 900
+
+_SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+    id TEXT PRIMARY KEY, owner BLOB NOT NULL, request BLOB NOT NULL, fingerprint BLOB NOT NULL,
+    created REAL NOT NULL, state TEXT NOT NULL, finished REAL, plan BLOB, report BLOB,
+    runner BLOB, lease BLOB, expires REAL, link BLOB, deadline REAL, UNIQUE(owner, request)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS busy ON jobs(runner) WHERE state='running';
+CREATE TABLE IF NOT EXISTS spend (day INTEGER PRIMARY KEY, cents INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS audit (
+    job TEXT REFERENCES jobs(id) ON DELETE CASCADE, at REAL, actor BLOB, action TEXT, engine TEXT
+);
+"""
+
+
+@dataclass(frozen=True)
+class Policy:
+    members: frozenset[str]
+    runners: frozenset[bytes]  # SHA-256 digests of distinct operator-provisioned random keys.
+    concurrency: int = 1
+    pending: int = 4
+    price_cents: int = 1
+    daily_cents: int = 10
+    evidence_ttl: int = EVIDENCE_TTL
+    metadata_ttl: int = METADATA_TTL
+
+    def __post_init__(self):
+        limits = (
+            self.concurrency,
+            self.pending,
+            self.price_cents,
+            self.daily_cents,
+            self.evidence_ttl,
+            self.metadata_ttl,
+        )
+        if (
+            any(type(x) is not int or not 0 < x <= 2**31 for x in limits)
+            or self.evidence_ttl > min(EVIDENCE_TTL, self.metadata_ttl)
+            or self.metadata_ttl > METADATA_TTL
+            or any(type(x) is not bytes or len(x) != 32 for x in self.runners)
+        ):
+            raise ConfigurationError("Invalid project limits or runner identities.")
+
+
+def digest(data: bytes) -> bytes:
+    return hashlib.sha256(data).digest()
+
+
+def encode(value) -> bytes:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+
+def audit(db, job, now, actor, action):
+    db.execute("INSERT INTO audit VALUES (?,?,?,?,?)", (job, now, actor, action, __version__))
+
+
+class Queue:
+    def __init__(self, directory: Path, scope: tuple[str, str], policy: Policy, key: bytes):
+        self.policy = policy
+        self.scope = digest(encode(scope))
+        self.cipher = AESGCM(key)
+        # Keep SQLite journal names within the Windows path limit.
+        name = base64.b32encode(self.scope[:16]).decode().rstrip("=")
+        self.path = directory / ("s-" + name + ".db")
+        try:
+            self.path.touch(mode=0o600, exist_ok=False)
+        except FileExistsError:
+            pass
+        info = self.path.lstat()
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1
+            or os.name == "posix"
+            and (info.st_uid != os.getuid() or info.st_mode & 0o077)
+        ):
+            raise ConfigurationError("Expected a private project queue.")
+        with closing(sqlite3.connect(self.path)) as db:
+            db.executescript(_SCHEMA)
+
+    def seal(self, job, owner, kind, data):
+        nonce = secrets.token_bytes(12)
+        aad = self.scope + owner + encode((job, kind))
+        return nonce + self.cipher.encrypt(nonce, encode(data), aad)
+
+    def open(self, row, kind):
+        data = row[kind]
+        aad = self.scope + row["owner"] + encode((row["id"], kind))
+        try:
+            return json.loads(self.cipher.decrypt(data[:12], data[12:], aad))
+        except (InvalidTag, ValueError, TypeError):
+            raise ConfigurationError("Cannot authenticate the shared object.") from None
+
+    @contextmanager
+    def transaction(self):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA secure_delete=ON")
+            db.execute("BEGIN IMMEDIATE")
+            now = time.time()
+            self._retire(db, now)
+            # A denied read must not undo an expiry or return expired evidence.
+            if db.total_changes:
+                db.commit()
+                db.execute("BEGIN IMMEDIATE")
+                now = time.time()
+                self._retire(db, now)
+            yield db, now
+
+    def _retire(self, db, now):
+        db.execute(
+            """UPDATE jobs SET state='interrupted', finished=expires, plan=NULL, lease=NULL
+                      WHERE state='running' AND expires<=?""",
+            (now,),
+        )
+        db.execute(
+            """UPDATE jobs SET state='expired', finished=created+?, plan=NULL
+                      WHERE state='queued' AND created<=?""",
+            (WAIT, now - WAIT),
+        )
+        db.execute("UPDATE jobs SET link=NULL, deadline=NULL WHERE deadline<=?", (now,))
+        db.execute(
+            """UPDATE jobs SET state='purged', report=NULL, link=NULL, deadline=NULL
+                      WHERE report IS NOT NULL AND finished<=?""",
+            (now - self.policy.evidence_ttl,),
+        )
+        db.execute("DELETE FROM jobs WHERE finished<=?", (now - self.policy.metadata_ttl,))
+        db.execute("DELETE FROM audit WHERE at<=?", (now - self.policy.metadata_ttl,))
+        db.execute("DELETE FROM spend WHERE day<?", (int(now // DAY),))
+
+    def admit(self, db, now):
+        count = db.execute("SELECT count(*) FROM jobs WHERE state='queued'").fetchone()[0]
+        if count >= self.policy.pending:
+            raise OverflowError("Project queue is full.")
+        day = int(now // DAY)
+        db.execute("INSERT OR IGNORE INTO spend VALUES (?,0)", (day,))
+        charged = db.execute(
+            """UPDATE spend SET cents=cents+? WHERE day=? AND cents+?<=?""",
+            (self.policy.price_cents, day, self.policy.price_cents, self.policy.daily_cents),
+        )
+        if not charged.rowcount:
+            raise OverflowError("Daily project budget exhausted.")
