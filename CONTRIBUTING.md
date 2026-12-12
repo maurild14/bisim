@@ -66,8 +66,8 @@ Use the [built viewer](#test-the-viewer), installed verifier with the agents and
 ```sh
 BISIM_E2E=1 python -m unittest discover -s tests -p test_python_store.py -v
 BISIM_E2E=1 python -m unittest discover -s tests -p test_migration.py -v
-BISIM_MIGRATION_E2E=1 npm test --prefix viewer -- --grep "live migration"
-BISIM_SHARED_E2E=1 python -m unittest discover -s tests -p test_shared.py -k historical -v
+BISIM_SHARED_E2E=1 python -m unittest discover -s tests -p test_shared.py -v
+BISIM_MIGRATION_E2E=1 BISIM_VIEWER_E2E=1 npm test --prefix viewer
 ```
 
 The [cross-language suite](tests/test_python_store.py) compares the original Pages checkout to a Flask rewrite. The [migration suite](tests/test_migration.py) exercises the permission boundary, stale plans, expiry, concurrent requests and recovery. The [browser tests](viewer/tests/migration.spec.mjs) submit two scripted edits over the real CLI in disposable clones, inspect the dependent flow, reload, decide and check the downloaded patch. A third run disables a required reader. Neither an AI account nor a provider key is needed. The [shared test](docs/engineering/shared.md) uses simulated sign-in under one OS account. Keep remote execution off.
@@ -111,6 +111,6 @@ For a live session, obtain authorization for client usage first. Use a disposabl
 
 Use a public Git identity and a GitHub-provided private email address. Review every commit and attachment against the [security policy](SECURITY.md). Include only synthetic data. State the checks you ran, their outcomes and any coverage gaps. Link the requirement and identify compatibility implications.
 
-Keep the historical pilot commits reachable. A shallow clone or a rewrite that drops those revisions prevents reproduction. Changes to the pilot should add a new revision and a test that pins its full commit ID.
+Keep the historical pilot commits reachable. Preserve the Flask rewrite at `224eceb` when merging the migration work. A squash or rebase that drops this commit breaks the pinned comparisons in a fresh clone. Changes to the pilot should add a new revision and a test that pins its full commit ID.
 
 Respect the [code of conduct](CODE_OF_CONDUCT.md). Contributions are made under the repository's [MIT license](LICENSE).

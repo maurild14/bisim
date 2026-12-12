@@ -83,9 +83,25 @@ The [Field Paper rewrite](compatibility.md#field-paper-rewrite) runs the existin
 | Calculate the stored total as subtotal minus discount | Both checkouts saved exactly one order at the correct price. | Acceptance survived reload. The downloaded patch contained the verified change. |
 | Disable the candidate reader | Both flows were inconclusive. The stored totals were unavailable. | No source handoff. The server rejected acceptance. |
 
-Neither proposal changed the working copy. The [parity suite](../../tests/test_parity.py) checked the installed CLI, MCP worker and authenticated viewer against the same wholesale run for each candidate. All three reported a pass for Flask and the same Save regression for `1c9ef49`. Both runs explicitly omitted retail.
+Neither proposal changed the working copy. In a separate disposable clone, the [patch check](../agents/migration.md#verify-a-downloaded-patch) changed only `examples/python-store/checkout.py`. The resulting store matched the verified candidate's SHA-256 digest.
+
+The [parity suite](../../tests/test_parity.py) checked the installed CLI, MCP worker and authenticated viewer against the same wholesale run for each candidate. All three reported a pass for Flask and the same Save regression for `1c9ef49`. Both runs explicitly omitted retail. The [browser check](../../tests/parity.mjs) confirmed that each report's reproduction command pinned the target, both revisions and wholesale.
 
 [Shared execution](../engineering/shared.md#observed-results) also distinguished the historical regression from the Flask control across separate local queues. The tests used synthetic orders, scripted submissions and simulated corporate identities. This establishes the behavior of these revisions on the local host. It does not qualify an unrelated store or a remote multi-tenant service.
+
+### Local validation on December 12, 2026
+
+The [default Python run](../../CONTRIBUTING.md#local-checks) passed 221 tests and skipped 31, including opt-in suites and Windows symbolic link checks. The following runs overlap with default discovery. Count each row separately.
+
+| [Suite](../../CONTRIBUTING.md#test-flow-migration) | Passed | Coverage |
+| --- | --- | --- |
+| Chromium viewer with both live options enabled | 26/26 | Five migration scenarios, offline export, reconnect, cancellation, keyboard navigation, responsive layouts and existing repair screens |
+| Flask checkout | 5/5 | Six A8 scenarios including both hidden write faults and both reader failures |
+| Migration approval | 10/10 | Candidate scope, concurrent submissions, expiry, evidence checks and recovery in a new session |
+| Shared execution | 18/18 | Local policy checks and two organizations running isolated checkout jobs |
+| CLI, MCP and viewer parity | 2/2 | Flask control and historical Next.js regression |
+
+The final Docker check found no Bisim pilot containers or volumes left behind. The Phase 5 runs used scripted submissions through the CLI. The earlier native client results above are separate.
 
 ## Design tests
 
