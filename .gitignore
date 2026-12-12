@@ -48,6 +48,9 @@ Thumbs.db
 .vscode/
 __pycache__/
 .venv/
+.ruff_cache/
+*.egg-info/
+build/
 node_modules/
 .next/
 coverage/

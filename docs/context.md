@@ -29,7 +29,7 @@ From the repository root, first review any direct changes to `CLAUDE.md`. To reg
 python -I scripts/context.py --sync
 ```
 
-The command only writes the mirror if it is missing or different. The [standard checks](../CONTRIBUTING.md#local-checks) are read-only in the working tree. The [documentation workflow](../.github/workflows/docs.yml) runs them on GitHub.
+The command only writes the mirror if it is missing or different. The [CI workflow](../.github/workflows/ci.yml) runs the [standard checks](../CONTRIBUTING.md#local-checks) on GitHub. The isolated checkout pilot runs only on pushes to `main`.
 
 Use inline Markdown links with exact-case relative paths and unique headings for local destinations. The checker verifies the opening principles, identical guides, links, headings, direct index coverage, and five ordered phase headings. It does not judge translations, validate external services, or detect every disclosure. Review content, public metadata, and screenshots manually against the [security policy](../SECURITY.md).
 

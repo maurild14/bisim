@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Python ${{ matrix.python }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      matrix:
+        python: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Validate documentation and agent guides
+        run: python -I scripts/context.py
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Check lint and formatting
+        if: matrix.python == '3.12'
+        run: |
+          python -I -m pip install --only-binary=:all: ruff==0.17.7
+          ruff check
+          ruff format --check
+      - name: Smoke test the installed CLI
+        run: |
+          python -I -m pip install --no-deps .
+          cd "$RUNNER_TEMP"
+          bisim --help
+
+  pilot:
+    name: Isolated checkout acceptance
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Build the trusted runtime
+        run: docker build --tag bisim-checkout:1 runtime
+      - name: Verify historical store revisions
+        run: BISIM_E2E=1 python -m unittest discover -s tests -p test_pilot.py -v
