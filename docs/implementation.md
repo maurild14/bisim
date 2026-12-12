@@ -1,6 +1,6 @@
 # Implementation in five phases
 
-**Current status** · Phase 4 [supervised repair](agents/repair.md) is available by explicit choice on the bundled store. Both clients passed [A7](product/acceptance.md#supervised-repair-results) and completed [signed-in repairs](product/acceptance.md#interactive-sessions) from the viewer. The independent repair study, human clarity testing and branch enforcement remain open. Keep private run records outside the repository.
+**Current status** · Phase 5 [per-flow migration](agents/migration.md) and [local shared execution](engineering/shared.md) are available on the bundled store. The Next.js to Flask rewrite passed the [local A8 exercise](product/acceptance.md#cross-language-results). Broader compatibility and remote operation remain under review. The [signed-in repair results](product/acceptance.md#interactive-sessions) are separate from the pending human study, clarity testing and branch enforcement.
 
 | Phase | Delivery | Exit criterion |
 | --- | --- | --- |
@@ -70,13 +70,15 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 
 ### Expansion · Product, platform, and security
 
-**Entry.** Use pilot and repair results to prioritize the next flows, languages, frameworks, APIs, browsers, readers, and assisted discovery work.
+**Entry.** The pilot and repair exercises exposed two invisible write faults. Keep wholesale, its retail control, Chromium and the SQLite reader fixed while changing the application runtime. This isolates the effect of the rewrite. Additional browsers, storage formats, API-only flows and assisted discovery need their own evidence.
 
-- [ ] Let the team choose the target language and framework in V1. Obtain approval for a migration plan per flow, including dependent flows and evidence requirements.
-- [ ] Limit the agent to edits on the candidate. After each change, rerun the flow and its dependencies. Have the team review the results before moving on.
-- [ ] Pass [A8](product/acceptance.md#delivery-tests) on a real cross-language rewrite with the comparator unchanged. Catch both the lost discount and duplicate. Withhold approval if a mandatory reader is unavailable.
-- [ ] Publish tested versions, flows, and limitations for each qualifying combination. Clearly identify combinations still under evaluation.
-- [ ] For [shared execution](engineering/github.md#shared-execution-in-p2), separate coordination, queue, and runners. Test quotas, identity, resource authorization, retention, and encrypted storage per organization. Obtain an independent isolation review before remote operation.
+- [x] Choose Python with Flask or JavaScript with Next.js in [V1](design/viewer.md#plan-a-migration). Approve a plan for one flow, its dependency, both revisions and both readers.
+- [x] Restrict [agent submissions](agents/migration.md) to one reviewed candidate file. Automatically verify the selected flow and its dependency. [Require review](../tests/test_migration.py) before another plan.
+- [x] Run the [A8 cases](product/acceptance.md#cross-language-results) against a working rewrite of the bundled checkout with the comparator unchanged. Detect a lost discount and a duplicate. Withhold acceptance when either reader is missing.
+- [x] Publish [tested versions, flows and limitations](product/compatibility.md#field-paper-rewrite). The pair is under evaluation.
+- [x] Separate the [local coordinator, queue and runners](engineering/shared.md). Exercise project quotas, identities, resource authorization, expiry and encrypted evidence for two synthetic organizations.
+- [ ] Qualify the language pair on an independently authorized adopting project before advertising general support.
+- [ ] Connect a real corporate identity provider and obtain an independent isolation review before remote operation.
 
 **Exit.** Advertise only combinations with verified [compatibility evidence](product/compatibility.md#when-to-advertise-support). Keep remote operation disabled until isolation has been independently reviewed.
 

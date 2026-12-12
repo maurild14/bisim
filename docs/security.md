@@ -37,6 +37,14 @@ The [proposal command](../bisim/repair.py) returns only a reviewed synthetic fil
 
 For a fresh Codex launch, the agents extra enables a [temporary tool connection](agents/mcp.md#repair-tools). Its tool list is independent of the comparison grant. Both tools use the same scoped handoff as the CLI. The server cannot choose another project or attempt, change the allowed file, start a session or approve a result. The access check runs on every request. Keep local process arguments and any terminal screenshots containing task identifiers private.
 
+## Flow migration and shared work
+
+Only the authenticated local viewer can approve a [migration plan](agents/migration.md) or accept its two results. The preview binds the resolved source pair, target, active flow, required check, reader choices, file and project generation to the session. A client can read the approved synthetic file by task ID and submit one replacement. The verifier chooses the path, constructs an in-memory candidate and runs it under the same isolation profile. An unavailable reader blocks source handoff and acceptance. A diagnostic run can still show where evidence is missing.
+
+Treat replacement code as untrusted. Review the full patch and both results. An accepted task allows a separate download and never changes a Git checkout. The task ID and proposed contents stay out of the report and MCP comparison tools. Keep the task within a trusted project chat. The same-account shell limitations in [agent access](#agent-access) apply here.
+
+The [local shared API](engineering/shared.md) authorizes each operation, isolates project queues and encrypts plans and reports with organization keys supplied by the operator. Queue metadata and audit records remain visible to the account. Only a trusted runner may collect observations. The coordinator evaluates them, but cannot establish their authenticity against a dishonest runner. Use separate infrastructure and a verified identity provider before considering untrusted users. Remote execution is disabled pending independent review.
+
 ## Required pilot controls
 
 | Risk | Control | Acceptance test |

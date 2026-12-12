@@ -71,6 +71,22 @@ Codex read the failure and submitted a change to `lib/checkout.js` that kept the
 
 Both verified proposals passed [ten additional checkout comparisons each](measurements.md#signed-in-checkout-replays). The [independent human study](measurements.md#repair-value) remains pending.
 
+## Cross-language results
+
+The [Field Paper rewrite](compatibility.md#field-paper-rewrite) runs the existing Pages checkout at `4968138` against the [Flask candidate](../../examples/python-store/checkout.py) at `224eceb`. On December 12, 2026 the [A8 exercise](../../tests/test_python_store.py) completed six scenarios in 17 independent Chromium sessions with local Linux containers on Windows. The [original comparator](../../bisim/comparison.py) detected both write faults at Save despite matching confirmation screens. Losing either reader produced incomplete evidence. The [historical Next.js suite](../../tests/test_pilot.py) also passed all five tests on the rebuilt image.
+
+[Reproduce the tests](../../CONTRIBUTING.md#test-flow-migration) in a full clone. The [browser scenarios](../../viewer/tests/migration.spec.mjs) use the authenticated viewer, a CLI task, a detached worker and independent SQLite databases. The test supplies the proposed code and intercepts the clipboard write to keep the task private. A separate [worker test](../../tests/test_migration.py) recovers the run from a new viewer session.
+
+| Proposed change or diagnostic | Observed result | Review |
+| --- | --- | --- |
+| Save the wholesale price for both customers | Wholesale passed at USD 90. Retail saved USD 90 instead of USD 100. | The dependent flow blocked acceptance. The reviewer rejected the result. |
+| Calculate the stored total as subtotal minus discount | Both checkouts saved exactly one order at the correct price. | Acceptance survived reload. The downloaded patch contained the verified change. |
+| Disable the candidate reader | Both flows were inconclusive. The stored totals were unavailable. | No source handoff. The server rejected acceptance. |
+
+Neither proposal changed the working copy. The [parity suite](../../tests/test_parity.py) checked the installed CLI, MCP worker and authenticated viewer against the same wholesale run for each candidate. All three reported a pass for Flask and the same Save regression for `1c9ef49`. Both runs explicitly omitted retail.
+
+[Shared execution](../engineering/shared.md#observed-results) also distinguished the historical regression from the Flask control across separate local queues. The tests used synthetic orders, scripted submissions and simulated corporate identities. This establishes the behavior of these revisions on the local host. It does not qualify an unrelated store or a remote multi-tenant service.
+
 ## Design tests
 
 | ID | Test | Passing condition |
