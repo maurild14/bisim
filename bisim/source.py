@@ -1,4 +1,4 @@
-"""Resolve an immutable, bounded Next.js checkout without checking it out."""
+"""Resolve an immutable, bounded store snapshot without checking it out."""
 
 import hashlib
 import io
@@ -9,13 +9,15 @@ import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# Only these two pilot adapters are supported. Never pass repository config,
+# Only these pilot adapters are supported. Never pass repository config,
 # credentials, install hooks, archives, or symlinks into a runtime.
 _SHARED = {"lib/catalog.js", "lib/checkout.js", "lib/orders.js"}
 _LAYOUTS = {
     "pages": _SHARED | {"pages/index.js", "pages/api/orders.js"},
     "app": _SHARED | {"app/layout.js", "app/page.js", "app/api/orders/route.js"},
+    "flask": {"checkout.py", "templates/checkout.html"},
 }
+_ALLOWED_FILES = frozenset().union(*_LAYOUTS.values())
 _LIMIT = 256 * 1024
 
 
@@ -50,7 +52,7 @@ def _layout(files: set[str]) -> str:
     for name, expected in _LAYOUTS.items():
         if files == expected:
             return name
-    raise ConfigurationError("Expected exactly the supported Pages or App checkout source files.")
+    raise ConfigurationError("Expected exactly the supported Pages, App or Flask checkout files.")
 
 
 def _worktree(root: Path, folder: str) -> dict[str, bytes]:
@@ -65,7 +67,7 @@ def _worktree(root: Path, folder: str) -> dict[str, bytes]:
             continue
         name = path.relative_to(directory).as_posix()
         if (
-            name not in _LAYOUTS["pages"] | _LAYOUTS["app"]
+            name not in _ALLOWED_FILES
             or not path.is_file()
             or path.stat().st_nlink != 1
             or path.stat().st_size > _LIMIT
@@ -104,9 +106,12 @@ class Snapshot:
 
     @property
     def save_action(self) -> str:
-        return "Save" if self.router == "pages" else "Confirm purchase"
+        return {"pages": "Save", "app": "Confirm purchase", "flask": "Place order"}[self.router]
 
     def descriptor(self, reader: bool) -> dict:
+        flask = self.router == "flask"
+        framework = "Flask" if flask else "Next.js"
+        start = "python3 -I -B checkout.py" if flask else "next dev --webpack"
         return {
             "revision": self.revision,
             "router": self.router,
@@ -114,8 +119,8 @@ class Snapshot:
             "reader": "sqlite" if reader else None,
             "actions": {"review": "Review order", "back": "Back", "save": self.save_action},
             "lifecycle": {
-                "prepare": "copy verified source into the isolated Next.js runtime",
-                "start": "next dev --webpack on loopback",
+                "prepare": f"copy verified source into the isolated {framework} runtime",
+                "start": f"{start} on loopback",
                 "ready": "HTTP GET / succeeds",
                 "reset": "fresh SQLite volume",
                 "stop": "remove both containers and the volume",

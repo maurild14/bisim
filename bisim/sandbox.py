@@ -123,16 +123,25 @@ class Sandbox:
         grep -q ' / [^ ]* ro,' /proc/mounts
         chromium-browser --version
         node -v
+        python3 -I -B -c 'import platform, importlib.metadata, sqlite3, flask
+print(platform.python_version())
+print(importlib.metadata.version("flask"))'
         """
         info = self._run(
             "run", "--rm", *_FLAGS, "--network=none", "--memory=512m", self.image, "sh", "-c", probe
         ).splitlines()
-        if len(info) != 2 or not re.fullmatch(r"Chromium [0-9.]+.*", info[0]):
-            raise ConfigurationError("Expected an isolated Chromium runtime.")
+        if (
+            len(info) != 4
+            or not re.fullmatch(r"Chromium [0-9.]+.*", info[0])
+            or not all(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value) for value in info[2:])
+        ):
+            raise ConfigurationError("Rebuild the isolated runtime with Chromium and Flask.")
         return {
             "image": self.image,
             "chromium": info[0].split()[1],
             "node": info[1],
+            "python": info[2],
+            "flask": info[3],
             "network": "loopback",
             "privileged": False,
             "reader": "sqlite",
@@ -188,6 +197,7 @@ class Sandbox:
                 "160",
                 "sh",
                 "/opt/bisim/start.sh",
+                source.router,
             )
             if self.cancelled():
                 raise Cancelled
