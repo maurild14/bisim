@@ -4,7 +4,7 @@ from pathlib import Path
 
 from .comparison import check_reference
 from .coordinator import FLOWS
-from .project import DEFAULT_STORE, restore
+from .project import DEFAULT_STORE, FLASK_STORE, restore
 from .sandbox import Sandbox
 from .shared import LocalCoordinator, Scope
 from .source import ConfigurationError
@@ -26,7 +26,10 @@ def run_once(coordinator: LocalCoordinator, scope: Scope, key: bytes, root: Path
         sandbox.lease = lease.job
         if sandbox.diagnose() != lease.plan["runtime"]:
             raise ConfigurationError("Checkout runtime changed.")
-        stores, _ = restore(root, dict(lease.plan, folder=DEFAULT_STORE))
+        plan = dict(lease.plan, folder=DEFAULT_STORE)
+        if plan["candidate"]["router"] == "flask":
+            plan["candidate_folder"] = FLASK_STORE
+        stores, _ = restore(root, plan)
         observations = {}
         for flow in FLOWS:
             first = sandbox.observe(stores["reference"], flow, reader=True)

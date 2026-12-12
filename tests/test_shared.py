@@ -7,6 +7,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from dataclasses import replace
+from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -20,7 +21,8 @@ except ModuleNotFoundError as error:
         raise
     raise unittest.SkipTest("Install the shared extra.") from None
 
-from bisim.source import ConfigurationError
+from bisim.sandbox import Sandbox
+from bisim.source import ConfigurationError, snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 STORE = ("north", "store")
@@ -29,6 +31,8 @@ OTHER = ("south", "store")
 RUNTIME = {
     "image": "sha256:" + "a" * 64,
     "chromium": "158.0.0",
+    "python": "3.12.0",
+    "flask": "3.1.0",
     "node": "v24.0.0",
     "network": "loopback",
     "reader": "sqlite",
@@ -55,6 +59,8 @@ def observations():
 
 
 class LocalPool(unittest.TestCase):
+    runtime = RUNTIME
+
     def setUp(self):
         private = TemporaryDirectory()
         self.addCleanup(private.cleanup)
@@ -82,7 +88,12 @@ class LocalPool(unittest.TestCase):
 
     def restart(self, **options):
         return LocalCoordinator(
-            ROOT, self.keys, self.projects, self.sessions.__getitem__, **options
+            ROOT,
+            self.keys,
+            self.projects,
+            self.sessions.__getitem__,
+            runtime=self.runtime,
+            **options,
         )
 
     def submit(self, request="example", fixture="fix"):
@@ -96,14 +107,20 @@ class LocalPool(unittest.TestCase):
 
 
 class SharedTests(LocalPool):
+    @classmethod
+    def setUpClass(cls):
+        # Reuse only immutable Git fixtures in the policy tests. Docker reads Git afresh.
+        fixtures = patch("bisim.project.snapshot", lru_cache(maxsize=8)(snapshot))
+        fixtures.start()
+        cls.addClassCleanup(fixtures.stop)
+
     def setUp(self):
         super().setUp()
-        for path in ("bisim.shared.Sandbox", "bisim.shared_runner.Sandbox"):
-            sandbox = patch(path)
-            self.addCleanup(sandbox.stop)
-            self.stub = sandbox.start().return_value
-            self.stub.diagnose.return_value = RUNTIME
-            self.stub.observe.side_effect = observe
+        sandbox = patch("bisim.shared_runner.Sandbox")
+        self.addCleanup(sandbox.stop)
+        self.stub = sandbox.start().return_value
+        self.stub.diagnose.return_value = RUNTIME
+        self.stub.observe.side_effect = observe
         clock = patch("bisim.shared_queue.time.time", return_value=DAY * 5)
         self.addCleanup(clock.stop)
         self.now = clock.start()
@@ -143,6 +160,18 @@ class SharedTests(LocalPool):
             self.pool.read(STORE, self.proof, job, link)
         with self.assertRaises(PermissionError):
             self.submit("new")
+
+    def test_removing_a_member_fences_running_and_waiting_jobs(self):
+        self.submit()
+        self.submit("next")
+        lease = self.pool.claim(STORE, self.runner)
+        self.projects[STORE] = replace(self.projects[STORE], members=frozenset({"peer"}))
+        current = self.restart()
+        with self.assertRaises(PermissionError):
+            current.renew(STORE, self.runner, lease)
+        self.assertIsNone(current.claim(STORE, self.backup))
+        with self.assertRaises(PermissionError):
+            self.pool.finish(STORE, self.runner, lease, observations())
 
     def test_one_use_links_expire_and_cannot_be_replayed(self):
         job = self.submit()
@@ -215,6 +244,34 @@ class SharedTests(LocalPool):
         self.assertEqual(self.status(job), "interrupted")
         self.assertEqual(self.pool.claim(STORE, wrong).job, later)
 
+    def test_two_slots_require_distinct_runner_credentials(self):
+        self.projects[STORE] = replace(self.projects[STORE], concurrency=2)
+        self.pool = self.restart()
+        first, second = self.submit(), self.submit("second")
+        self.assertEqual(self.pool.claim(STORE, self.runner).job, first)
+        self.assertIsNone(self.pool.claim(STORE, self.runner))
+        self.assertEqual(self.pool.claim(STORE, self.backup).job, second)
+        self.projects[STORE] = replace(
+            self.projects[STORE], runners=frozenset({digest(self.backup)})
+        )
+        self.pool = self.restart()
+        self.assertEqual(self.status(first), "interrupted")
+        self.assertEqual(self.status(second), "running")
+
+    def test_changed_plan_and_unfiltered_evidence_are_rejected(self):
+        job = self.submit()
+        lease = self.pool.claim(STORE, self.runner)
+        with self.assertRaises(PermissionError):
+            changed = replace(lease, plan={**lease.plan, "flows": ["wholesale"]})
+            self.pool.finish(STORE, self.runner, changed, observations())
+        data = observations()
+        data["wholesale"][2]["issue"] = "private-marker"
+        with self.assertRaises(ConfigurationError):
+            self.pool.finish(STORE, self.runner, lease, data)
+        with self.assertRaises(PermissionError):
+            self.read(job)
+        self.assertNotIn(b"private-marker", self.pool._queues[STORE].path.read_bytes())
+
     def test_missing_reader_never_passes_or_skips_retail(self):
         job = self.submit()
         lease = self.pool.claim(STORE, self.runner)
@@ -237,6 +294,19 @@ class SharedTests(LocalPool):
         self.assertEqual(self.status(job), "error")
         with self.assertRaises(PermissionError):
             self.read(job)
+
+    def test_only_pinned_flask_source_reaches_the_candidate(self):
+        with self.assertRaises(ValueError):
+            self.submit(fixture="HEAD")
+        job = self.submit(fixture="flask")
+        run_once(self.pool, STORE, self.runner, ROOT)
+        self.assertEqual(
+            [call.args[0].router for call in self.stub.observe.call_args_list],
+            ["pages", "pages", "flask"] * 2,
+        )
+        plan = self.read(job)["plan"]
+        self.assertNotIn("candidate_folder", plan)
+        self.assertEqual(plan["candidate"]["router"], "flask")
 
     def test_ciphertext_is_private_and_bound_to_job_and_organization(self):
         first, second = self.submit("private-request"), self.submit("next")
@@ -292,10 +362,14 @@ class SharedTests(LocalPool):
 
 @unittest.skipUnless(os.getenv("BISIM_SHARED_E2E") == "1", "Needs local Linux Docker.")
 class SharedDockerTests(LocalPool):
-    def test_historical_discount_and_fix_in_distinct_organizations(self):
+    def setUp(self):
+        self.runtime = Sandbox().diagnose()
+        super().setUp()
+
+    def test_historical_discount_and_flask_control_in_distinct_organizations(self):
         for scope, proof, fixture, verdict in (
             (STORE, self.proof, "discount", "regression"),
-            (OTHER, self.foreign, "fix", "pass"),
+            (OTHER, self.foreign, "flask", "pass"),
         ):
             job = self.pool.submit(scope, proof, "same-request", fixture)
             with ThreadPoolExecutor(1) as workers:
@@ -304,12 +378,16 @@ class SharedDockerTests(LocalPool):
                 )
                 self.assertTrue(done.result())
             token = self.pool.link(scope, proof, job)
-            result = self.pool.read(scope, proof, job, token)["result"]
+            report = self.pool.read(scope, proof, job, token)
+            self.assertEqual(
+                report["plan"]["candidate"]["router"], "flask" if fixture == "flask" else "app"
+            )
+            result = report["result"]
             self.assertEqual(result["verdict"], verdict)
             self.assertTrue(result["coverage"]["complete"])
             wholesale, retail = result["cases"]
             self.assertEqual(retail["verdict"], "pass")
             self.assertEqual(
                 wholesale["evidence"]["candidate"]["orders"][0]["amount"],
-                9000 if fixture == "fix" else 10000,
+                9000 if fixture == "flask" else 10000,
             )

@@ -9,14 +9,14 @@ from . import __version__
 from .comparison import check_reference, compare
 from .coordinator import FLOWS, _summary
 from .disclosure import public_report
-from .project import DEFAULT_STORE, make_plan, private_directory, resolve
-from .sandbox import Sandbox
+from .project import DEFAULT_STORE, FLASK_STORE, make_plan, private_directory, resolve
 from .shared_queue import LEASE, LINK, Policy, Queue, audit, digest, encode
 from .source import ConfigurationError
 
 Scope = tuple[str, str]
 REFERENCE = "4968138589ce6ce2147d1168fc5ed8fe22587bc8"
 CANDIDATES = {
+    "flask": "224eceb14938c771fc6211fdb8694308646f6615",
     "fix": "994423313e840a6bf1331ee2197fb993ae1cd762",
     "discount": "1c9ef4974a7130da15570a503ce5e9c1de97f43a",
     "duplicate": "bf8275676adadb74ab8e3171a45a2bb5eed37a9b",
@@ -57,6 +57,7 @@ class LocalCoordinator:
         projects: dict[Scope, Policy],
         verify: Callable[[object], tuple[str, str]],
         *,
+        runtime: dict,
         remote: bool = False,
     ):
         if remote is not False:
@@ -69,10 +70,11 @@ class LocalCoordinator:
             raise ConfigurationError(
                 "Supply a verifier and a distinct 256-bit key per organization."
             )
-        runners = set()
+        runners = {digest(key) for key in keys.values()}
         self._queues = {}
         self._root = root.resolve()
         self._verify = verify
+        self._runtime = runtime.copy()
         for scope, policy in projects.items():
             org, project = scope
             if not org or not project or org not in keys or runners.intersection(policy.runners):
@@ -100,11 +102,19 @@ class LocalCoordinator:
         queue, owner = self._member(scope, proof)
         if type(request) is not str or not 1 <= len(request) <= 128 or fixture not in CANDIDATES:
             raise ValueError("Select a reviewed fixture and a bounded request key.")
-        sources = resolve(
-            self._root,
-            {"folder": DEFAULT_STORE, "reference": REFERENCE, "candidate": CANDIDATES[fixture]},
+        config = {"folder": DEFAULT_STORE, "reference": REFERENCE, "candidate": CANDIDATES[fixture]}
+        if fixture == "flask":
+            config["candidate_folder"] = FLASK_STORE
+        sources = resolve(self._root, config)
+        plan = make_plan(
+            sources,
+            DEFAULT_STORE,
+            "compare",
+            FLOWS,
+            (),
+            self._runtime,
+            candidate_folder=config.get("candidate_folder"),
         )
-        plan = make_plan(sources, DEFAULT_STORE, "compare", FLOWS, (), Sandbox().diagnose())
         plan = public_report({"plan": plan})["plan"]
         key = digest(owner + encode(request))
         fingerprint = digest(encode(plan))

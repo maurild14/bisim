@@ -83,6 +83,7 @@ class Queue:
     def __init__(self, directory: Path, scope: tuple[str, str], policy: Policy, key: bytes):
         self.policy = policy
         self.scope = digest(encode(scope))
+        self.owners = {digest(self.scope + encode(member)) for member in policy.members}
         self.cipher = AESGCM(key)
         # Keep SQLite journal names within the Windows path limit.
         name = base64.b32encode(self.scope[:16]).decode().rstrip("=")
@@ -119,6 +120,8 @@ class Queue:
     def transaction(self):
         with closing(sqlite3.connect(self.path)) as db, db:
             db.row_factory = sqlite3.Row
+            db.create_function("is_member", 1, self.owners.__contains__)
+            db.create_function("is_runner", 1, self.policy.runners.__contains__)
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA secure_delete=ON")
             db.execute("BEGIN IMMEDIATE")
@@ -142,6 +145,12 @@ class Queue:
             """UPDATE jobs SET state='expired', finished=created+?, plan=NULL
                       WHERE state='queued' AND created<=?""",
             (WAIT, now - WAIT),
+        )
+        db.execute(
+            """UPDATE jobs SET state='interrupted', finished=?, plan=NULL, lease=NULL
+               WHERE state IN ('queued','running') AND
+               (NOT is_member(owner) OR (state='running' AND NOT is_runner(runner)))""",
+            (now,),
         )
         db.execute("UPDATE jobs SET link=NULL, deadline=NULL WHERE deadline<=?", (now,))
         db.execute(
