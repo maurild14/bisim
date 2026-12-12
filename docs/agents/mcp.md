@@ -19,6 +19,17 @@ The [stdio adapter](../../bisim/protocol.py) uses the pinned `mcp-types` wire mo
 
 Choose a request ID of 1–80 ASCII letters, digits, underscores, or hyphens. Reuse it only for retries of the same plan and parent. The worker must be active for new requests. No tool accepts shell commands, project paths, alternate policies, approval actions, or model credentials. [Project authorization](../security.md#agent-access) is checked on every call.
 
+## Repair tools
+
+The eight comparison tools above use the persistent comparison grant. A newly launched Codex repair session with the agents extra gets a separate, temporary [two-tool server](../../bisim/proposal_tools.py). It uses the same bounded transport. Its command fixes the project, run, flow and attempt before the client connects. The authorization comes from the [viewer](repair.md#attempt-lifecycle). It requires an explicitly launched Codex attempt.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `read_repair` | None | Approved synthetic source and file name, selected client and normalized failure |
+| `submit_repair` | `content` containing the complete replacement string | A submission receipt. The verifier checks the change separately. |
+
+The server normalizes CRLF and adds a missing final newline. It rejects unknown fields, file selection, new comparisons and requests to apply or approve. Repeating the same submission returns the original receipt. A different replacement requires a new attempt. A stopped or discarded task loses access. The [protocol tests](../../tests/test_repair.py) cover these boundaries. The [browser test](../../tests/test_repair_e2e.py) uses a disposable Codex profile and its native tool interface.
+
 ## Follow one comparison
 
 Use the receipt's `run_id` for `get_status`. Pass the last event sequence in `after` to request only newer events. Set `wait_seconds` to an integer from 0 to 10. The default is an immediate read. A wait ends on completion, cancellation request, or timeout. If `exit_code` is still null, the result is pending. Check again with the same ID.

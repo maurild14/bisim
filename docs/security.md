@@ -35,6 +35,8 @@ Use only a trusted synthetic checkout. The interactive client runs under your ac
 
 The [proposal command](../bisim/repair.py) returns only a reviewed synthetic file, its relative name, client and normalized failure. Its opaque task identifiers select a single open attempt in the local account's private registry. Keep them private. They do not authenticate another OS user. Only Bisim constructs the [one-file overlay](../bisim/repair_patch.py) and checks it in isolated containers. The proposal interface has no operation to set a verdict, apply, commit, or merge. The viewer verifies both linked reports and the current store before accepting a separate approval. A malicious proposal can still contain harmful code. Inspect the complete diff, including changes outside the failed behavior, before applying or sharing it.
 
+For a fresh Codex launch, the agents extra enables a [temporary tool connection](agents/mcp.md#repair-tools). Its tool list is independent of the comparison grant. Both tools use the same scoped handoff as the CLI. The server cannot choose another project or attempt, change the allowed file, start a session or approve a result. The access check runs on every request. Keep local process arguments and any terminal screenshots containing task identifiers private.
+
 ## Required pilot controls
 
 | Risk | Control | Acceptance test |

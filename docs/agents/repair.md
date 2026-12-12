@@ -29,6 +29,8 @@ To exercise application, use a disposable clone checked out at the candidate rev
 
 ## Client handoff
 
+New Codex sessions with the agents extra use [two local tools](mcp.md#repair-tools) scoped to one authorized attempt. The tools work without asking the model to run shell commands. No client configuration file is changed. Claude Code, existing chats and the standalone CLI use the commands below.
+
 The task describes the purchase sequence, including Back, and the expected wholesale and retail orders. It identifies the run, flow and attempt. The client runs these commands from the selected Git root with the same installed verifier and private state home. The returned source belongs to the candidate revision and may differ from the working copy. The second command reads the complete replacement on standard input. Keep the final newline. Do not pass source on the command line.
 
 ```sh
@@ -36,7 +38,7 @@ bisim proposal RUN_ID wholesale ATTEMPT_ID --json
 bisim proposal RUN_ID wholesale ATTEMPT_ID --json --submit
 ```
 
-The first response contains `provider`, `file`, `source`, `failure` and `schema_version`. The failure identifies the flow, step, rule, expected value and actual value. Money uses USD cents. A receipt with `submitted: true` acknowledges delivery. Repeating the identical submission is safe. Verification continues in the viewer. There is no agent command for authorizing, accepting or applying a patch.
+The first CLI response contains `provider`, `file`, `source`, `failure` and `schema_version`. The failure identifies the flow, step, rule, expected value and actual value. Money uses USD cents. A receipt with `submitted: true` acknowledges delivery. Repeating the identical submission is safe. Verification continues in the viewer. There is no agent command for authorizing, accepting or applying a patch.
 
 ## Limits and recovery
 
