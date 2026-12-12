@@ -11,7 +11,6 @@ from .project import STEPS, make_plan, resolve
 from .registry import Registry
 from .sandbox import Sandbox
 from .source import ConfigurationError
-from .worker import launch
 
 Flow = Literal["wholesale", "retail"]
 Key = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")]
@@ -93,11 +92,13 @@ def _queue(access, registry, inputs, prior=None):
     if prior and prior["plan"] != plan:
         raise ConfigurationError("Plan changed. Request a fresh comparison.")
     access.check(write=True)
-    row, created = registry.register(
-        plan, inputs.request_id, prior["id"] if prior else None, owner=access.owner
+    row, _ = registry.register(
+        plan,
+        inputs.request_id,
+        prior["id"] if prior else None,
+        owner=access.owner,
+        grant=access.grant["id"],
     )
-    if created:
-        launch(access.root, registry, row["id"])
     return _summary(row)
 
 
@@ -109,6 +110,9 @@ def invoke(access: Access, name: str, arguments: dict) -> dict:
         return {
             "engine": __version__,
             "client": access.client,
+            "worker_ready": Registry(access.path.parent).worker_ready(
+                access.owner, access.grant["id"]
+            ),
             "project": access.path.parent.name[:16],
             "revisions": {side: access.profile[side] for side in ("reference", "candidate")},
             "permissions": [entry["name"] for entry in inventory(access)],

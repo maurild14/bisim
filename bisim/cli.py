@@ -25,7 +25,7 @@ from .project import (
 from .registry import Registry, RegistryError
 from .sandbox import Sandbox
 from .source import ConfigurationError, project_root
-from .worker import launch
+from .worker import launch, listen
 
 
 class Parser(argparse.ArgumentParser):
@@ -62,6 +62,8 @@ def parser() -> Parser:
     cmd = commands.add_parser("revoke", help="Disable an MCP grant without editing client files")
     cmd.add_argument("client", choices=CLIENTS)
     cmd.add_argument("--confirm", action="store_true")
+    worker = commands.add_parser("worker", help="Run the project worker in a separate terminal")
+    worker.add_argument("client", choices=CLIENTS)
     server = commands.add_parser("mcp", help="Serve authorized requests over stdio")
     server.add_argument("--client", choices=CLIENTS, required=True)
     server.add_argument("--engine", required=True)
@@ -190,6 +192,8 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
 
 def dispatch(args, machine: bool) -> tuple[dict, int]:
     root = project_root(args.project)
+    if args.command == "worker":
+        return listen(root, args.client), 0
     if args.command in ("connect", "disconnect"):
         if args.command == "connect" and args.method == "mcp":
             _require_agents()

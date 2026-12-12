@@ -39,6 +39,12 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     owner TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS by_owner ON agent_runs(owner);
+CREATE TABLE IF NOT EXISTS workers (
+    owner TEXT PRIMARY KEY,
+    grant_id TEXT NOT NULL,
+    token TEXT NOT NULL,
+    renewed REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS events (
     run_id TEXT REFERENCES runs(id),
     sequence INTEGER,
@@ -143,6 +149,7 @@ class Registry:
         parent_id: str | None = None,
         *,
         owner: str | None = None,
+        grant: str | None = None,
     ) -> tuple[dict, bool]:
         encoded = _encode(plan)
         with self._transaction() as (db, now):
@@ -159,6 +166,8 @@ class Registry:
                     if row["plan"] != encoded or row["parent_id"] != parent_id:
                         raise RegistryError("Request key already used for a different comparison.")
                     return _decode(row), False
+            if grant is not None and not self._ready(db, owner, grant, now):
+                raise RegistryError("Start bisim worker for this client in another terminal.")
             if parent_id is not None:
                 if owner is not None:
                     self._require_owner(db, parent_id, owner)
@@ -189,6 +198,56 @@ class Registry:
                 (owner,),
             ).fetchall()
         return [_decode(row) for row in rows]
+
+    @staticmethod
+    def _ready(db, owner, grant, now):
+        return (
+            db.execute(
+                "SELECT 1 FROM workers WHERE owner=? AND grant_id=? AND renewed>?",
+                (owner, grant, now - 10),
+            ).fetchone()
+            is not None
+        )
+
+    def worker_ready(self, owner: str, grant: str) -> bool:
+        with self._transaction() as (db, now):
+            return self._ready(db, owner, grant, now)
+
+    @staticmethod
+    def _cancel_pending(db, owner, now):
+        db.execute(
+            """UPDATE runs SET state='cancelled',stage='cancelled',cancel_requested=1,
+               exit_code=5,updated_at=?,finished_at=? WHERE state='queued' AND
+               id IN (SELECT id FROM agent_runs WHERE owner=?)""",
+            (now, now, owner),
+        )
+
+    def poll_worker(self, owner: str, grant: str, token: str) -> str | None:
+        """Renew one foreground worker and find its oldest pending job."""
+        with self._transaction() as (db, now):
+            worker = db.execute("SELECT * FROM workers WHERE owner=?", (owner,)).fetchone()
+            if not worker or worker["renewed"] <= now - 10:
+                # Never start abandoned writes on a fresh worker.
+                self._cancel_pending(db, owner, now)
+                db.execute(
+                    "INSERT OR REPLACE INTO workers VALUES(?,?,?,?)", (owner, grant, token, now)
+                )
+            elif worker["token"] != token or worker["grant_id"] != grant:
+                raise RegistryError("A project worker is already active for this client.")
+            elif worker["renewed"] <= now - 2:
+                db.execute("UPDATE workers SET renewed=? WHERE owner=?", (now, owner))
+            row = db.execute(
+                """SELECT runs.id FROM runs JOIN agent_runs USING(id)
+                   WHERE owner=? AND state='queued' ORDER BY sequence LIMIT 1""",
+                (owner,),
+            ).fetchone()
+            return row["id"] if row else None
+
+    def stop_worker(self, owner: str, token: str) -> None:
+        with self._transaction() as (db, now):
+            removed = db.execute("DELETE FROM workers WHERE owner=? AND token=?", (owner, token))
+            if removed.rowcount:
+                self._cancel_pending(db, owner, now)
 
     def owned_run(self, run_id: str, owner: str, after: int = 0) -> tuple[dict, list[dict]]:
         with self._transaction() as (db, _):

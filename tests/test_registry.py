@@ -41,6 +41,28 @@ class RegistryTests(unittest.TestCase):
         _, tail = self.registry.owned_run(mine["id"], "one", events[0]["sequence"])
         self.assertEqual(tail, events[1:])
 
+    def test_one_live_worker_per_grant_no_orphaned_registration(self):
+        def submit():
+            return self.registry.register(self.plan, "request", owner="client", grant="grant")[0]
+
+        with patch("time.time", return_value=1000) as clock:
+            with self.assertRaises(RegistryError):
+                submit()
+            self.assertEqual(self.registry.list_runs(), [])
+            self.assertIsNone(self.registry.poll_worker("client", "grant", "first"))
+            with self.assertRaises(RegistryError):
+                self.registry.poll_worker("client", "grant", "second")
+            row = submit()
+            self.assertEqual(self.registry.poll_worker("client", "grant", "first"), row["id"])
+            clock.return_value += 30
+            self.assertFalse(self.registry.worker_ready("client", "grant"))
+            self.assertIsNone(self.registry.poll_worker("client", "grant", "second"))
+            self.assertEqual(self.registry.get(row["id"])["state"], "cancelled")
+            self.registry.stop_worker("client", "first")
+            self.assertTrue(self.registry.worker_ready("client", "grant"))
+            self.registry.stop_worker("client", "second")
+            self.assertFalse(self.registry.worker_ready("client", "grant"))
+
     def test_retries_are_bound_to_the_plan_and_parent(self):
         first, created = self.registry.register(self.plan, "request")
         self.assertTrue(created)

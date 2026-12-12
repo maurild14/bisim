@@ -90,7 +90,9 @@ def diagnose(root: Path, client: str) -> dict:
                 and call["client"] == client
                 and sorted(call["permissions"]) == tools
             ):
-                report.update(status="operational", verified_call=True)
+                report.update(
+                    status="operational", verified_call=True, worker_ready=call["worker_ready"]
+                )
     except (KeyError, TypeError, ValueError, ImportError):
         pass
     return report

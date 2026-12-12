@@ -12,7 +12,11 @@ license = "MIT"
 license-files = ["LICENSE"]
 
 [project.optional-dependencies]
-agents = ["mcp-types==2.3.0", "tomli==2.5.0; python_version < '3.11'"]
+agents = [
+  "mcp-types==2.3.0",
+  "pydantic==2.14.4",
+  "tomli==2.5.0; python_version < '3.11'",
+]
 
 [project.urls]
 Repository = "https://github.com/maurild14/bisim"
