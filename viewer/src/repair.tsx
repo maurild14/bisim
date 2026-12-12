@@ -3,22 +3,23 @@ import {
   ChevronDown,
   CircleCheck,
   CircleDashed,
+  Copy,
   Download,
   ExternalLink,
   Square,
 } from "lucide-react";
 import { api, go, Offline, useAction } from "./api";
 import { money, title, type Case, type Run } from "./model";
-import { Modal, Busy, Alert, Input } from "./parts";
+import { Modal, Busy, Alert } from "./parts";
 import { Button, Selector } from "./ui";
 
 const names = { codex: "Codex", claude: "Claude Code" } as const;
 type Provider = keyof typeof names;
 type Attempt = {
+  prompt?: string | null;
   id: string;
   provider: Provider;
   file: string;
-  budget_cents: number;
   state:
     | "proposing"
     | "checking"
@@ -32,9 +33,6 @@ type Attempt = {
   reason: string | null;
   fingerprint: string | null;
   diff: string | null;
-  cost_cents: number | null;
-  input_tokens: number | null;
-  output_tokens: number | null;
   check: string | null;
   suite: string | null;
 };
@@ -42,7 +40,6 @@ type State = {
   enabled: boolean;
   providers: Provider[];
   files: string[];
-  max_cents: number;
   attempts: Attempt[];
   blocked: string | null;
 };
@@ -73,20 +70,13 @@ function Authorize({
 }) {
   const [provider, choose] = useState(state.providers[0]);
   const [file, setFile] = useState(state.files[0]);
-  const [budget, setBudget] = useState((state.max_cents / 100).toFixed(2));
   const [preview, review] = useState<Preview>();
   const [problem, fail] = useState("");
   const { perform, busy, error } = useAction();
-  const budget_cents = Math.round(Number(budget) * 100);
-  const valid =
-    /^\d+(\.\d{1,2})?$/.test(budget) &&
-    budget_cents > 0 &&
-    budget_cents <= state.max_cents;
   const { id, flow } = scope;
   useEffect(() => {
     review(undefined);
     fail("");
-    if (!valid) return;
     let current = true;
     const timer = window.setTimeout(() => {
       api<Preview>("repairpreview", {
@@ -94,7 +84,6 @@ function Authorize({
         flow,
         provider,
         file,
-        budget_cents,
       }).then(
         (value) => {
           if (current) review(value);
@@ -108,7 +97,7 @@ function Authorize({
       current = false;
       clearTimeout(timer);
     };
-  }, [id, flow, provider, file, budget_cents, valid]);
+  }, [id, flow, provider, file]);
   const candidate = run.plan.candidate!.revision;
   const revision = candidate.startsWith("worktree:")
     ? "Copy " + candidate.slice(9, 17)
@@ -145,17 +134,6 @@ function Authorize({
             <ChevronDown />
           </span>
         </label>
-        <label>
-          Budget{" "}
-          <span className="ref-input">
-            USD
-            <Input
-              inputMode="decimal"
-              value={budget}
-              onChange={(e) => setBudget(e.target.value)}
-            />
-          </span>
-        </label>
         <details>
           <summary>
             {names[provider]} receives the failure and file
@@ -182,11 +160,11 @@ function Authorize({
         {preview
           ? Math.ceil(preview.remaining_seconds / 60) + " min left"
           : "15 min total"}{" "}
-        · Advisory budget
+        · Your plan applies
       </p>
       <Button
         className="full"
-        disabled={!preview || !valid}
+        disabled={!preview}
         onClick={() =>
           perform(async () => {
             if (preview)
@@ -196,7 +174,6 @@ function Authorize({
                   flow,
                   file,
                   provider,
-                  budget_cents,
                   proof: preview.proof,
                 }),
               );
@@ -204,7 +181,7 @@ function Authorize({
         }
       >
         <Busy active={busy} />
-        Authorize attempt
+        Prepare task
       </Button>
       <p className="hint">
         {candidate.startsWith("worktree:")
@@ -212,13 +189,7 @@ function Authorize({
           : ""}
         Applying changes requires your approval.
       </p>
-      <Alert
-        text={
-          !valid
-            ? "Enter $0.01 to " + money(state.max_cents) + "."
-            : problem || error
-        }
-      />
+      <Alert text={problem || error} />
     </fieldset>
   );
 }
@@ -281,6 +252,67 @@ function Patch({ attempt }: { attempt: Attempt }) {
   );
 }
 
+function SessionTask({
+  provider,
+  prompt,
+  stale,
+  stop,
+  busy,
+}: {
+  provider: Provider;
+  prompt?: string | null;
+  stale: boolean;
+  stop: () => void;
+  busy: boolean;
+}) {
+  const [message, notify] = useState("");
+  async function copy() {
+    if (!prompt) return;
+    try {
+      await navigator.clipboard.writeText(prompt);
+      notify("Task copied");
+    } catch {
+      notify("Select and copy the task above.");
+    }
+  }
+  return (
+    <>
+      <div className="live" role="status">
+        Waiting for {names[provider]}
+      </div>
+      <p className="hint">
+        Paste this task into a signed-in {names[provider]} chat for this
+        project.
+      </p>
+      {prompt && (
+        <pre
+          className="task"
+          tabIndex={0}
+          role="region"
+          aria-label="Repair task"
+        >
+          {prompt}
+        </pre>
+      )}
+      <div className="actions">
+        <Button variant="ghost" disabled={busy} onClick={stop}>
+          <Square />
+          Stop attempt
+        </Button>
+        <Button disabled={!prompt || busy || stale} onClick={copy}>
+          <Copy />
+          Copy task
+        </Button>
+      </div>
+      {message && (
+        <p role="status" className="hint">
+          {message}
+        </p>
+      )}
+    </>
+  );
+}
+
 function AttemptView({
   attempt,
   scope,
@@ -324,10 +356,20 @@ function AttemptView({
       update(next);
     });
   }
-  const cost =
-    attempt.cost_cents == null
-      ? "Cost unconfirmed"
-      : money(attempt.cost_cents) + " spent";
+  if (attempt.state === "proposing") {
+    return (
+      <>
+        <SessionTask
+          provider={attempt.provider}
+          prompt={attempt.prompt}
+          stale={stale}
+          stop={() => submit("stop")}
+          busy={busy}
+        />
+        <Alert text={error} />
+      </>
+    );
+  }
   return (
     <>
       <div role="status" className="live">
@@ -335,10 +377,7 @@ function AttemptView({
         {ready && <CircleCheck />}
         {stages[attempt.state]}
       </div>
-      <p className="hint">
-        {names[attempt.provider]} · {cost} · {money(attempt.budget_cents)}{" "}
-        budget
-      </p>
+      <p className="hint">{names[attempt.provider]}</p>
       {attempt.reason && <p className="notice">{attempt.reason}</p>}
       {attempt.diff ? (
         <Patch attempt={attempt} />
@@ -386,18 +425,18 @@ function AttemptView({
             </div>
           );
         })}
-        <details>
-          <summary>Usage and fingerprint</summary>
-          <p>Input tokens · {attempt.input_tokens ?? "Unconfirmed"}</p>
-          <p>Output tokens · {attempt.output_tokens ?? "Unconfirmed"}</p>
-          {attempt.fingerprint && <code>{attempt.fingerprint}</code>}
-          {attempt.diff && attempt.state !== "conflict" && (
-            <Button variant="ghost" onClick={() => savePatch(attempt.diff!)}>
-              <Download />
-              Save patch
-            </Button>
-          )}
-        </details>
+        {attempt.fingerprint && (
+          <details>
+            <summary>Patch details</summary>
+            {attempt.fingerprint && <code>{attempt.fingerprint}</code>}
+            {attempt.diff && attempt.state !== "conflict" && (
+              <Button variant="ghost" onClick={() => savePatch(attempt.diff!)}>
+                <Download />
+                Save patch
+              </Button>
+            )}
+          </details>
+        )}
       </div>
       {confirm ? (
         <>
@@ -578,9 +617,8 @@ export function Repair({
         />
       ) : !state.enabled ? (
         <p>
-          Repair is off. Reopen with{" "}
-          <code>bisim view --repair codex --budget-cents 100</code> to allow
-          Codex with an advisory $1.00 budget.
+          Repair is off. Reopen with <code>bisim view --session codex</code> or{" "}
+          <code>bisim view --session claude</code> to use a signed-in client.
         </p>
       ) : state.blocked ? (
         <p>{state.blocked}</p>

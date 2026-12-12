@@ -12,14 +12,10 @@ const attempt = {
   id: "b".repeat(32),
   provider: "codex",
   file: "lib/checkout.js",
-  budget_cents: 50,
   state: "verified",
   reason: null,
   fingerprint: "e".repeat(64),
   diff,
-  cost_cents: 4,
-  input_tokens: 1024,
-  output_tokens: 921,
   check: "c".repeat(32),
   suite: "d".repeat(32),
 };
@@ -27,7 +23,6 @@ const enabled = {
   enabled: true,
   providers: ["codex", "claude"],
   files: ["lib/checkout.js", "lib/orders.js"],
-  max_cents: 100,
   attempts: [],
   blocked: null,
 };
@@ -90,7 +85,9 @@ async function open(page, handlers, record = run) {
   });
   await page.goto("https://viewer.test/#run/" + record.id);
   await button(page, "More options").click();
-  await page.getByRole("menuitem", { name: "Supervised repair" }).click();
+  await page
+    .getByRole("menuitem", { name: "Supervised repair" })
+    .press("Enter");
   await expect(dialog(page)).toBeVisible();
   return calls;
 }
@@ -100,7 +97,7 @@ test("repair is off by default and absent in the example", async ({ page }) => {
     repairs: () => ({ ...enabled, enabled: false, providers: [] }),
   });
   await expect(dialog(page)).toContainText("Repair is off");
-  await expect(button(page, "Authorize attempt")).toHaveCount(0);
+  await expect(button(page, "Prepare task")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(button(page, "More options")).toBeFocused();
   await page.goto("https://viewer.test/#example");
@@ -114,7 +111,7 @@ test("repair is off by default and absent in the example", async ({ page }) => {
   expect(calls).toEqual([["repairs", scope]]);
 });
 
-test("keyboard authorization binds provider, file and valid budget before a separate patch confirmation", async ({
+test("keyboard authorization binds client and file before a separate patch confirmation", async ({
   page,
 }) => {
   let started = false;
@@ -142,7 +139,7 @@ test("keyboard authorization binds provider, file and valid budget before a sepa
       attempts: [{ ...attempt, provider: "claude", state: "applied" }],
     }),
   });
-  const authorize = button(page, "Authorize attempt");
+  const authorize = button(page, "Prepare task");
   await expect(authorize).toBeEnabled();
   await page.getByRole("tab", { name: "Codex" }).focus();
   await page.keyboard.press("ArrowRight");
@@ -150,15 +147,7 @@ test("keyboard authorization binds provider, file and valid budget before a sepa
   await page.keyboard.press("Tab");
   await expect(page.getByRole("combobox")).toBeFocused();
   await page.keyboard.press("Tab");
-  const budget = page.getByRole("textbox", { name: /Budget/ });
-  await expect(budget).toBeFocused();
-  for (const bad of ["0", "0.001", "1.01", "1e0"]) {
-    await budget.fill(bad);
-    await expect(authorize).toBeDisabled();
-  }
-  await budget.fill("0.50");
   await expect(authorize).toBeEnabled();
-  await page.keyboard.press("Tab");
   await page.keyboard.press("Enter");
   await expect(dialog(page)).toContainText(preview.source);
   await check(page);
@@ -179,12 +168,10 @@ test("keyboard authorization binds provider, file and valid budget before a sepa
         ...scope,
         provider: "claude",
         file: "lib/checkout.js",
-        budget_cents: 50,
         proof: "proof-claude",
       },
     ],
   ]);
-  await expect(dialog(page)).toContainText("$0.04 spent");
   await check(page);
   await button(page, "Apply patch").click();
   await expect(dialog(page)).toContainText("No commit or merge");
@@ -202,4 +189,187 @@ test("keyboard authorization binds provider, file and valid budget before a sepa
       reviewed: true,
     },
   ]);
+});
+
+test("mobile review compares attempts, keeps hostile text inert and saves a conflicting patch", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const hostile = '<img src="untrusted" onerror="alert()">';
+  const attempts = [
+    {
+      ...attempt,
+      id: "1".repeat(32),
+      state: "failed",
+      reason: "Saved $100.00 instead of $90.00.",
+      suite: null,
+      provider: "claude",
+      diff: "+ " + hostile + "\n",
+    },
+    {
+      ...attempt,
+      id: "2".repeat(32),
+      state: "stopped",
+      suite: null,
+      check: null,
+      diff: null,
+    },
+    attempt,
+  ];
+  const history = {
+    ...enabled,
+    attempts,
+    blocked: "All three attempts have been used.",
+  };
+  const calls = await open(page, {
+    repairs: () => history,
+    repairapply: () => ({
+      ...history,
+      attempts: [attempts[0], attempts[1], { ...attempt, state: "conflict" }],
+    }),
+    repairdiscard: () => ({
+      ...history,
+      attempts: [
+        attempts[0],
+        attempts[1],
+        { ...attempt, state: "discarded", diff: null },
+      ],
+    }),
+  });
+  await expect(dialog(page)).toContainText("Ready for review");
+  await check(page);
+  await page.getByRole("tab", { name: "Attempt 1" }).click();
+  await expect(dialog(page)).toContainText(attempts[0].reason);
+  await expect(dialog(page)).toContainText(hostile);
+  await expect(dialog(page).locator("img")).toHaveCount(0);
+  await expect(button(page, "Apply patch")).toHaveCount(0);
+  await expect(button(page, "New attempt")).toHaveCount(0);
+  await page.keyboard.press("ArrowRight");
+  await expect(dialog(page)).toContainText("Stopped");
+  await page.keyboard.press("ArrowRight");
+  await button(page, "Apply patch").click();
+  await button(page, "Confirm apply").click();
+  await expect(dialog(page)).toContainText("Working copy changed");
+  await expect(button(page, "Apply patch")).toHaveCount(0);
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    button(page, "Save patch").click(),
+  ]);
+  expect(download.suggestedFilename()).toBe("bisim.patch");
+  expect(await readFile(await download.path(), "utf8")).toBe(diff);
+  await button(page, "Discard").click();
+  expect(calls.at(-1)[0]).toBe("repairapply");
+  await button(page, "Confirm discard").click();
+  await expect(dialog(page)).toContainText("Discarded");
+  expect(calls.at(-1)).toEqual([
+    "repairdiscard",
+    { ...scope, attempt: attempt.id },
+  ]);
+  await expect(
+    dialog(page).getByRole("region", { name: "Proposed changes" }),
+  ).toHaveCount(0);
+});
+
+test("copy the task and stop after reconnecting to a signed-in session", async ({
+  page,
+}) => {
+  const prompt =
+    "Run bisim proposal " + scope.id + " wholesale " + attempt.id + " --json";
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (text) => {
+          window.copied = text;
+        },
+      },
+    });
+  });
+  const ongoing = {
+    prompt,
+    ...attempt,
+    state: "proposing",
+    suite: null,
+    check: null,
+    diff: null,
+  };
+  let reads = 0;
+  const calls = await open(page, {
+    repairs: () => (++reads === 2 ? null : { ...enabled, attempts: [ongoing] }),
+    repairstop: () => ({
+      ...enabled,
+      attempts: [{ ...ongoing, state: "stopped" }],
+      blocked: "The 15-minute repair window ended.",
+    }),
+  });
+  await expect(dialog(page)).toContainText("Waiting for Codex");
+  await expect(page.getByRole("region", { name: "Repair task" })).toHaveText(
+    prompt,
+  );
+  await button(page, "Copy task").click();
+  expect(await page.evaluate(() => window.copied)).toEqual(prompt);
+  await expect(dialog(page)).toContainText("Disconnected");
+  await expect(dialog(page)).not.toContainText("Disconnected");
+  await button(page, "Stop attempt").click();
+  await expect(dialog(page)).toContainText("repair window ended");
+  await expect(button(page, "New attempt")).toHaveCount(0);
+  expect(calls.at(-1)).toEqual([
+    "repairstop",
+    { ...scope, attempt: attempt.id },
+  ]);
+});
+
+test("retry previews only the chosen file and reports worktree access before authorization at 200% zoom", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.addInitScript(() =>
+    document.addEventListener("DOMContentLoaded", () => {
+      document.documentElement.style.zoom = 2;
+    }),
+  );
+  const record = structuredClone(run);
+  record.plan.candidate.revision = "worktree:" + "1a2b".repeat(16);
+  const history = {
+    ...enabled,
+    providers: ["codex"],
+    attempts: [{ ...attempt, state: "failed", suite: null }],
+  };
+  const calls = await open(
+    page,
+    {
+      repairs: () => history,
+      repairpreview: ({ file }) => ({
+        ...preview,
+        source:
+          file === "lib/orders.js"
+            ? "function placeOrder() {}"
+            : preview.source,
+        remaining_seconds: 530,
+      }),
+    },
+    record,
+  );
+  await button(page, "New attempt").click();
+  await expect(dialog(page)).toContainText("Copy 1a2b1a2b");
+  await expect(dialog(page)).toContainText("private copy");
+  const authorize = button(page, "Prepare task");
+  await expect(authorize).toBeEnabled();
+  await dialog(page).locator("summary").click();
+  await expect(dialog(page)).toContainText(preview.source);
+  await page.getByRole("combobox").selectOption("lib/orders.js");
+  await expect(authorize).toBeDisabled();
+  await expect(dialog(page)).toContainText("function placeOrder()");
+  await expect(dialog(page)).not.toContainText(preview.source);
+  expect(calls.at(-1)).toEqual([
+    "repairpreview",
+    { ...scope, provider: "codex", file: "lib/orders.js" },
+  ]);
+  await check(page);
+  await button(page, "Back to attempts").click();
+  await expect(dialog(page)).toContainText("Verification failed");
+  await button(page, "Open original case report cccccccc").click();
+  await expect(page).toHaveURL("https://viewer.test/#report/" + attempt.check);
+  expect(calls.some(([op]) => op === "repairstart")).toBe(false);
 });
