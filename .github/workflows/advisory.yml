@@ -67,6 +67,8 @@ jobs:
     name: Validate checkout evidence
     if: always()
     needs: verify
+    outputs:
+      attempt: ${{ steps.judge.outputs.attempt }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -82,6 +84,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Recompute verdict and recheck live revisions
+        id: judge
         env:
           GH_TOKEN: ${{ github.token }}
           VERIFY_JOB: ${{ needs.verify.result }}
@@ -109,4 +112,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPORT_JOB: ${{ needs.report.result }}
+          REPORT_ATTEMPT: ${{ needs.report.outputs.attempt }}
         run: python3 -m scripts.github_advisory status

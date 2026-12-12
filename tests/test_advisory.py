@@ -182,6 +182,7 @@ class GitHubAdvisoryTests(unittest.TestCase):
             "GITHUB_STEP_SUMMARY": str(self.summary),
             "IMAGE": IMAGE,
             "REPORT_JOB": "success",
+            "REPORT_ATTEMPT": "1",
             "VERIFY_JOB": "success",
             "PREVIOUS": "",
         }
@@ -289,6 +290,10 @@ class GitHubAdvisoryTests(unittest.TestCase):
             with patch.dict(os.environ, REPORT_JOB=job):
                 self.assertFalse(gh.run("status", self.review))
             self.assertEqual(self.posts[-1][1]["state"], "failure")
+
+    def test_status_only_rerun_cannot_reuse_a_previous_attempt(self):
+        self.assertFalse(gh.run("status", replace(self.review, attempt=2)))
+        self.assertEqual(self.posts[-1][1]["state"], "failure")
 
     def test_dispatch_never_posts_a_status(self):
         self.env["GITHUB_EVENT_NAME"] = "workflow_dispatch"

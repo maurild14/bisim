@@ -188,7 +188,9 @@ def run(stage: str, review: Review):
     current(review)
     if stage == "status":
         require(review.pull is not None)
-        passed = os.environ["REPORT_JOB"] == "success"
+        passed = os.environ["REPORT_JOB"] == "success" and os.environ.get("REPORT_ATTEMPT") == str(
+            review.attempt
+        )
         request(
             review.repository,
             "statuses/" + review.candidate,
@@ -228,7 +230,12 @@ def run(stage: str, review: Review):
 def main():
     try:
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_bytes())
-        return 0 if run(sys.argv[1], review_event(os.environ, event)) else 1
+        review = review_event(os.environ, event)
+        if not run(sys.argv[1], review):
+            return 1
+        if sys.argv[1] == "report":
+            output("attempt", review.attempt)
+        return 0
     except Exception:  # noqa: BLE001 - never include input or API payloads in public logs
         summary(
             "Checkout unverified. Check the current revisions, approved store trees and job outcomes."
