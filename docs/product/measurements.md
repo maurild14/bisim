@@ -69,7 +69,18 @@ These measurements cover two business rules exercised through ten checkout paths
 
 ## Repair value
 
-**Independent assessment is pending.** The [evaluation script](../../scripts/repair_evaluation.py) prepares and scores the [paired study](acceptance.md#repair-value). It never starts a client or requests credentials. Only the historical checkout controls and [synthetic scoring tests](../../tests/test_repair_evaluation.py) have run. They establish no reduction in human effort, provider spending or critical regressions.
+**Independent assessment is pending.** The [evaluation script](../../scripts/repair_evaluation.py) prepares and scores the [paired study](acceptance.md#repair-value). It never starts a client or requests credentials. The historical controls, signed-in checkout replays and [synthetic scoring tests](../../tests/test_repair_evaluation.py) establish no reduction in human effort, provider spending or critical regressions.
+
+### Signed-in checkout replays
+
+After [interactive review](acceptance.md#interactive-sessions), a local harness rebuilt each verified proposal in memory with [`propose`](../../bisim/repair_patch.py). It checked the stored diff and fingerprint, then supplied the exact snapshot to the [measurement service](../../scripts/measure.py) without applying it to the project. Each proposal ran through the [five navigation paths](#stability-and-duration) for each customer tier. Each comparison used two observations of the Pages Router reference and one of the proposed App Router checkout, with a fresh browser context and empty database per observation.
+
+| Signed-in proposal | Wholesale | Retail | Complete comparisons |
+| --- | --- | --- | --- |
+| Codex on the lost discount | 5 of 5 saved one USD 90 order | 5 of 5 saved one USD 100 order | 10 of 10 passed |
+| Claude Code on the duplicate | 5 of 5 saved one USD 90 order | 5 of 5 saved one USD 100 order | 10 of 10 passed |
+
+The twenty comparisons cover the same two proposals across more paths. They include switching tiers and correcting an earlier selection. They do not cover rapid concurrent submissions. No new model session or independent participant was involved in these replays.
 
 ### Historical controls
 

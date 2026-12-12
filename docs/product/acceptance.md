@@ -69,7 +69,7 @@ The first launch opened both terminals before a disk interruption. Those attempt
 
 Codex read the failure and submitted a change to `lib/checkout.js` that kept the selected tier after Back. The original case saved one USD 90 order. The required suite saved one USD 90 wholesale order and one USD 100 retail order. Both reports passed and the browser verified review and cancellation. The working copy stayed unchanged. The approximately 206 seconds from authorization through verification included the wait for terminal prompts. These single observations measure neither comparative speed nor human effort.
 
-The [independent human study](measurements.md#repair-value) remains pending.
+Both verified proposals passed [ten additional checkout comparisons each](measurements.md#signed-in-checkout-replays). The [independent human study](measurements.md#repair-value) remains pending.
 
 ## Design tests
 
