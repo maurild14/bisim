@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Check,
   Database,
+  FolderOpen,
   GitCommitHorizontal,
   TriangleAlert,
 } from "lucide-react";
@@ -19,9 +20,11 @@ import {
 import { Button } from "./ui";
 import { Input, Choice, Line, Busy, Alert } from "./parts";
 export function Project({
+  project,
   pins,
   pinned,
 }: {
+  project?: string;
   pins: Pins | null;
   pinned: (p: Pins) => void;
 }) {
@@ -32,6 +35,7 @@ export function Project({
   const [missing, omit] = useState<Side[]>([]);
   const [preview, show] = useState<Record<Side, Source>>();
   const [problem, fail] = useState("");
+  const [folderStatus, notify] = useState("");
   const request = useRef(crypto.randomUUID());
   const { error, busy, perform, clear } = useAction();
   useEffect(() => {
@@ -67,6 +71,18 @@ export function Project({
       }
     : null;
   const saved = !!resolved && sides.every((s) => resolved[s] === pins?.[s]);
+  function chooseFolder() {
+    perform(async () => {
+      notify("Choose a local folder");
+      try {
+        const { opened } = await api<{ opened: boolean }>("folder");
+        notify(opened ? "Project opened in a new tab." : "");
+      } catch (e) {
+        notify("");
+        throw e;
+      }
+    });
+  }
   function submit(pin = false) {
     if (!resolved) return;
     perform(async () => {
@@ -84,8 +100,25 @@ export function Project({
     });
   }
   return (
-    <main className="form">
+    <main className="form project">
       <h1>Compare revisions</h1>
+      <div className="folder">
+        <FolderOpen />
+        <span>{project || "Current project"}</span>
+        <Button
+          variant="ghost"
+          aria-label="Choose folder"
+          disabled={busy}
+          onClick={chooseFolder}
+        >
+          Choose folder
+        </Button>
+      </div>
+      {folderStatus && (
+        <p role="status" className="hint">
+          {folderStatus}
+        </p>
+      )}
       <fieldset disabled={busy}>
         <div className="sources">
           {sides.map((s, i) => (
@@ -153,7 +186,7 @@ export function Project({
             ? "Choose a flow."
             : "Local Git · Two clean reference runs"}
       </p>
-      <Alert text={problem || error} />
+      <Alert text={error || problem} />
       <div className="actions">
         <Button
           variant="ghost"

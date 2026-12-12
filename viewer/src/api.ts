@@ -18,7 +18,8 @@ export async function api<T>(op: string, data: unknown = {}): Promise<T> {
       },
       body: JSON.stringify(data),
       cache: "no-store",
-      signal: AbortSignal.timeout(55000),
+      // The native picker can stay open until the user makes a choice.
+      signal: op === "folder" ? undefined : AbortSignal.timeout(55000),
     });
   } catch {
     throw new Offline("Connection lost");
@@ -32,7 +33,7 @@ export type Summary = Pick<
   Run,
   "id" | "state" | "stage" | "created_at" | "exit_code"
 > & { flows: Flow[]; verdict: string | null };
-export type History = { pins: Pins | null; runs: Summary[] };
+export type History = { project?: string; pins: Pins | null; runs: Summary[] };
 export const go = (path: string) => {
   location.hash = path;
 };

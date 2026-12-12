@@ -400,6 +400,25 @@ nav {
 .form h1 {
   margin-bottom: 32px;
 }
+.project h1 {
+  margin-bottom: 8px;
+}
+.folder {
+  margin-bottom: 24px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  color: var(--dim);
+}
+.folder span {
+  overflow-wrap: anywhere;
+}
+.folder .button {
+  padding: 0 10px;
+  flex: none;
+  color: white;
+}
 fieldset {
   margin: 0;
   border: none;

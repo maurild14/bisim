@@ -384,3 +384,29 @@ test("live checkout, interrupted connection, linked rerun and cancellation", asy
     page.getByRole("heading", { name: "Wholesale checkout" }),
   ).toBeVisible();
 });
+
+test("switching folders keeps the current comparison intact even after cancelling the picker", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const requests = [];
+  await page.route("**/api/folder", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { opened: requests.length > 1 } });
+  });
+  await button(page, "Open project").click();
+  const choose = button(page, "Choose folder");
+  await expect(choose).toBeVisible();
+  await page.getByLabel("Candidate revision").fill("bf82756");
+  await choose.focus();
+  await page.keyboard.press("Enter");
+  await expect(choose).toBeEnabled();
+  await expect(page.getByLabel("Candidate revision")).toHaveValue("bf82756");
+  await fits(page);
+  await choose.click();
+  await expect(page.getByRole("status")).toContainText(
+    "Project opened in a new tab",
+  );
+  await expect(page.getByLabel("Candidate revision")).toHaveValue("bf82756");
+  expect(requests).toEqual([{}, {}]);
+});

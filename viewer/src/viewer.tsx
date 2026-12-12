@@ -202,6 +202,7 @@ function App() {
         <RunPage key={id} id={id} flow={flow} report={view === "report"} />
       ) : (
         <Project
+          project={index.project}
           pins={index.pins}
           pinned={(pins) => save({ ...index, pins })}
         />
