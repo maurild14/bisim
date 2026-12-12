@@ -64,6 +64,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_pilot.py -v
           python -m unittest discover -s tests -p test_recovery.py -v
+          python -m unittest discover -s tests -p test_reproduction.py -v
 
   review:
     name: Browser review
@@ -99,7 +100,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -112,8 +113,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Install the verifier and pinned client binaries
+      - name: Install the verifier, browser and pinned client binaries
         run: |
+          npm ci --prefix viewer --ignore-scripts --no-fund --no-audit
+          npm run build --prefix viewer
+          viewer/node_modules/.bin/playwright install --with-deps --only-shell chromium
           python -I -m pip install ".[agents]"
           npm ci --prefix tests/clients --no-audit --no-fund
           echo "$GITHUB_WORKSPACE/tests/clients/node_modules/.bin" >> "$GITHUB_PATH"
@@ -122,7 +126,14 @@ jobs:
       - name: Exercise skill activation, MCP and session recovery without provider credentials
         env:
           BISIM_CLIENT_E2E: "1"
-        run: python -m unittest discover -s tests -p test_clients.py -k ${{ matrix.client }} -v
+        run: |
+          python -m unittest discover -s tests -p test_clients.py -k ${{ matrix.client }} -v
+          python -m unittest discover -s tests -p test_repair_providers.py -k ${{ matrix.client }} -v
+      - name: Verify proposals, attempt limits and human review on the real checkout
+        env:
+          BISIM_REPAIR_E2E: "1"
+          BISIM_REPAIR_BROWSER: "1"
+        run: python -m unittest discover -s tests -p test_repair_e2e.py -k ${{ matrix.client }} -v
       - name: Verify Claude Code local project scope
         if: matrix.client == 'claude'
         run: BISIM_CLIENT_E2E=1 python -m unittest discover -s tests -p test_installation.py -k real_claude -v
