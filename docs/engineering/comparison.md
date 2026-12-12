@@ -50,4 +50,39 @@ An intentional change requires an approved exception naming the rule, rationale,
 
 ## Shortening a reproduction in P1
 
-Remove actions and repeat from the same seed. Keep the shortest sequence found that reproduces the same violation twice. If reduction fails, preserve the original flow. This procedure cannot guarantee a mathematically minimal sequence.
+Use the [local diagnostic](../../bisim/reproduction.py) from a trusted full clone after [building the current image](../quickstart.md#start-from-a-trusted-clone). It accepts only the six bundled App revisions by their seven-character IDs and fixes Pages at `4968138`. For an installed package, add `--project PATH` to select the full clone. Each command is independent of the run registry, agents and viewer. It prints a bounded JSON summary and cannot approve a patch.
+
+```sh
+python -m bisim.reproduction --candidate bf82756 --flow wholesale --reduce
+python -m bisim.reproduction --candidate 1c9ef49 --flow wholesale --reduce
+```
+
+`--reduce` submits synthetic orders. It first runs the full sequence, then tries removing the initial Review and Back together. This is the only removable pair that preserves customer selection, Review, Save and confirmation in this checkout. Each trial uses the same frozen sources and seed, two fresh references and a fresh candidate. Each observation gets a separate browser, server and SQLite volume. Unstable references block candidate replay.
+
+The four-step sequence is retained only when **two complete trials** reproduce the original first difference at the same checkpoint, field, expected value and actual value. Missing evidence, redacted identifiers, an interrupted trial or a changed difference keep the six steps. The exit code follows the original comparison, including exit 1 for both examples. Reduced observations never replace a normal trace or satisfy a required suite. Other apps may have different removable actions.
+
+| Wholesale case | Full path | Direct path, two trials | Reproduction |
+| --- | --- | --- | --- |
+| Duplicate `bf82756` | Save stored two orders instead of one | Same count violation twice | Four steps |
+| Lost discount `1c9ef49` | Save stored 10000 cents instead of 9000 | Both stored 9000 cents | All six steps, including Back |
+
+## Save intent and route evaluation
+
+```sh
+python -m bisim.reproduction --candidate 9944233 --flow wholesale --preview-save
+python -m bisim.reproduction --candidate fcccaeb --flow wholesale --preview-save
+```
+
+The [preview](../../runtime/reproduction.cjs) checks a single intent in two disposable environments in sequence. It runs through the second Review, blocks non-GET browser requests and uses a Playwright trial click to test each purchase control without submitting either order. The two sides must reach the same step with matching totals and unique, actionable controls. The fixed revision mapped Save to Confirm purchase (exit 0). Two matching candidate controls on `fcccaeb` blocked the intent (exit 2). Neither result verifies persistence. Keep interactive purchases disabled. A later session could change between the checks and the actual clicks, and one side could commit before the other fails.
+
+The preview also tests a hypothetical ceiling for each signal on `/` using that run's reference as the limit. It samples after selecting the customer. `above_reference` lists increases or is null if either sample is unavailable. These signals have no effect on mapping, comparison or CI.
+
+| Signal | Pages `4968138` | App `9944233` |
+| --- | ---: | ---: |
+| Script response body bytes | 1,953,132 | 3,319,028 |
+| Buttons with no accessible name | 0 | 0 |
+| Missing title or description fields | 1 | 1 |
+
+This sample used Windows with Linux containers, Node 24.24.0 and Chromium 158.0.8127.107. Development bundles vary. Script bodies exclude inline code and headers. Button names and metadata presence provide limited checks of accessibility and search metadata. Keep limits advisory until a rule owner approves the route, production build, sampling procedure and thresholds. A faster route cannot offset a functional failure.
+
+Run the [tests](../../tests/test_reproduction.py) with `BISIM_E2E=1 python -m unittest discover -s tests -p test_reproduction.py -v` or use the [PowerShell pattern](../quickstart.md#run-the-acceptance-suite).
