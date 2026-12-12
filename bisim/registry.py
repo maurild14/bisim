@@ -34,6 +34,27 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS active_run ON runs(state) WHERE state = 'running';
 CREATE INDEX IF NOT EXISTS queue ON runs(sequence) WHERE state = 'queued';
+CREATE TABLE IF NOT EXISTS agent_runs (
+    id TEXT PRIMARY KEY REFERENCES runs(id),
+    owner TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS by_owner ON agent_runs(owner);
+CREATE TABLE IF NOT EXISTS events (
+    run_id TEXT REFERENCES runs(id),
+    sequence INTEGER,
+    stage TEXT NOT NULL,
+    PRIMARY KEY(run_id, sequence)
+);
+CREATE TRIGGER IF NOT EXISTS run_registered AFTER INSERT ON runs
+BEGIN
+    INSERT INTO events VALUES (NEW.id, 1, NEW.stage);
+END;
+CREATE TRIGGER IF NOT EXISTS stage_changed AFTER UPDATE OF stage ON runs
+WHEN NEW.stage != OLD.stage
+BEGIN
+    INSERT INTO events SELECT NEW.id, coalesce(max(sequence), 0) + 1, NEW.stage
+        FROM events WHERE run_id = NEW.id;
+END;
 """
 
 
@@ -116,7 +137,12 @@ class Registry:
             raise RegistryError("Cannot access the private registry.") from None
 
     def register(
-        self, plan: dict, request_id: str | None = None, parent_id: str | None = None
+        self,
+        plan: dict,
+        request_id: str | None = None,
+        parent_id: str | None = None,
+        *,
+        owner: str | None = None,
     ) -> tuple[dict, bool]:
         encoded = _encode(plan)
         with self._transaction() as (db, now):
@@ -124,13 +150,18 @@ class Registry:
             if request_id is not None:
                 if not isinstance(request_id, str) or not request_id.strip():
                     raise RegistryError("Expected a nonempty request key.")
-                key = hashlib.sha256(request_id.encode()).digest()
+                prefix = b"" if owner is None else b"agent\0" + owner.encode() + b"\0"
+                key = hashlib.sha256(prefix + request_id.encode()).digest()
                 row = db.execute("SELECT * FROM runs WHERE request_hash = ?", (key,)).fetchone()
                 if row is not None:
+                    if owner is not None:
+                        self._require_owner(db, row["id"], owner)
                     if row["plan"] != encoded or row["parent_id"] != parent_id:
                         raise RegistryError("Request key already used for a different comparison.")
                     return _decode(row), False
             if parent_id is not None:
+                if owner is not None:
+                    self._require_owner(db, parent_id, owner)
                 _get(db, parent_id)
             run_id = secrets.token_hex(16)
             db.execute(
@@ -139,7 +170,35 @@ class Registry:
                    VALUES (?, ?, ?, ?, 'queued', 'queued', ?, ?)""",
                 (run_id, key, parent_id, encoded, now, now),
             )
+            if owner is not None:
+                db.execute("INSERT INTO agent_runs VALUES (?, ?)", (run_id, owner))
             return _get(db, run_id), True
+
+    @staticmethod
+    def _require_owner(db, run_id: str, owner: str) -> None:
+        if not db.execute(
+            "SELECT 1 FROM agent_runs WHERE id = ? AND owner = ?", (run_id, owner)
+        ).fetchone():
+            raise RegistryError("Run unavailable to this connection.")
+
+    def owned_runs(self, owner: str) -> list[dict]:
+        with self._transaction() as (db, _):
+            rows = db.execute(
+                """SELECT runs.* FROM runs JOIN agent_runs USING(id)
+                   WHERE owner = ? ORDER BY sequence DESC LIMIT 10""",
+                (owner,),
+            ).fetchall()
+        return [_decode(row) for row in rows]
+
+    def owned_run(self, run_id: str, owner: str, after: int = 0) -> tuple[dict, list[dict]]:
+        with self._transaction() as (db, _):
+            self._require_owner(db, run_id, owner)
+            events = db.execute(
+                """SELECT sequence, stage FROM events WHERE run_id = ? AND sequence > ?
+                   ORDER BY sequence LIMIT 16""",
+                (run_id, after),
+            )
+            return _get(db, run_id), [dict(event) for event in events]
 
     def get(self, run_id: str) -> dict:
         with self._transaction() as (db, _):

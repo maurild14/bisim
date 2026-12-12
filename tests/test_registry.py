@@ -24,6 +24,23 @@ class RegistryTests(unittest.TestCase):
         self.assertTrue(created)
         return row["id"]
 
+    def test_agent_run_ownership_and_event_recovery(self):
+        self.enqueue()
+        mine, _ = self.registry.register(self.plan, "same", owner="one")
+        other, _ = self.registry.register(self.plan, "same", owner="two")
+        self.assertNotEqual(mine["id"], other["id"])
+        self.assertEqual(self.registry.owned_runs("one"), [mine])
+        with self.assertRaises(RegistryError):
+            self.registry.owned_run(other["id"], "one")
+        with self.assertRaises(RegistryError):
+            self.registry.register(self.plan, "new", other["id"], owner="one")
+        self.registry.cancel(mine["id"])
+        row, events = Registry(self.root).owned_run(mine["id"], "one")
+        self.assertEqual(row["state"], "cancelled")
+        self.assertEqual([e["stage"] for e in events], ["queued", "cancelled"])
+        _, tail = self.registry.owned_run(mine["id"], "one", events[0]["sequence"])
+        self.assertEqual(tail, events[1:])
+
     def test_retries_are_bound_to_the_plan_and_parent(self):
         first, created = self.registry.register(self.plan, "request")
         self.assertTrue(created)
