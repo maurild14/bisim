@@ -11,6 +11,14 @@ The [CLI](../../bisim/cli.py) calls an [in-process coordinator](../../bisim/coor
 3. The [observer](../../runtime/observer.cjs) waits for HTTP readiness and drives Chromium. The [reader](../../runtime/reader.cjs) queries stored rows through a read-only volume. The runner tears down these resources before the next observation.
 4. The [comparator](../../bisim/comparison.py) receives normalized observations. Reference failures block the candidate for that flow. The coordinator combines results and records the terminal state before returning it. See the [A3 and A4 matrix](../quickstart.md#a3-and-a4-results).
 
+## Phase 2 implementation
+
+The [installer](../../bisim/installation.py) renders one skill for both clients. [Private grants](../../bisim/connections.py) authorize only the pinned profile. Each client starts a [stdio adapter](../../bisim/protocol.py) that validates messages and forwards [typed operations](../../bisim/bridge.py) to the registry.
+
+A client can terminate its subprocess tree at session close. The [project worker](../../bisim/worker.py) therefore runs in a separate operator terminal. It renews a short SQLite lease. Registration and the worker check share one transaction. A request key identifies one plan, parent, and history scope. Native retries return the existing ID. A fresh session can retrieve progress using that ID or the last event sequence.
+
+The worker uses the existing checkout coordinator. It cancels pending work when stopped and rejects abandoned queue entries on takeover. This protects against replaying an uncertain write. There is no network service, automatic agent launch, or background installation.
+
 The remaining sections describe the broader P0 design.
 
 ## Responsibilities

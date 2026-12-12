@@ -2,6 +2,23 @@
 
 Each client starts a local subprocess over [standard input and output](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio). The server translates messages, validates arguments and permissions, and delegates work to the coordinator. A run remains available by ID after the conversation closes. Reserve standard output for protocol messages and send sanitized diagnostics separately.
 
+## Implemented interface
+
+The [stdio adapter](../../bisim/protocol.py) uses the pinned `mcp-types` wire models and the [same input schemas](../../bisim/bridge.py) for discovery and argument validation. Each process serves one connection. All amounts are in integer USD cents. A tool response includes JSON text and structured content. Replies are limited to 16 KiB and requests to 64 KiB per UTF-8 line. An oversized or malformed message produces a bounded error.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `get_capabilities` | None | Engine, opaque project identifier, approved revisions, permissions, limits, evidence types, and worker readiness |
+| `list_flows` | None | Wholesale and retail steps and required observations |
+| `start_comparison` | `request_id`, `flows`, optional exact `reference` and `candidate` hashes | Receipt with `run_id` and state. Supplied hashes must match the private profile. |
+| `list_runs` | None | Ten most recent records visible to this grant |
+| `get_status` | `run_id`, optional `after` event sequence | State, progress, events, coverage, verdict, reason, and first difference |
+| `explain_difference` | `run_id`, `flow` | Preceding steps, first difference, coverage gaps, and scoped evidence references |
+| `repeat_comparison` | `run_id`, fresh `request_id` | New attempt with the prior plan and parent ID |
+| `cancel_comparison` | `run_id` | Cancellation request or existing terminal state |
+
+Choose a request ID of 1–80 ASCII letters, digits, underscores, or hyphens. Reuse it only for retries of the same plan and parent. The worker must be active for new requests. No tool accepts shell commands, project paths, alternate policies, approval actions, or model credentials. [Project authorization](../security.md#agent-access) is checked on every call.
+
 ## Permitted operations
 
 | Operation | Inputs or restrictions | Minimum response |
@@ -15,7 +32,7 @@ Each client starts a local subprocess over [standard input and output](https://m
 
 Keep replies short enough for the agent’s context and exclude full traces. Distinguish transport errors, permission denials, and functional regressions. Reject arbitrary commands and file requests, approval of contracts or exceptions, publication of official results, and recursive agent launches.
 
-## Protocol compatibility to verify
+## Protocol compatibility
 
 | Protocol revision | Context | Required test |
 | --- | --- | --- |
@@ -23,4 +40,4 @@ Keep replies short enough for the agent’s context and exclude full traces. Dis
 | [2025-11-25](https://modelcontextprotocol.io/specification/2025-11-25/basic/lifecycle) | Claude Code used this version after attempting server discovery. | Test discovery, initialization, invocation, and reconnection. |
 | [2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) | Each request carries a version and capabilities. Discovery differs from earlier revisions. | Test detection and recovery before claiming support. |
 
-Pin the protocol library and test the mechanism each client actually uses. For an incompatible revision, return a diagnostic without starting work. Run the [first connection test](connection.md) with both clients. The [initial experiments](../product/experiments.md) cover only part of this matrix.
+The [protocol suite](../../tests/test_protocol.py) exercises all three versions, malformed frames, revocation, permission checks, and recovery after incompatible requests. The [native client suite](../../tests/test_clients.py) verifies the mechanisms each tested client actually uses. For an incompatible revision, return a diagnostic without starting work. Run the [first connection test](connection.md) with both clients. The [initial experiments](../product/experiments.md) cover only part of this matrix.

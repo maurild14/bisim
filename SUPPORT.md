@@ -2,6 +2,8 @@
 
 Start with the [checkout quickstart](docs/quickstart.md) and [requirements index](docs/README.md). For setup problems, check for full Git history, a running local Docker engine in Linux mode, and a freshly built runtime. Run `python -m bisim doctor` in your trusted clone.
 
+For agent connections, start with the [diagnostic states](docs/agents/connection.md#troubleshooting). Share only the public version numbers, status, and a minimal synthetic reproduction. Keep full reports private.
+
 | What you need | Where to go |
 | --- | --- |
 | A CLI bug, setup problem or question | Search [existing issues](https://github.com/maurild14/bisim/issues). If needed, open a [bug or question](https://github.com/maurild14/bisim/issues/new?template=problem.yml) with the public revision, command, exit code, and a short sanitized description. |

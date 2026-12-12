@@ -1,5 +1,7 @@
 # Claude Code
 
+[Install and test the project connection](connection.md). Explicit invocation uses `/bisim`. Keep the separate `bisim worker claude` terminal open while the client requests comparisons. The [native acceptance adapter](../../tests/live_claude.py) exercises Claude Code with a temporary home, a project-local MCP registration, and a scripted loopback response.
+
 ## P0 · Claude Code requests verification
 
 **CL1 · Project skill.** Generate `.claude/skills/bisim/SKILL.md` from the instructions shared with [Codex](codex.md). Use [Claude Code’s native skill activation](https://code.claude.com/docs/en/skills) and verify explicit invocation in a fresh session. Opening a project must never start a repair.

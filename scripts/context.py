@@ -71,6 +71,7 @@ def check_docs() -> None:
             ".github/**/*",
             "scripts/*",
             "tests/*",
+            "tests/clients/package*.json",
             "bisim/*.py",
             "runtime/*",
             "examples/*",

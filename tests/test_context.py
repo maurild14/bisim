@@ -52,9 +52,14 @@ class ContextTests(unittest.TestCase):
             self.assertIn(error, result.stderr)
 
     def test_links_can_point_to_runtime_source_and_examples(self):
-        for name in ("bisim/cli.py", "runtime/reader.cjs", "examples/wholesale.json"):
+        for name in (
+            "bisim/cli.py",
+            "runtime/reader.cjs",
+            "examples/wholesale.json",
+            "tests/clients/package-lock.json",
+        ):
             path = self.root / name
-            path.parent.mkdir()
+            path.parent.mkdir(parents=True)
             path.touch()
             self.index.write_text(
                 f"[Plan](implementation.md)\n[Source](../{name})\n", encoding="utf-8"

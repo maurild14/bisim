@@ -13,6 +13,14 @@ Use the reviewed synthetic [checkout](quickstart.md) and a trusted local verifie
 
 The controls and acceptance tests below are the target for the complete pilot.
 
+## Agent access
+
+- [Install](agents/connection.md) from a trusted environment and launch each client with that environment on its search path. Review project trust and server commands. A project registration by itself cannot authorize a comparison.
+- The OS account and private state directory are the local trust boundary. The client name selects a registration. Self-reported MCP identity cannot authenticate another user. A process with the same account and unrestricted shell access can operate the CLI or edit its settings. Do not use this setup for mutually untrusted users.
+- The [grant](../bisim/connections.py) binds a connection to the project, permission level, pinned revisions, and verifier version. Each call checks the current grant. The registry isolates run history and request keys per grant. A permission change invalidates open pipes. Revocation also ends history access through that grant.
+- The [worker](../bisim/worker.py) runs under the operator's account separately from the agent process. It rechecks the grant and executes only registered plans. The project, checkout code, and browser receive no model credentials. The MCP server cannot start a model, apply a patch, or approve its own result.
+- A live coding client can send approved tool responses to its provider. Those responses can include commit IDs, run IDs, coverage, and normalized checkout values. Follow your project's provider policy. The automated client tests use local scripted responses and synthetic inputs.
+
 ## Required pilot controls
 
 | Risk | Control | Acceptance test |

@@ -1,6 +1,6 @@
 # CLI and automation
 
-The local [CLI](../../bisim/cli.py) works without an AI account or global integrations. Run `python -m bisim` from a trusted clone or use the installed `bisim` command. Start with the [checkout quickstart](../quickstart.md). The operations below define P0. C3, viewer integration, and event streaming are future work.
+The local [CLI](../../bisim/cli.py) works without an AI account or global integrations. Run `python -m bisim` from a trusted clone or use the installed `bisim` command. Start with the [checkout quickstart](../quickstart.md). The operations below define P0. The project connections implement C3. Viewer integration and event streaming are future work.
 
 ## Operations
 
@@ -22,6 +22,10 @@ Set `--project PATH` before the command to select another compatible Git checkou
 | --- | --- | --- |
 | C1 | `doctor` | Check the Git root, probe container restrictions and browser, and report versions, space, and adapters. |
 | C2 | `init --reference 4968138 --candidate 9944233` | Preview each lifecycle. Add `--write` to save full commit IDs in a private profile. Repeating the same write preserves the file. |
+| C3 | `connect codex skill` or `connect claude mcp` | Preview one project integration. Use `--confirm` to install. Follow the [connection guide](../agents/connection.md) for scope and access restrictions. |
+| C3 | `worker codex` or `worker claude` | Keep this client’s authorized comparison queue active in another terminal. Ctrl+C stops it. |
+| C3 | `doctor --client codex` | Check the skill, server registration, stdio tool discovery, test call, and worker readiness separately. |
+| C3 | `revoke claude` or `disconnect codex mcp` | Preview denial of access or removal of one integration. Use `--confirm` to apply. |
 | C4 | `capture --reference 4968138 --import-flow examples/wholesale.json` | Import the exact [checkout/v1 steps](../../examples/wholesale.json) or choose built-in flows with `--flow`. A stable capture returns `pending_review` with a null verdict. |
 | C5 | `compare --reference 4968138 --candidate 1c9ef49 --flow wholesale` | Repeat `--flow` to select additional flows. Omitting the flag selects wholesale and retail. |
 | C5 | `compare --reference 4968138 --worktree` | Include the local store with uncommitted changes. Its fingerprint replaces the candidate commit. Do not combine with `--candidate`. |

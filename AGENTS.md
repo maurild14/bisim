@@ -18,6 +18,7 @@ Start with the [five-phase plan](docs/implementation.md). Use the [PRD index](do
 | Isolation, data, credentials, permissions | [Product security](docs/security.md) |
 | Rules, persistence, retries | [Comparison](docs/engineering/comparison.md) and [state](docs/engineering/state.md) |
 | CLI, tools, setup | [CLI](docs/engineering/cli.md), [MCP](docs/agents/mcp.md), [connection test](docs/agents/connection.md) |
+| Run or troubleshoot a client | [Project installation](docs/agents/connection.md) and [native acceptance](CONTRIBUTING.md#test-native-clients) |
 | Agent integration or patch | [Codex](docs/agents/codex.md), [Claude Code](docs/agents/claude-code.md), [repair](docs/agents/repair.md) |
 | Interface, copy, accessibility | [Viewer](docs/design/viewer.md) and [design system](docs/design/system.md) |
 | CI or release decisions | [GitHub](docs/engineering/github.md) and [acceptance](docs/product/acceptance.md) |

@@ -11,26 +11,44 @@ The [checkout pilot](docs/quickstart.md) is runnable from source. The [implement
 
 ## Local checks
 
-From a full clone of the repository, use Python 3.10+ and Git. These checks run offline with the Python standard library.
+Use a full Git clone and activate a fresh Python 3.10+ virtual environment. The documentation check and standalone CLI use the standard library. Install the agents extra to test the pinned MCP schemas.
 
 ```sh
 python -I scripts/context.py
+python -m pip install ".[agents]"
 python -m unittest discover -s tests -v
 git diff --check
 git diff --cached --check
 ```
 
-Docker tests skip by default. Windows may skip two symbolic link tests when the account lacks permission. Linux CI runs them. To match CI linting and test the installed entry point, activate a fresh virtual environment and run the following commands.
+Docker and native client tests skip by default. Windows may skip three symbolic link tests when the account lacks permission. Linux CI runs them. To match CI linting and check the CLI entry point, run the following commands.
 
 ```sh
 python -m pip install --only-binary=:all: ruff==0.17.7
 ruff check
 ruff format --check
-python -m pip install --no-deps .
 bisim --help
 ```
 
 For runtime or behavior changes, rebuild the trusted image and run the [acceptance suite](docs/quickstart.md#run-the-acceptance-suite). The build tests the SQLite reader. For changes to dependencies, review the Dockerfile, package manifest, lockfile, and installation scripts together. Check the production dependency tree with `npm audit --prefix runtime --omit=dev`.
+
+## Test native clients
+
+Use the installed Codex and Claude Code CLIs and build the [trusted image](docs/quickstart.md#start-from-a-trusted-clone). Start in the full clone with the virtual environment active. No provider account is required. The test suite creates disposable clones and client homes. Each synthetic model endpoint binds only to loopback. Actual client discovery, skill expansion, permissions, worker execution, Chromium, SQLite, and the comparison are exercised end to end.
+
+```sh
+BISIM_CLIENT_E2E=1 python -m unittest discover -s tests -p test_clients.py -v
+```
+
+In PowerShell, enable the tests for one command.
+
+```powershell
+$env:BISIM_CLIENT_E2E = "1"
+try { python -m unittest discover -s tests -p test_clients.py -v }
+finally { Remove-Item Env:BISIM_CLIENT_E2E }
+```
+
+Add `-k codex` or `-k claude` to select one client. Set `BISIM_DIAGNOSTICS` to a new private directory outside the repository to retain sanitized reports. Existing reports cannot be overwritten. Review the [client lockfile](tests/clients/package-lock.json) when updating CLI versions. The [acceptance procedure](docs/agents/connection.md#first-connection-on-a-clean-machine) explains what to check manually.
 
 ## Submit for review
 

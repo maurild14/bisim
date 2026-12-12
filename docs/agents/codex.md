@@ -1,5 +1,7 @@
 # Codex
 
+[Install and test the project connection](connection.md). Explicit invocation uses `$bisim`. Keep the separate `bisim worker codex` terminal open while the client requests comparisons. The [native acceptance adapter](../../tests/live_codex.py) runs Codex App Server in a temporary trusted project, checks skill expansion, and verifies client-side approval and denial.
+
 ## P0 · Codex requests verification
 
 **CX1 · Project skill.** Install the [Codex skill](https://developers.openai.com/codex/skills/) at `.agents/skills/bisim/SKILL.md` in the selected project. Generate its shared instructions from the same source as the [Claude Code skill](claude-code.md). Explain how to select a flow, invoke the [CLI](../engineering/cli.md), interpret errors, and summarize the first confirmed difference. Let the user invoke the skill explicitly. CI must run independently of the model’s choice to use the skill.
