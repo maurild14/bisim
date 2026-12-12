@@ -12,12 +12,16 @@
 
 ## P1 · Bisim requests a patch
 
-The coordinator starts Codex through an authorized automation interface during [supervised repair](repair.md). In an interactive session, the user retains control of their identity in the client. For automation, use an [authorized Codex identity](https://developers.openai.com/codex/auth/) and narrowly scoped service credentials. Never copy a personal session.
+Enable [supervised repair](repair.md) only on a trusted host with the approved Codex executable on an absolute search path. Supply an [authorized service credential](https://developers.openai.com/codex/auth/) to the launcher through `BISIM_OPENAI_API_KEY`. Leave personal sessions in their own clients. The project skill and MCP connection grant no repair access.
 
-| Interface | When to use it | What to retain |
-| --- | --- | --- |
-| [Codex SDK](https://developers.openai.com/codex/sdk/) | Preferred way to start a thread in the candidate copy, send the task, and resume by thread ID. | The link between the attempt, provider, revision, and thread. |
-| [Non-interactive mode](https://developers.openai.com/codex/noninteractive/) | Short tasks in an isolated process. Read one JSON event per line. | Confirmation that the process finished and the patch for independent verification. |
-| [App Server](https://developers.openai.com/codex/app-server/) | Clients that need conversation, interactive approvals, or interruption. Use local transport and validate the installed version’s schema. | Conversation state, approval decisions, and the reason the thread closed. |
+The [adapter](../../bisim/repair_providers.py) launches [`codex exec`](https://developers.openai.com/codex/noninteractive/) with a fresh home, an empty working directory, a read-only sandbox and no project registration. It supplies the task over standard input. A single-use loopback relay holds the API key. It rebuilds the request for `https://api.openai.com/v1/responses` with `store=false`, the fixed instruction, approved file path and contents, and the normalized failure. It omits client metadata, tool definitions and local paths. The relay rejects redirects and tool requests.
 
-If the event stream ends without confirmation, mark the attempt as interrupted, retain the thread ID and state, and check for a partial patch. Reopening the report must preserve the evidence. If the thread no longer exists, offer to create another on the recorded revision and obtain fresh authorization.
+The response must contain one [structured replacement](https://developers.openai.com/api/docs/guides/structured-outputs) for the approved file. The adapter requires a completed turn, a successful exit, and token counts. It hashes the thread identifier for the private record. Ephemeral threads cannot resume. An interruption requires fresh authorization. Check the provider account for any usage still pending.
+
+The adapter limits a turn to 180 seconds and 8,192 output tokens. It estimates cost from [GPT-5.2 standard rates](https://developers.openai.com/api/docs/models/gpt-5.2) of USD 1.75 per million input tokens and USD 14 per million output tokens, rounding up to cents. A single request can exceed the remaining budget. Use an external spending control if a hard limit is required.
+
+To test the [pinned client](../../tests/clients/package.json) without an account or Docker, run the following in the [test environment](../../CONTRIBUTING.md#test-native-clients). The scripted upstream exercises client behavior and error handling. Hosted model quality and billing remain untested.
+
+```sh
+BISIM_CLIENT_E2E=1 python -m unittest discover -s tests -p test_repair_providers.py -k codex -v
+```

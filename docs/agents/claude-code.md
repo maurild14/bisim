@@ -12,7 +12,16 @@
 
 ## P1 · Bisim requests a patch
 
-- **Session.** Use the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) in TypeScript or Python to start a query in the candidate copy. Load only approved settings, servers, and tools. Record events, the session ID, and the result. When [resuming by ID](https://code.claude.com/docs/en/agent-sdk/sessions), revalidate the context if the project or revision changed. If the final result event is missing, reconcile the files and session state before retrying.
-- **Permissions.** Combine [SDK rules and callbacks](https://code.claude.com/docs/en/agent-sdk/permissions) with process, filesystem, and network restrictions. A preauthorized tool may run without invoking a callback. In unattended mode, deny actions that need a human decision and record the reason.
-- **Alternative.** [Non-interactive mode](https://code.claude.com/docs/en/headless) supports structured output. It can load directory settings and skip the usual trust prompts. Start in a clean environment, declare the allowed configuration sources, and follow [Claude Code’s security guidance](https://code.claude.com/docs/en/security).
-- **Identity and cost.** The user’s interactive session stays in their client. Under [Anthropic’s SDK policy](https://code.claude.com/docs/en/agent-sdk/overview), third-party products need prior approval to offer access through claude.ai accounts or rate limits. Use authorized API credentials for managed runs. When the quota runs out, stop the [repair attempt](repair.md) and retain the results.
+Enable [supervised repair](repair.md) only on a trusted host with the approved Claude Code executable on an absolute search path. Supply an authorized service credential to the launcher through `BISIM_ANTHROPIC_API_KEY`. Keep the user's interactive account separate. Review [Anthropic's SDK policy](https://code.claude.com/docs/en/agent-sdk/overview) before offering access to others. The project skill and MCP connection grant no repair access.
+
+The [adapter](../../bisim/repair_providers.py) starts [`claude --print`](https://code.claude.com/docs/en/headless) in an empty working directory with a temporary home. It uses bare and restricted modes, an empty tool list, strict MCP configuration, and no project settings or session persistence. Review any machine-wide managed policies before use. The client receives the task on standard input and a single-use token for a loopback relay.
+
+The relay uses the service key only for `https://api.anthropic.com/v1/messages`. It sends the fixed instruction, approved file path and contents, and normalized failure with a [structured output schema](https://platform.claude.com/docs/en/build-with-claude/structured-outputs). It omits client metadata, tool definitions and local paths. Redirects and tool requests stop the attempt. The adapter requires a successful result and exit, token counts, and one replacement matching the approved path. It hashes the session identifier for the private record. An interrupted session requires fresh authorization.
+
+The client receives the remaining dollar budget. The adapter limits a turn to 180 seconds and 8,192 output tokens. It estimates cost from [Claude Sonnet 4.6 standard rates](https://platform.claude.com/docs/en/models/overview) of USD 3 per million input tokens and USD 15 per million output tokens, rounding up to cents. A single request can exceed the remaining budget. Use an external spending control if a hard limit is required. Confirm any pending usage with the provider.
+
+To test the [pinned client](../../tests/clients/package.json) without an account or Docker, run the following in the [test environment](../../CONTRIBUTING.md#test-native-clients). The scripted upstream exercises client behavior and error handling. Hosted model quality and billing remain untested.
+
+```sh
+BISIM_CLIENT_E2E=1 python -m unittest discover -s tests -p test_repair_providers.py -k claude -v
+```
