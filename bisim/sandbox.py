@@ -138,7 +138,14 @@ class Sandbox:
             "reader": "sqlite",
         }
 
-    def observe(self, source: Snapshot, flow: str, *, reader: bool) -> dict:
+    def observe(
+        self, source: Snapshot, flow: str, *, reader: bool, experiment: str | None = None
+    ) -> dict:
+        script = "/opt/bisim/observer.cjs"
+        if experiment is not None:
+            if experiment not in ("direct", "preview-save") or not reader:
+                raise ConfigurationError("Unsupported checkout experiment.")
+            script = "/opt/bisim/reproduction.cjs"
         # No volume or writable layer survives between observations, even for
         # the two reference passes. Cleanup runs in reverse dependency order.
         lease = self.lease or secrets.token_hex(16)
@@ -211,10 +218,10 @@ class Sandbox:
                 f"type=volume,source={volume},target=/data,readonly",
                 self.image,
                 "node",
-                "/opt/bisim/observer.cjs",
+                script,
                 flow,
                 source.save_action,
-                "sqlite" if reader else "none",
+                experiment or ("sqlite" if reader else "none"),
             ]
             return self._collect(command)
 

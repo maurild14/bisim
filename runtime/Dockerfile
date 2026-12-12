@@ -8,6 +8,6 @@ USER node
 RUN npm ci --ignore-scripts --no-audit --no-fund && npm cache clean --force
 COPY reader.cjs reader.test.cjs ./
 RUN node --test reader.test.cjs
-COPY observer.cjs start.sh ./
+COPY observer.cjs reproduction.cjs start.sh ./
 WORKDIR /work
 ENTRYPOINT []
