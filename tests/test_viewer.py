@@ -62,7 +62,19 @@ class ViewerTests(unittest.TestCase):
             {"Host": "example.invalid"},
             {"X-Bisim-Session": ""},
         ):
-            for op in ("history", "start", "folder", "repairstart", "repairapply"):
+            for op in (
+                "history",
+                "start",
+                "folder",
+                "repairstart",
+                "repairapply",
+                "migrationpreview",
+                "migrationapprove",
+                "migrationrun",
+                "migrationstatus",
+                "migrationaccept",
+                "migrationreject",
+            ):
                 self.request(op, code=403, **bad)
         self.request("history", {"private-marker": "x" * 9000}, 400)
         self.request("history", {"project": "private-marker"}, 422)

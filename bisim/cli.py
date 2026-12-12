@@ -67,6 +67,9 @@ def parser() -> Parser:
     proposal.add_argument(
         "--mcp", action="store_true", help="Serve this authorized Codex task over stdio"
     )
+    migration = commands.add_parser("migration", help="Read or submit one approved migration task")
+    migration.add_argument("id")
+    migration.add_argument("--submit", action="store_true", help="Read one replacement from stdin")
     doctor = commands.add_parser("doctor", help="Check runtime or agent connectivity")
     doctor.add_argument("--client", choices=CLIENTS, help="Probe a project connection")
     for name in ("connect", "disconnect"):
@@ -283,11 +286,9 @@ def dispatch(args, machine: bool) -> tuple[dict, int]:
         }, 0
 
     reg = Registry(private_directory(root))
-    if args.command == "proposal":
-        from .repair import handoff
-
+    if args.command in ("proposal", "migration"):
         if not machine:
-            raise ConfigurationError("Use --json for a repair task.")
+            raise ConfigurationError(f"Use --json for a {args.command} task.")
         content = None
         if args.submit:
             try:
@@ -297,6 +298,12 @@ def dispatch(args, machine: bool) -> tuple[dict, int]:
                 content = data.decode("utf-8-sig").replace("\r\n", "\n")
             except ValueError:
                 raise ConfigurationError("Expected a small UTF-8 source file.") from None
+        if args.command == "migration":
+            from .migration import handoff as migrate
+
+            return migrate(root, reg, args.id, content), 0
+        from .repair import handoff
+
         return handoff(root, reg, (args.id, args.flow), args.attempt, content), 0
     if args.command == "list":
         return {"runs": [public_summary(row) for row in reg.list_runs()]}, 0

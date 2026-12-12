@@ -11,6 +11,7 @@ from .connections import CLIENTS, configure
 from .coordinator import FLOWS
 from .diagnostics import diagnose
 from .disclosure import check_payload, public_report, public_summary
+from .migration import Migrations
 from .project import defaults, make_plan, private_directory, resolve, restore, save_profile
 from .registry import Registry
 from .repair import Repairs
@@ -64,12 +65,15 @@ class Review:
         self.root = root
         self.directory = private_directory(root)
         self.registry = Registry(self.directory)
+        self.migrations = Migrations(root, self.registry)
         self.repairs = Repairs(root, self.registry, providers=providers)
         self.key = secrets.token_bytes()
         self.lock = threading.Lock()
 
     def dispatch(self, op: str, data: dict):
         expect(isinstance(data, dict))
+        if op.startswith("migration"):
+            return self.migrations.dispatch(op, data)
         if op.startswith("repair"):
             return self.repairs.dispatch(op, data)
         if op == "history":
