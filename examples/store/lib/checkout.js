@@ -49,19 +49,18 @@ export default function Checkout() {
           ))}
         </div>
       ) : <p>{tier} customer</p>}
-      {step === "Review order" && !failed && (
-        <button disabled={saving} onClick={save}>Confirm purchase</button>
-      )}
-      <dl>
-        <div><dt>{item.name}</dt><dd>{money(subtotal)}</dd></div>
-        {discount > 0 && (
-          <div><dt>Wholesale discount (10%)</dt><dd>−{money(discount)}</dd></div>
-        )}
-        <div className="total">
-          <dt>Total</dt>
-          <dd data-testid="total"><data value={total}>{money(total)}</data></dd>
-        </div>
-      </dl>
+      <section aria-label="Order summary">
+        <dl>
+          <div><dt>{item.name}</dt><dd>{money(subtotal)}</dd></div>
+          {discount > 0 && (
+            <div><dt>Wholesale discount (10%)</dt><dd>−{money(discount)}</dd></div>
+          )}
+          <div className="total">
+            <dt>Total</dt>
+            <dd data-testid="total"><data value={total}>{money(total)}</data></dd>
+          </div>
+        </dl>
+      </section>
       {step === "Checkout" && (
         <button className="primary" disabled={!tier} onClick={() => setStep("Review order")}>
           Review order
@@ -71,7 +70,7 @@ export default function Checkout() {
         <footer>
           <button disabled={saving} onClick={() => setStep("Checkout")}>Back</button>
           <button className="primary" disabled={saving} onClick={save}>
-            {saving ? "Saving…" : "Confirm purchase"}
+            <span>{saving ? "Saving…" : "Confirm purchase"}</span>
           </button>
         </footer>
       )}
