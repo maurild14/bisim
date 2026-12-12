@@ -38,7 +38,7 @@ def _docker(*args: str, data: bytes | None = None, timeout: int = 20) -> str:
     try:
         proc = subprocess.run(
             ["docker", *args],
-            input=data,
+            input=data if data is not None else b"",
             capture_output=True,
             check=True,
             timeout=timeout,

@@ -31,6 +31,7 @@ def _git(root: Path, *args: str) -> bytes:
             ["git", "--no-replace-objects", *args],
             cwd=root,
             env=env,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             check=True,
             timeout=15,
