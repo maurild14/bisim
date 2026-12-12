@@ -25,13 +25,17 @@ Leave the worker terminal open during comparisons. Its lifetime is independent o
 
 In another terminal with the same environment, run `bisim doctor --client codex`. Look for a client version, `skill_installed`, `registered`, eight tools, `verified_call`, and `worker_ready`. The diagnostic launches the installed Bisim executable to test its stdio connection. The separate client check below verifies native discovery and permissions.
 
+After upgrading Bisim, preview `bisim connect codex skill` again. An `update` replaces a previously installed copy only when its contents match the recorded version. Review the preview and append `--confirm` to apply it. Bisim leaves edited or unowned skills in place.
+
 ## Verify in a fresh session
 
 Open the trusted project in your client and review its trust and tool prompts. Invoke `$bisim` in Codex or `/bisim` in Claude Code with this request.
 
 > Compare the wholesale checkout flow and explain the first difference.
 
-Expect one run and a difference at **Save**. The customer saw USD 90 and the order saved USD 100. Use `bisim inspect RUN_ID --json` to check the terminal record. Close the client during a second run, reopen it, and ask it to recover the run from history. An explicit repeat should produce a new ID linked to the original.
+Expect one run and a difference at **Save**. The customer saw USD 90 and the order saved USD 100. Use `bisim inspect RUN_ID --json` to check the terminal record. Close the client during a second run, reopen it, and ask it to recover the run from history. Use the selected flows and verdict to identify the run. Reading history works with the worker stopped. An explicit repeat needs a worker and should produce a new ID linked to the original.
+
+For the display-only patch, repeat setup in a separate clone with `--candidate 6e4c39e`. The same prompt should still report **Save**, USD 90 displayed, USD 100 stored, and retail omitted. Matching screenshots alone cannot establish that the saved amount is correct.
 
 ## Scope and removal
 

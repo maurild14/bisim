@@ -48,7 +48,7 @@ try { python -m unittest discover -s tests -p test_clients.py -v }
 finally { Remove-Item Env:BISIM_CLIENT_E2E }
 ```
 
-Add `-k codex` or `-k claude` to select one client. Set `BISIM_DIAGNOSTICS` to a new private directory outside the repository to retain sanitized reports. Existing reports cannot be overwritten. Review the [client lockfile](tests/clients/package-lock.json) when updating CLI versions. The [acceptance procedure](docs/agents/connection.md#first-connection-on-a-clean-machine) explains what to check manually.
+Add `-k codex` or `-k claude` to select one client. Use `-k single_prompt` to run only the display-only patch scenario in both clients. Each conversation must return the displayed amount, stored amount, first difference, and omitted flow from one run. Set `BISIM_DIAGNOSTICS` to a new private directory outside the repository to retain sanitized reports. Existing reports cannot be overwritten. Review the [client lockfile](tests/clients/package-lock.json) when updating CLI versions. The [acceptance procedure](docs/agents/connection.md#first-connection-on-a-clean-machine) explains what to check manually.
 
 ## Submit for review
 

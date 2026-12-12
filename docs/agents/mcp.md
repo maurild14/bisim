@@ -11,13 +11,19 @@ The [stdio adapter](../../bisim/protocol.py) uses the pinned `mcp-types` wire mo
 | `get_capabilities` | None | Engine, opaque project identifier, approved revisions, permissions, limits, evidence types, and worker readiness |
 | `list_flows` | None | Wholesale and retail steps and required observations |
 | `start_comparison` | `request_id`, `flows`, optional exact `reference` and `candidate` hashes | Receipt with `run_id` and state. Supplied hashes must match the private profile. |
-| `list_runs` | None | Ten most recent records visible to this grant |
-| `get_status` | `run_id`, optional `after` event sequence | State, progress, events, coverage, verdict, reason, and first difference |
-| `explain_difference` | `run_id`, `flow` | Preceding steps, first difference, coverage gaps, and scoped evidence references |
+| `list_runs` | None | Ten most recent runs visible to this grant, including selected flows, state, and verdict |
+| `get_status` | `run_id`, optional `after` and `wait_seconds` | State, progress, events, coverage, verdict, reason, `first_difference`, and `first_difference_flow` |
+| `explain_difference` | `run_id`, `flow` | Preceding steps, first difference, coverage gaps, observations, and scoped evidence references |
 | `repeat_comparison` | `run_id`, fresh `request_id` | New attempt with the prior plan and parent ID |
 | `cancel_comparison` | `run_id` | Cancellation request or existing terminal state |
 
 Choose a request ID of 1–80 ASCII letters, digits, underscores, or hyphens. Reuse it only for retries of the same plan and parent. The worker must be active for new requests. No tool accepts shell commands, project paths, alternate policies, approval actions, or model credentials. [Project authorization](../security.md#agent-access) is checked on every call.
+
+## Follow one comparison
+
+Use the receipt's `run_id` for `get_status`. Pass the last event sequence in `after` to request only newer events. Set `wait_seconds` to an integer from 0 to 10. The default is an immediate read. A wait ends on completion, cancellation request, or timeout. If `exit_code` is still null, the result is pending. Check again with the same ID.
+
+For a regression, pass `first_difference_flow` to `explain_difference`. The `observations` object separates review and confirmation amounts from the independent order read for each available side. An `order_count` of zero means the reader found no orders. A null count means the read is missing. Only a single order has a `stored_amount`. Multiple orders leave that value null so the client cannot mistake one row for the complete result.
 
 ## Permitted operations
 

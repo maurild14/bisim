@@ -34,7 +34,7 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 - [x] Expose the [local MCP operations](agents/mcp.md) with independent authorization, diagnostics, [protocol compatibility tests](../tests/test_protocol.py), and bounded responses. Keep the standalone CLI available.
 - [x] Complete the [first connection procedure](agents/connection.md) in [disposable client projects](../tests/test_clients.py). Verify one run per request, recovery, explicit repeat, denial, revocation, and removal.
 
-**Exit evidence.** The [A2 results](product/acceptance.md#agent-connection-results) cover both installed clients, including a [passing Linux workflow](https://github.com/maurild14/bisim/actions/runs/48934044916) and [additional revision tests](https://github.com/maurild14/bisim/commit/d494fcf4bd5925abf085ffb2caf0b2ec0dd2fd0e). The test harness selects tools deterministically. Model choice and response quality remain unmeasured. Complete viewer parity for A1 in Phase 3.
+**Exit evidence.** The [A2 results](product/acceptance.md#agent-connection-results) cover both installed clients, including a [passing Linux workflow](https://github.com/maurild14/bisim/actions/runs/48934044916) and [additional revision tests](https://github.com/maurild14/bisim/commit/d494fcf4bd5925abf085ffb2caf0b2ec0dd2fd0e). Both clients also complete a [single-prompt checkout](../tests/live_dialogue.py) against the display-only patch. CI scripts the model decisions. The separate interactive check used one Codex session for both clients. Independent hosted model behavior remains unmeasured. Complete viewer parity for A1 in Phase 3.
 
 ## Phase 3
 

@@ -16,7 +16,7 @@ The [project settings](../../bisim/project.py) use an absolute `BISIM_STATE_HOME
 
 Every [client grant](../security.md#agent-access) owns a private run history. The terminal operator retains access to all local runs for the project. A client sees at most its ten latest records through `list_runs`. It can still request an older run by ID within its authorized scope. Cross-client lookups and repeats of another grant's runs fail.
 
-SQLite records stage transitions in the same transaction as the run update. `get_status` accepts an exclusive `after` sequence and returns up to 16 ordered events. Status requests never replay a checkout. These events cover run stages. Live viewer subscriptions belong to Phase 3.
+SQLite records stage transitions in the same transaction as the run update. `get_status` accepts an exclusive `after` sequence and returns up to 16 ordered events. A status call may wait up to ten seconds. Between reads it releases the database transaction and rechecks the grant. Status requests never replay a checkout. These events cover run stages. Live viewer subscriptions belong to Phase 3.
 
 The foreground worker renews its registration every two seconds while responsive. After ten seconds without renewal it cannot accept new requests. A replacement cancels abandoned queued entries. The existing 15-minute run lease still guards interrupted execution. A new grant after revocation has no access to its predecessor's history.
 

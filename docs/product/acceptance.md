@@ -28,7 +28,11 @@ The [Phase 1 evidence](../quickstart.md#a3-and-a4-results) covers A3 and A4 on t
 
 Both clients detected the lost discount at Save on `1c9ef49` against `4968138`. Both recovered the same ID after the original process closed, deduplicated a retry, completed a linked repeat, and cancelled a separate run twice. Each denied client request left the queue empty. Each permission downgrade preserved authorized history and blocked writes. Revocation removed access. A new grant could not retrieve the old result. Disconnecting preserved the operator's CLI access.
 
-The [protocol tests](../../tests/test_protocol.py) also cover the `2025-11-25` handshake. The [first Linux CI run](https://github.com/maurild14/bisim/actions/runs/48934044916) verified both native connections and the original lost-discount scenario. The expanded Windows runs used isolated homes on the same host. These tests establish behavior on the bundled synthetic store. They do not evaluate provider reasoning, automatic tool selection, third-party repositories, or the future viewer.
+The [single-prompt scenario](../../tests/live_dialogue.py) compares `4968138` with the display-only patch `6e4c39e`. Both clients start exactly one run, follow its progress through MCP, and explain **Save** using the returned observations. Confirmation shows USD 90. The candidate stores USD 100. Retail remains untested in this run.
+
+A separate Windows check used the active Codex session to choose each next call and compose the answer from the returned evidence through local adapters. Both installed clients completed the same scenario. No signed-in provider account was used for these client calls.
+
+The [protocol tests](../../tests/test_protocol.py) also cover the `2025-11-25` handshake. The [first Linux CI run](https://github.com/maurild14/bisim/actions/runs/48934044916) verified both native connections and the original lost-discount scenario. The expanded Windows runs used isolated homes on the same host. These tests establish behavior on the bundled synthetic store. Independent hosted model behavior, third-party repositories, and the future viewer remain untested.
 
 ## Design tests
 
