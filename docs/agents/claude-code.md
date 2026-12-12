@@ -18,7 +18,7 @@ Install the official Claude Code CLI outside the project. The launcher checks [`
 
 The prompt instructs Claude Code to fetch the approved source and normalized failure using `bisim proposal`, then pipe one complete UTF-8 replacement to the same command with `--submit`. The handoff gives Claude Code no permission to edit the checkout or approve the result. The interactive client retains its normal project access. Review its trust prompts, instructions, enabled tools, and account limits before use. Other files it reads can reach the provider.
 
-Automatic launch supports a Windows console or a Linux desktop with GNOME Terminal, Konsole, or xterm. Choose **Use existing chat** or copy the task into a signed-in project session if launch fails. Keep the viewer open during verification. Stopping the attempt closes the proposal in Bisim. Stop the interactive client separately.
+On Windows, look for **Bisim – Claude Code repair** when Windows Terminal is available. A plain console is the fallback. Automatic launch also supports a Linux desktop with GNOME Terminal, Konsole, or xterm. Choose **Use existing chat** or copy the task into a signed-in project session if launch fails. Keep the viewer open during verification. Stopping the attempt closes the proposal in Bisim. Stop the interactive client separately.
 
 The [client tests](../../tests/test_repair_providers.py) use an isolated Claude Code profile with a scripted loopback response. The [launcher tests](../../tests/test_session.py) simulate account checks and terminal creation. Neither uses a personal account. See the [native test environment](../../CONTRIBUTING.md#test-native-clients).
 
