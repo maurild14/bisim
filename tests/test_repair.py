@@ -237,7 +237,9 @@ class RepairTests(Project):
                 self.apply(item, **change)
         self.assertEqual(self.file.read_bytes(), self.before)
         self.assertEqual(self.apply(item)["state"], "applied")
-        self.assertEqual(self.proposal(key, self.change), {"submitted": True})
+        # Applying a worktree proposal invalidates its original source snapshot.
+        with patch("bisim.repair.restore", side_effect=ConfigurationError("changed")):
+            self.assertEqual(self.proposal(key, self.change), {"submitted": True})
         self.assertEqual(self.file.read_bytes(), self.change.encode())
         self.file.write_bytes(b"new work")
         self.assertEqual(self.apply(item)["state"], "applied")

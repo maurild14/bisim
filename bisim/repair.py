@@ -127,11 +127,7 @@ def _history(registry, scope):
 def handoff(root, registry, scope, key, content=None):
     """A one-file inbox. Neither reading nor submitting can authorize a task or apply it."""
     _require(all(re.fullmatch("[a-f0-9]{32}", x) for x in (scope[0], key)) and scope[1] in FLOWS)
-    row = registry.get(scope[0])
-    failure = _failure(row, scope[1])
-    stores, _ = restore(root, row["plan"])
-    base = stores["candidate"]
-    with _history(registry, scope) as (current, attempts, _, audit, _):
+    with _history(registry, scope) as (row, attempts, _, _, _):
         a = _find(attempts, key)
         if (
             content is not None
@@ -139,6 +135,12 @@ def handoff(root, registry, scope, key, content=None):
             and a["state"] in ("checking", "suite", "verified", "applied", "failed", "conflict")
         ):
             return {"submitted": True}
+        _require(a["state"] == "proposing", "This task is closed. Return to the local viewer.")
+    failure = _failure(row, scope[1])
+    stores, _ = restore(root, row["plan"])
+    base = stores["candidate"]
+    with _history(registry, scope) as (current, attempts, _, audit, _):
+        a = _find(attempts, key)
         _require(
             current == row and a["state"] == "proposing",
             "This task is closed. Return to the local viewer.",
