@@ -31,8 +31,8 @@ jobs:
           python -I -m pip install --no-deps .
           cd "$RUNNER_TEMP"
           bisim --help
-      - name: Install agent protocol support
-        run: python -I -m pip install ".[agents]"
+      - name: Install agent and local shared execution support
+        run: python -I -m pip install ".[agents,shared]"
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Check lint and formatting
@@ -47,7 +47,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -65,11 +65,20 @@ jobs:
           python -m unittest discover -s tests -p test_pilot.py -v
           python -m unittest discover -s tests -p test_recovery.py -v
           python -m unittest discover -s tests -p test_reproduction.py -v
+      - name: Verify the Flask rewrite, migration approvals and separate local queues
+        env:
+          BISIM_E2E: "1"
+          BISIM_SHARED_E2E: "1"
+        run: |
+          python -I -m pip install ".[shared]"
+          python -m unittest discover -s tests -p test_python_store.py -v
+          python -m unittest discover -s tests -p test_migration.py -v
+          python -m unittest discover -s tests -p test_shared.py -k historical -v
 
   review:
     name: Browser review
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -86,13 +95,14 @@ jobs:
           cd viewer
           node_modules/.bin/playwright install --with-deps --only-shell chromium
       - name: Test keyboard, responsive layout, project setup and offline export
-        run: npm test --prefix viewer -- --grep-invert "live checkout"
+        run: npm test --prefix viewer -- --grep-invert "live (checkout|migration)"
       - name: Verify a real comparison in Chromium, MCP and the CLI
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           docker build --tag bisim-checkout:1 runtime
           BISIM_PARITY_E2E=1 python -m unittest discover -s tests -p test_parity.py -v
           BISIM_VIEWER_E2E=1 npm test --prefix viewer -- --grep "live checkout"
+          BISIM_MIGRATION_E2E=1 npm test --prefix viewer -- --grep "live migration"
           BISIM_ADVISORY_E2E=1 python -m unittest discover -s tests -p test_advisory.py -k historical -v
 
   clients:

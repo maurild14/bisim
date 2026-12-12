@@ -6,6 +6,8 @@ import { chromium } from "../viewer/node_modules/playwright/index.mjs";
 
 async function check(browser) {
   const { link, report } = JSON.parse(readFileSync(0, "utf8"));
+  const flask = report.plan.candidate.router === "flask";
+  const saved = flask ? "$90.00" : "$100.00";
   const { origin } = new URL(link);
   const page = await browser.newPage({
     serviceWorkers: "block",
@@ -35,7 +37,7 @@ async function check(browser) {
   assert.equal(new URL(page.url()).hash, "#run/" + report.id + "/wholesale");
   assert.equal(
     await page.locator(".compare .sr-only").textContent(),
-    "Regression",
+    flask ? "Pass" : "Regression",
   );
   assert.deepEqual(await page.locator(".notice").allTextContents(), [
     "Retail omitted",
@@ -45,8 +47,11 @@ async function check(browser) {
     ["$90.00", "$90.00"],
   );
   const totals = page.locator(".stat strong");
-  assert.deepEqual(await totals.allTextContents(), ["$90.00", "$100.00"]);
-  assert.equal(await page.locator(".stat .mismatch").textContent(), "$100.00");
+  assert.deepEqual(await totals.allTextContents(), ["$90.00", saved]);
+  assert.deepEqual(
+    await page.locator(".stat .mismatch").allTextContents(),
+    flask ? [] : ["$100.00"],
+  );
   const step = page.locator(".stepper [role=status]");
   assert.match(await step.textContent(), /^Save\s+5 \/ 6$/);
   const evidence = page.getByRole("button", { name: "View evidence" });
@@ -56,7 +61,7 @@ async function check(browser) {
   await stored.waitFor();
   assert.deepEqual(await stored.getByRole("cell").allTextContents(), [
     "$90.00",
-    "$100.00",
+    saved,
   ]);
   await dialog.getByRole("tab", { name: "Trace" }).click();
   assert.equal(
@@ -64,7 +69,9 @@ async function check(browser) {
     2,
   );
   await dialog.getByRole("tab", { name: "Rule" }).click();
-  await dialog.getByText("Save · amount", { exact: true }).waitFor();
+  await dialog
+    .getByText(flask ? "Matched" : "Save · amount", { exact: true })
+    .waitFor();
   for (const side of ["reference", "candidate"]) {
     const commit = report.plan[side].revision;
     assert.equal(await dialog.getByText(commit, { exact: true }).count(), 1);
@@ -79,7 +86,7 @@ async function check(browser) {
   assert.match(await step.textContent(), /^Review\s+4 \/ 6$/);
   assert.deepEqual(await totals.allTextContents(), ["$90.00", "$90.00"]);
   await page.getByRole("button", { name: "Next step" }).click();
-  assert.deepEqual(await totals.allTextContents(), ["$90.00", "$100.00"]);
+  assert.deepEqual(await totals.allTextContents(), ["$90.00", saved]);
   assert.equal(unexpected, false);
 }
 
