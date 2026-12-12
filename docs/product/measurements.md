@@ -2,6 +2,28 @@
 
 The [pilot thresholds](acceptance.md#pilot-thresholds) apply to the bundled synthetic store. This run compares the Pages Router reference `4968138` with the corrected App Router checkout `9944233`. The [measurement plan](../../scripts/measure.py) fixes both full commit IDs, the two tiers, the navigation paths and the severity of each seeded fault.
 
+## Observed results
+
+One complete local run passed all three [numerical targets](acceptance.md#pilot-thresholds). This result covers the bundled checkout only. Human clarity testing and any required GitHub check need separate evidence.
+
+| Measure | Recorded result | Target |
+| --- | --- | --- |
+| Detection | 14 of 14 critical faults and 20 of 20 total faults | All critical and at least 90% overall |
+| Stability | 0 false regressions and 0 inconclusive in the first 100 controls | At most 1 false regression and 2 inconclusive |
+| Duration | 81.844 s at the 95th percentile of 30 ten-path batches | At most 300 s |
+
+All 300 timed controls passed. A warm-up comparison, twenty fault comparisons and the timed controls produced 963 browser observations. Preparation took 21.718 s. Median time to the first confirmed difference was 5.188 s across 20 seeded comparisons. Median evidence size was 2,220 bytes across 300 controls. Median batch duration was 35.836 s. Other local Docker tests overlapped part of the run. All timings, including the two slowest batches, are retained.
+
+| Batch numbers | Duration in seconds, in execution order |
+| --- | --- |
+| 1–10 | 96.203, 81.844, 46.672, 36.297, 35.078, 36.843, 35.516, 56.750, 44.172, 41.547 |
+| 11–20 | 34.875, 34.172, 36.156, 33.797, 35.203, 46.781, 59.563, 34.250, 34.547, 34.046 |
+| 21–30 | 34.250, 39.266, 34.719, 33.297, 32.953, 33.219, 44.281, 47.078, 34.453, 37.484 |
+
+The run used the [frozen seed plan](https://github.com/maurild14/bisim/commit/92c3a5b469634052615cecd867a428bfd2e1a550) with the [startup fix](https://github.com/maurild14/bisim/commit/143bf395edd46b67c9b29c67f7ee76e0c96a13ad). The initial startup attempt stopped before any sample. The measured run completed without discarding or retrying observations. [Threshold scoring](../../scripts/measure.py) was applied to its output.
+
+The host used Windows, Python 3.12.10 and Linux x86-64 containers. Docker had 20 logical CPUs and about 8 GiB of memory available. Each container could use two CPUs. Memory limits were 2 GiB per Next.js service and 1 GiB per observer. The [runtime](../../runtime/package.json) used Node 24.24.0, Next.js 16.5.1, Playwright Core 1.66.0 and Chromium 158.0.8127.107. Rebuilding the image may resolve a different Chromium release.
+
 ## Reproduce
 
 Use a trusted full clone with Python 3.10+ and a local Linux Docker engine. Run from the repository root.
