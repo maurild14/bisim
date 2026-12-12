@@ -55,7 +55,9 @@ A separate signed-in exercise reversed the assignments. Codex generated a fix fo
 
 Two additional Chromium checks clicked **Start Codex session** and **Start Claude Code session**. Both reached review through the installed clients and proposal commands. These checks substituted the terminal, model responses and checkout observations.
 
-The interactive launcher opened both terminals in their projects. Neither retrieved the task before the controllers were interrupted by a full disk. Completing a fresh interactive terminal session from the launch button still needs an operator check. A repeat with browser assertions completed for Claude Code and stopped during Docker diagnostics for Codex. The earlier A7 runs for both clients completed. The [independent human study](measurements.md#repair-value) remains pending.
+A disk interruption stopped an earlier repeat during Docker diagnostics. After the local engine recovered, both full A7 scenarios passed with browser assertions enabled. The Codex scenario took 180 seconds and the Claude Code scenario took 162 seconds. Each browser opened the verified diff, cancelled confirmation and followed the linked report. The authenticated driver then confirmed application in the disposable clone and checked the entire store against the verified fingerprint. These timings include the scripted failure and retry sequence.
+
+The initial interactive launch opened both terminals but neither retrieved its task before the disk interruption. Completing a new signed-in terminal session from the launch button still needs an operator check. The [independent human study](measurements.md#repair-value) remains pending.
 
 ## Design tests
 
