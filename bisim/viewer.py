@@ -1,0 +1,140 @@
+"""A single-project HTTP UI. Static shell, authenticated JSON, no file serving."""
+
+import json
+import re
+import secrets
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from .registry import RegistryError
+from .review import RUN_ID, Review
+from .source import ConfigurationError
+
+ASSETS = {
+    "index.html": "text/html; charset=utf-8",
+    "viewer.js": "text/javascript",
+    "styles.css": "text/css",
+}
+WEB = Path(__file__).with_name("web")
+SESSION_SECONDS = 8 * 3600
+CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "connect-src 'self'; img-src data:; font-src data:; base-uri 'none'; "
+    "frame-ancestors 'none'; form-action 'none'; object-src 'none'"
+)
+
+
+class Server(ThreadingHTTPServer):
+    def __init__(self, root: Path):
+        self.review = Review(root)
+        self.session = secrets.token_urlsafe(32)
+        self.deadline = time.monotonic() + SESSION_SECONDS
+        super().__init__(("127.0.0.1", 0), Handler)
+        self.host = f"127.0.0.1:{self.server_port}"
+        self.origin = f"http://{self.host}"
+
+    def link(self, run_id=None, flow=None):
+        if run_id and not re.fullmatch(RUN_ID, run_id):
+            raise ConfigurationError("Expected a run ID.")
+        if flow and (not run_id or flow not in ("wholesale", "retail")):
+            raise ConfigurationError("Choose a run and a checkout flow.")
+        target = f"run/{run_id}" if run_id else ""
+        if flow:
+            target += "/" + flow
+        return f"{self.origin}/#session={self.session}&open={target}"
+
+    def handle_error(self, *args):
+        # A dropped client must not write request data to the terminal.
+        pass
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: Server
+
+    def log_message(self, *args):
+        pass
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(10)
+
+    def reply(self, code, payload, kind="application/json"):
+        if not isinstance(payload, bytes):
+            payload = json.dumps(payload, allow_nan=False).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Permissions-Policy", "microphone=(), camera=(), geolocation=()")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_GET(self):
+        name = "index.html" if self.path == "/" else self.path[1:]
+        if self.path not in (
+            "/",
+            "/index.html",
+            "/viewer.js",
+            "/styles.css",
+        ) or self.headers.get_all("Host") != [self.server.host]:
+            return self.reply(404, {})
+        try:
+            asset = (WEB / name).read_bytes()
+        except OSError:
+            return self.reply(503, {"error": "Build the viewer first."})
+        self.reply(200, asset, ASSETS[name])
+
+    def do_POST(self):
+        headers = self.headers
+        token = headers.get("X-Bisim-Session", "")
+        if (
+            headers.get_all("Host") != [self.server.host]
+            or headers.get_all("Origin") != [self.server.origin]
+            or headers.get_all("X-Bisim-Session") != [token]
+            or not token.isascii()
+            or not secrets.compare_digest(token, self.server.session)
+            or time.monotonic() >= self.server.deadline
+        ):
+            return self.reply(403, {"error": "Session unavailable. Reopen with bisim view."})
+        length = headers.get("Content-Length", "")
+        if (
+            not re.fullmatch(r"/api/[a-z]+", self.path)
+            or headers.get_all("Content-Type") != ["application/json"]
+            or headers.get_all("Content-Length") != [length]
+            or "Transfer-Encoding" in headers
+            or not re.fullmatch("[0-9]{1,5}", length)
+            or int(length) > 8192
+        ):
+            return self.reply(400, {"error": "Invalid request."})
+        try:
+            payload = json.loads(self.rfile.read(int(length)))
+            result = self.server.review.dispatch(self.path[5:], payload)
+        except (ConfigurationError, RegistryError) as exc:
+            return self.reply(422, {"error": str(exc)})
+        except (ValueError, RecursionError, TypeError):
+            return self.reply(400, {"error": "Invalid input."})
+        except Exception:  # noqa: BLE001 - no tracebacks or inputs on this boundary
+            return self.reply(500, {"error": "Check the local verifier and retry."})
+        self.reply(200, result)
+
+
+def serve(root: Path, run_id=None, flow=None):
+    if not all((WEB / name).is_file() for name in ASSETS):
+        raise ConfigurationError(
+            "Build the viewer with npm ci --prefix viewer and npm run build --prefix viewer before installing Bisim."
+        )
+    with Server(root) as server:
+        if not webbrowser.open(server.link(run_id, flow)):
+            raise ConfigurationError("No local browser available.")
+        print("Bisim is open in your browser. Press Ctrl+C to stop.", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+    return 0

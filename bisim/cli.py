@@ -48,6 +48,9 @@ def parser() -> Parser:
     cli.add_argument("--version", action="version", version=f"bisim {__version__}")
     cli.add_argument("--project", type=Path, default=Path.cwd(), help="Git checkout to verify")
     commands = cli.add_subparsers(dest="command", required=True)
+    view = commands.add_parser("view", help="Open the private project viewer in your browser")
+    view.add_argument("id", nargs="?", help="Open one run directly")
+    view.add_argument("--flow", choices=FLOWS, help="Select one case in the run")
     doctor = commands.add_parser("doctor", help="Check runtime or agent connectivity")
     doctor.add_argument("--client", choices=CLIENTS, help="Probe a project connection")
     for name in ("connect", "disconnect"):
@@ -320,6 +323,12 @@ def main(argv: list[str] | None = None) -> int:
     machine = "--json" in tokens
     try:
         args = parser().parse_args([t for t in tokens if t not in ("--json", "--no-color")])
+        if args.command == "view":
+            from .viewer import serve
+
+            if machine:
+                raise ConfigurationError("Use inspect for a JSON report.")
+            return serve(project_root(args.project), args.id, args.flow)
         if args.command == "mcp":
             machine = False
             _require_agents()

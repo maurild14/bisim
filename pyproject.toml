@@ -29,6 +29,9 @@ bisim = "bisim.cli:main"
 [tool.setuptools]
 packages = ["bisim"]
 
+[tool.setuptools.package-data]
+bisim = ["web/index.html", "web/styles.css", "web/viewer.js"]
+
 [tool.ruff]
 line-length = 100
 include = ["bisim/**/*.py", "scripts/**/*.py", "tests/**/*.py"]
