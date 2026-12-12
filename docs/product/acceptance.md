@@ -14,7 +14,7 @@ The [Phase 1 evidence](../quickstart.md#a3-and-a4-results) covers A3 and A4 on t
 | A4 | False positives | An allowed DOM change preserves the outcome. With no other confirmed failure, an ambiguous locator or missing reader yields an inconclusive result. |
 | A5 | Recovery | Interrupt the runner during Save. Start again with clean data. Neither duplicate the order nor certify an unfinished step. |
 | A6 | Trust and CI | Prevent the candidate from editing an approved rule, publishing its own success, disclosing sensitive data, or reusing a result from a different revision. Exercise [data controls](../security.md) and [CI1–CI5](../engineering/github.md). |
-| A7 | Supervised repair in P1 | Test a correct patch, an insufficient patch, and an exhausted budget with each provider. Preserve attempts and require review before applying changes. |
+| A7 | Supervised repair in P1 | Test a correct patch, an insufficient patch and the attempt limit with each client. Enforce the time limit, preserve attempts and require review before applying changes. |
 | A8 | Another language in P2 | Verify a real flow rewritten in another language without modifying the comparator. Detect a lost discount and a duplicate. Block approval when a required reader is missing. |
 
 ## Agent connection results
@@ -39,6 +39,21 @@ The [protocol tests](../../tests/test_protocol.py) also cover the `2025-11-25` h
 - **A1.** The [parity test](../../tests/test_parity.py) started a real MCP comparison, retrieved it through the CLI and opened the authenticated [browser view](../../tests/parity.mjs). All three agreed on the same run, Save, 9000 versus 10000 cents, and omitted retail coverage. A request without the session was denied.
 - **A5.** The [interruption test](../../tests/test_recovery.py) stopped the worker after an order committed, before the response. Recovery discarded the stale lease and volume. The linked attempt stored one order. See the [recovery procedure](../engineering/state.md#recover-after-an-interruption).
 - **A6.** The [disclosure](../../tests/test_disclosure.py), [local session](../../tests/test_viewer.py) and [advisory](../../tests/test_advisory.py) tests cover rejected evidence, unauthorized access, edited rules, incomplete runs, stale revisions and publication boundaries. The [advisory rollout](../engineering/github.md#rollout-and-recovery) still requires independent branch enforcement tests before promotion.
+
+## Supervised repair results
+
+[Reproduce A7](../../CONTRIBUTING.md#test-supervised-repair) on disposable clones. The [acceptance test](../../tests/test_repair_e2e.py) used the installed clients with scripted local replies, the authenticated viewer, the installed verifier and independent Next.js stores in Linux containers on Windows. Each comparison used Chromium and the SQLite reader. The first attempt preserved the defect, the second was revoked and the third passed. A fourth attempt was blocked. Only an explicit review with the matching patch fingerprint changed the disposable clone.
+
+| Client | Candidate against `4968138` | Insufficient proposal | Verified change |
+| --- | --- | --- | --- |
+| Codex CLI 0.166.0 | Lost discount on `1c9ef49` | Correct the display only. The stored total stays at USD 100. | Preserve the selected tier after Back. |
+| Claude Code 2.1.345 | Duplicate order on `bf82756` | Add a comment. Two rows still exist. | Remove the second insert. |
+
+Both successful proposals passed the original wholesale case and then the required suite. The reader found one USD 90 wholesale order and one USD 100 retail order in separate clean runs. Failed proposals never advanced to the full suite. The original comparison stayed unchanged. [Lifecycle tests](../../tests/test_repair.py) also cover interruption, expiry, repeated failures, concurrent edits and missing evidence.
+
+A separate signed-in exercise reversed the assignments. Codex generated a fix for the duplicate and Claude Code generated a fix for the lost discount. A test harness passed the authorized synthetic task to each client and submitted the returned source through the [proposal command](../agents/repair.md#client-handoff). Both passed both stages. The [browser check](../../tests/repair_browser.mjs) opened each actual diff, reached confirmation, backed out without applying and followed the full-suite report.
+
+The interactive launcher opened both terminals in their projects. Neither retrieved the task before the controllers were interrupted by a full disk. The signed-in exercise establishes the proposal and verification path. Completing a fresh interactive terminal session from the launch button still needs an operator check. A repeat with browser assertions completed for Claude Code and stopped during Docker diagnostics for Codex. The earlier A7 runs for both clients completed. The [independent human study](measurements.md#repair-value) remains pending.
 
 ## Design tests
 

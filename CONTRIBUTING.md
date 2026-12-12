@@ -77,6 +77,20 @@ finally { Remove-Item Env:BISIM_CLIENT_E2E }
 
 Add `-k codex` or `-k claude` to select one client. Use `-k single_prompt` to run only the display-only patch scenario in both clients. Each conversation must return the displayed amount, stored amount, first difference, and omitted flow from one run. Set `BISIM_DIAGNOSTICS` to a new private directory outside the repository to retain sanitized reports. Existing reports cannot be overwritten. Review the [client lockfile](tests/clients/package-lock.json) when updating CLI versions. The [acceptance procedure](docs/agents/connection.md#first-connection-on-a-clean-machine) explains what to check manually.
 
+## Test supervised repair
+
+Use the [viewer build and Chromium](#test-the-viewer), installed verifier, both [native clients](#test-native-clients) and trusted checkout image. The following tests run without personal accounts. In PowerShell set each named environment variable to `"1"` for the corresponding command and remove it afterwards as shown above.
+
+```sh
+BISIM_CLIENT_E2E=1 python -m unittest discover -s tests -p test_repair_providers.py -v
+BISIM_REPAIR_E2E=1 BISIM_REPAIR_BROWSER=1 python -m unittest discover -s tests -p test_repair_e2e.py -v
+BISIM_E2E=1 python -m unittest discover -s tests -p test_reproduction.py -v
+```
+
+The [A7 exercise](docs/product/acceptance.md#supervised-repair-results) uses isolated client homes and local scripted replies. It submits an insufficient change, revokes the next attempt and verifies a correct change in a full temporary clone. Browser assertions inspect the diff and cancel the confirmation. The authenticated test then checks both denial and explicit application in that clone. Add `-k codex` or `-k claude` to run one client. The [reproduction checks](docs/engineering/comparison.md#shortening-a-reproduction-in-p1) use both historical failures and a control.
+
+For a live session, obtain authorization for client usage first. Use a disposable full clone at the matching candidate revision and follow the [repair walkthrough](docs/agents/repair.md#try-a-repair). Keep the client terminal visible. Verify the project, inspect any prompts, check that the proposal was submitted and confirm the two linked results. Compare the working copy before and after cancelling application. Keep account details, prompts and session links out of reports. The [blinded study](docs/product/measurements.md#repair-value) requires separate participants.
+
 ## Submit for review
 
 Use a public Git identity and a GitHub-provided private email address. Review every commit and attachment against the [security policy](SECURITY.md). Include only synthetic data. State the checks you ran, their outcomes and any coverage gaps. Link the requirement and identify compatibility implications.

@@ -27,6 +27,14 @@ The [review API](../bisim/review.py) resolves revisions against the selected pro
 - The [worker](../bisim/worker.py) runs under the operator's account separately from the agent process. It rechecks the grant and executes only registered plans. The project, checkout code, and browser receive no model credentials. The MCP server cannot start a model, apply a patch, or approve its own result.
 - A live coding client can send approved tool responses to its provider. Those responses can include commit IDs, run IDs, coverage, and normalized checkout values. Follow your project's provider policy. The automated client tests use local scripted responses and synthetic inputs.
 
+## Interactive repair
+
+[Supervised repair](agents/repair.md) requires an explicit client selection at viewer startup and a fresh, authenticated decision for each task. No MCP request can open a session. Bisim has no provider API client or billing settings. The [launcher](../bisim/session.py) checks the installed client's sign-in status without recording account details. A key-based or unknown login prevents automatic launch. A new session receives a fixed prompt directing it to the approved task in the current Git project.
+
+Use only a trusted synthetic checkout. The interactive client runs under your account with its normal project permissions. Review client settings, hooks, tools and trust prompts before starting it. Bisim cannot confine an independent client with shell access, guarantee its provider settings, or retract data that it already read. A new terminal can load project instructions and send context to its provider. Forbid direct project edits in the session and inspect its commands. Stopping a Bisim attempt does not close your terminal or change account settings.
+
+The [proposal command](../bisim/repair.py) returns only a reviewed synthetic file, its relative name, client and normalized failure. Its opaque task identifiers select a single open attempt in the local account's private registry. Keep them private. They do not authenticate another OS user. Only Bisim constructs the [one-file overlay](../bisim/repair_patch.py) and checks it in isolated containers. The proposal interface has no operation to set a verdict, apply, commit, or merge. The viewer verifies both linked reports and the current store before accepting a separate approval. A malicious proposal can still contain harmful code. Inspect the complete diff, including changes outside the failed behavior, before applying or sharing it.
+
 ## Required pilot controls
 
 | Risk | Control | Acceptance test |

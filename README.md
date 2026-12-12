@@ -49,6 +49,18 @@ Phase 2 adds optional project skills and eight MCP tools. Ask either client to c
 
 [Connect a client](docs/agents/connection.md) · [Explore the tools](docs/agents/mcp.md) · [Review permissions](docs/security.md#agent-access)
 
+## Fix a migration regression
+
+After building the viewer and runtime, sign in to Codex or Claude Code on your machine. Start the viewer with the clients you want to use. Plain `bisim view` leaves repair off.
+
+```sh
+bisim view --session codex --session claude
+```
+
+Open the project or choose a trusted local Git folder containing the pilot. Compare the old checkout with the migrated version. If the new store loses the discount or saves two orders, open **More options → Supervised repair**. Choose a file and start a session in that project. You can also copy the task into an existing project chat.
+
+Bisim tests the proposed change in a temporary copy. It repeats the failed purchase, then checks wholesale and retail. You review the diff and decide whether to apply it to a matching working copy. The client uses its own sign-in and usage allowance. Bisim has no API-key option. Read the [walkthrough and limits](docs/agents/repair.md) before starting.
+
 ## What a pass covers
 
 Each selected flow starts with two independent reference runs. The candidate must match the agreed review total, confirmation total, and one stored order with the right amount, currency, item, and quantity. A missing reader or ambiguous control leaves coverage incomplete. A confirmed regression remains visible even when another check cannot finish.

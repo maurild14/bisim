@@ -1,6 +1,6 @@
 # Implementation in five phases
 
-**Current status** · The Phase 3 [viewer](design/viewer.md), [recovery](engineering/state.md) and [advisory](engineering/github.md) run on the bundled store. [Try the CLI](quickstart.md) or [connect a client](agents/connection.md). Human clarity testing and branch enforcement remain pending. Keep private run records outside the repository.
+**Current status** · Phase 4 [supervised repair](agents/repair.md) is available by explicit choice on the bundled store. Both clients passed [A7](product/acceptance.md#supervised-repair-results). The interactive launch check, independent repair study, human clarity testing and branch enforcement remain open. Keep private run records outside the repository.
 
 | Phase | Delivery | Exit criterion |
 | --- | --- | --- |
@@ -54,14 +54,16 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 
 ### Supervised repair · Integrations
 
-**Entry.** The pilot has passed and P1 decisions are resolved. Managed repair stays off by default.
+**Pilot policy.** Keep repair off by default. Use signed-in Codex or Claude Code sessions with no Bisim API-key option. Allow only reviewed synthetic files. Limit each failing flow to three attempts in fifteen minutes per parent comparison. Keep new evidence for seven days and audit metadata for up to thirty days under the [local retention policy](engineering/state.md#current-local-storage).
 
-- [ ] Enable V5 by explicit choice. Implement [R1–R5](agents/repair.md) in disposable copies with both providers, limits, attempt history, and human review.
-- [ ] Check each patch against the failing case and then the full required suite. Test revoked permissions, interruption, concurrent edits, budget exhaustion, and repeated attempts without progress.
-- [ ] Shorten reproductions only when two trials preserve the same violation. Evaluate interactive comparison and optional per-route limits under approved rules.
-- [ ] Run A7 and the [repair evaluation](product/acceptance.md#repair-value) with independent, blinded assessment.
+- [x] Enable V5 by explicit choice. Implement [R1–R5](agents/repair.md) with disposable candidates, attempt history and human review.
+- [x] Check the failing case first and then the full required suite. [Test](../tests/test_repair.py) revocation, interruption, concurrent edits, limits and repeated attempts without progress.
+- [x] [Shorten reproductions](engineering/comparison.md#shortening-a-reproduction-in-p1) only when two trials preserve the violation. Evaluate Save without submitting an order. Keep per-route limits advisory.
+- [x] Pass [A7](product/acceptance.md#supervised-repair-results) with both native clients and verify two additional signed-in proposals.
+- [ ] Complete an operator-observed repair from each newly opened terminal through submission.
+- [ ] Run the [paired evaluation](product/measurements.md#repair-value) with independent, blinded assessment. Six historical control observations are available.
 
-**Exit.** Both providers must pass A7. Require less human intervention without an increase in critical regressions or spending beyond budget.
+**Exit.** Require less human intervention without an increase in critical regressions or exceeding the agreed limits. The operator study is still open.
 
 ## Phase 5
 
@@ -84,4 +86,3 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 | Before an external pilot | Identify the adopting store and revisions. Obtain the rule owner's approval for the contract, both readers, operating systems, and isolation profile. | Block unknown code without isolation. Missing readers reduce coverage and leave persistence unverified. |
 | Before branch enforcement | Complete D1 and independently review the branch policy and publisher. | Keep the status advisory. |
 | Before a public package release | Confirm distribution name availability and the supported host matrix. | Install from this repository. The local executable is `bisim`. |
-| Before P1 | Agree on authorized providers, retention, spending limits, and editable files. | Keep managed repair disabled. |

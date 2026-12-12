@@ -47,7 +47,7 @@ Center V4 within **840 px**. Use two equal columns separated by **16 px**, with 
 
 **More options** groups rerunning in fresh environments and exporting a sanitized report. Choose **Run report** for overall coverage, omitted flows, reproduction commands and parent runs. The HTML export works offline with embedded fonts and no scripts. JSON carries the normalized record. Fresh exports of live runs require the local server to check authorization and retention.
 
-P0 playback is read-only. Scrubbing must never resubmit a purchase. A future interactive P1 mode may translate a user action into an intent and run it in two disposable environments. Stop before any ambiguous or unauthorized action.
+Playback is read-only. Scrubbing must never resubmit a purchase. The separate [Save preview](../engineering/comparison.md#shortening-a-reproduction-in-p1) checks whether both stores can perform the same action and stops before submitting either order.
 
 ## Review a repair
 

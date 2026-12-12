@@ -14,6 +14,14 @@ The [project settings](../../bisim/project.py) use an absolute `BISIM_STATE_HOME
 - `bisim purge ID --confirm` removes a terminal result early. A purged or expired result cannot certify a pass. The same request key still returns that terminal record until metadata expires. Use a new key for a new request. Records created before this policy retain their original manual purge behavior. Exports, copies, filesystem snapshots, and backups require separate deletion. SQLite secure deletion does not promise forensic erasure on every storage device.
 - The local operator can inspect `Registry.history(run_id)` for fixed actor roles, engine versions, outcomes, destinations, and timestamps. The audit trail records registration, retries, state transitions, and instrumented evidence access. Audit entries expire after thirty days at the latest. No free-form request keys, prompts, evidence, paths, or credentials belong in this table.
 
+## Repair attempts
+
+The private `repairs` table stores a JSON history per parent run and failing flow. The [controller](../../bisim/repair.py) updates attempt state, authorization, fingerprint, proposed contents, diff and linked check IDs transactionally with audit events. An active attempt expires after twenty seconds without a heartbeat on the next access, or at the shared fifteen-minute deadline. Reopening the viewer preserves the attempt count. Stopping an attempt revokes the task while leaving the user's terminal open.
+
+Discard clears the proposed contents and diff. Purging or expiring parent evidence removes its repair history. Client-side conversations and downloaded patches have separate retention. Review those copies independently. Normal report exports omit proposals and the authorization record.
+
+Each verification creates an independent child run with `mode=repair`. The original failure must pass before the required suite starts. Temporary reports carry a repair marker and cannot be repeated from the working copy. A child can outlive its parent, but its result describes only the temporary candidate. Run a new comparison after applying a patch to verify the files on disk.
+
 ## Agent runs and worker leases
 
 Every [client grant](../security.md#agent-access) owns a private run history. The terminal operator retains access to all local runs for the project. A client sees at most its ten latest records through `list_runs`. It can still request an older run by ID within its authorized scope. Cross-client lookups and repeats of another grant's runs fail.

@@ -73,7 +73,7 @@ Run this acceptance procedure separately for [Codex](codex.md) and [Claude Code]
 | Terminal | Developer → CLI → new or existing project coordinator | A verifiable result without an AI session or provider key. |
 | Agent with terminal access | Agent → project skill → CLI with structured output | A failure summary in the conversation and a local link to the same report. |
 | Agent with MCP | Client → local MCP server → coordinator | Available tools, authorized scope, progress, and the same result as the terminal. |
-| Managed repair in P1 | Coordinator → SDK with fresh context → patch → new comparison | Provider, attempt, permission, remaining budget, and differences from the previous attempt. |
+| [Supervised repair](repair.md) | Reviewer → signed-in project session → one proposal → original case → full suite | Client, shared file, attempt history, differences, linked checks and a separate decision to apply. |
 
 ## P0 acceptance procedure
 

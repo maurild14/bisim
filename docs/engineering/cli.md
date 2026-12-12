@@ -31,6 +31,8 @@ Set `--project PATH` before the command to select another compatible Git checkou
 | C5 | `compare --reference 4968138 --worktree` | Include the local store with uncommitted changes. Its fingerprint replaces the candidate commit. Do not combine with `--candidate`. |
 | C6 | `list` or `inspect RUN_ID --json` | Retrieve this project's queue or a single record. Use `inspect RUN_ID --export PATH.json` to create a new report outside the project. |
 | C6 | `view` or `view RUN_ID --flow wholesale` | Open the latest run or one case in the default browser. [Build the viewer](../../README.md#open-the-viewer) first. Ctrl+C stops the local server. |
+| R1 | `view --session codex --session claude` | Allow both signed-in clients for this viewer. Use either flag on its own to offer only that client. Each repair still requires explicit authorization. |
+| R2–R3 | `proposal RUN_ID wholesale ATTEMPT_ID --json` | Retrieve the [authorized client task](../agents/repair.md#client-handoff). Add `--submit` and pipe the complete replacement file through standard input to propose a change. |
 | C6 | `repeat RUN_ID --candidate 9944233` | Start a linked attempt with the original flows and reader settings. Omit the candidate to repeat the original input. Changed worktree content requires a new plan. |
 | C7 | `cancel RUN_ID` | Request cancellation. Inspect until the worker releases its slot. Repeated requests are safe. |
 | C7 | `purge RUN_ID --confirm` | Remove a terminal result and retain its plan for [safe retries](state.md#safe-retries). |
