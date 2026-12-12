@@ -6,7 +6,6 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { chromium } = require("playwright-core");
 
 const origin = "http://127.0.0.1:3000";
-const [flow, saveAction, reader] = process.argv.slice(2);
 
 async function ready() {
   const stop = Date.now() + 45000;
@@ -26,7 +25,7 @@ async function ready() {
   throw new Error("unavailable");
 }
 
-function collectOrders(out) {
+function collectOrders(out, reader) {
   if (reader !== "sqlite") {
     out.issue = "missing_reader";
     return;
@@ -38,18 +37,21 @@ function collectOrders(out) {
   }
 }
 
-async function observe(out) {
-  await ready();
-  const browser = await chromium.launch({
+function launch() {
+  return chromium.launch({
     executablePath: "/usr/bin/chromium-browser",
     args: ["--disable-background-networking", "--disable-dev-shm-usage"],
   });
+}
+
+async function observe(browser, flow, saveAction, reader, prepare) {
+  const out = {review:null, confirmation:null, orders:null, screenshot:null, issue:null, trace:[]};
+  const context = await browser.newContext({
+    locale: "en-US", timezoneId: "UTC", serviceWorkers: "block",
+    viewport: {width: 1024, height: 768}, reducedMotion: "reduce",
+    acceptDownloads: false,
+  });
   try {
-    const context = await browser.newContext({
-      locale: "en-US", timezoneId: "UTC", serviceWorkers: "block",
-      viewport: {width: 1024, height: 768}, reducedMotion: "reduce",
-      acceptDownloads: false,
-    });
     await context.route("**/*", route => {
       const url = new URL(route.request().url());
       return url.origin === origin ? route.continue() : route.abort();
@@ -65,45 +67,74 @@ async function observe(out) {
       if (!match) throw new Error("invalid_evidence");
       return Number(match[1]) * 100 + Number(match[2]);
     };
+    const start = performance.now();
+    const record = (step, total, network = null) => {
+      out.trace.push({step, elapsed_ms: Math.round(performance.now() - start), total, network});
+    };
     await page.goto(origin, {waitUntil: "domcontentloaded"});
+    // Only the warm-service measurement harness supplies a setup sequence.
+    if (prepare) await prepare(page);
     await click(flow === "wholesale" ? "Wholesale" : "Retail");
+    record("select_customer", await money());
     await click("Review order");
+    record("review_initial", await money());
     await click("Back");
+    record("back", await money());
     await click("Review order");
     out.review = await money();
+    record("review", out.review);
     // Both pilot APIs return 201 only after COMMIT. If the confirmation UI
     // breaks, this response still lets us read independently without retrying.
     let committed = false;
     page.on("response", response => {
-      if (response.url() === origin + "/api/orders" && response.request().method() === "POST"
-          && response.status() === 201) committed = true;
+      if (response.url() !== origin + "/api/orders" || response.request().method() !== "POST") return;
+      if (out.trace.length === 4) {
+        record("save", out.review, {
+          method: "POST", operation: "create_order", status: response.status(),
+        });
+      }
+      if (response.status() === 201) committed = true;
     });
     await click(saveAction);
     try {
       await page.getByRole("heading", {name: "Order confirmed", exact: true}).waitFor();
+      if (out.trace.length === 4) record("save", out.review);
       out.confirmation = await money();
+      record("confirm", out.confirmation);
     } finally {
-      if (committed || out.confirmation !== null) collectOrders(out);
+      if (committed || out.confirmation !== null) collectOrders(out, reader);
     }
     // Only a digest of the approved synthetic screen may leave the container.
     if (page.url() === origin + "/") {
       const png = await page.screenshot({animations: "disabled"});
       out.screenshot = createHash("sha256").update(png).digest("hex");
     }
-  } finally {
-    await browser.close();
-  }
-}
-
-(async () => {
-  const out = {review:null, confirmation:null, orders:null, screenshot:null, issue:null};
-  try {
-    await observe(out);
   } catch (error) {
     if (error.message.includes("strict mode violation")) out.issue = "ambiguous";
     else if (error.name === "TimeoutError") out.issue = "timeout";
     else if (error.message === "invalid_evidence") out.issue = "invalid_evidence";
     else out.issue = "unavailable";
+  } finally {
+    await context.close();
   }
-  process.stdout.write(JSON.stringify(out));
-})();
+  return out;
+}
+
+async function main() {
+  await ready();
+  const browser = await launch();
+  try {
+    const [flow, saveAction, reader] = process.argv.slice(2);
+    process.stdout.write(JSON.stringify(await observe(browser, flow, saveAction, reader)));
+  } finally {
+    await browser.close();
+  }
+}
+
+if (require.main === module) {
+  main().catch(() => {
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { ready, launch, observe };

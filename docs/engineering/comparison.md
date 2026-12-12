@@ -25,6 +25,23 @@ An authorized reader might see integer cents in one store and decimal dollars in
 
 For a [cross-language migration](../product/compatibility.md), the two adapters supply equivalent actions and normalized evidence to this same procedure. [A8](../product/acceptance.md) requires a real rewritten flow and an unchanged comparator before announcing support for a language pair.
 
+## Playback evidence
+
+The [trusted observer](../../runtime/observer.cjs) records each side's completed steps in order. Match on `step` across versions. The two visits to Review have distinct IDs. Elapsed milliseconds use the observer's monotonic clock starting at navigation. They are independent of the fixed wall clock in the page.
+
+| Step | Displayed total in USD cents | Additional evidence |
+| --- | --- | --- |
+| `select_customer` | After choosing a customer | |
+| `review_initial` | First review | |
+| `back` | After returning to checkout | |
+| `review` | Second review | Mandatory Review checkpoint |
+| `save` | Last reviewed total | First matching `POST` response as `create_order` plus HTTP status, when observed |
+| `confirm` | Confirmation total | Final screen digest when available |
+
+The viewer uses these normalized values for playback. A step's `network` field is null when no response was recorded. A missing step stays missing. Older runs may have no `trace` at all. The sequence contains no page text, requests, URLs, headers, images or executable content. Payment evidence comes from the separate SQLite reader.
+
+The [comparator](../../bisim/comparison.py) validates each step's exact fields, order, elapsed time, amount, network shape, and agreement with the checkpoint totals. Unexpected data drops the whole trace and marks evidence invalid. A partial trace may explain an interrupted run but cannot establish a pass. Timing differences and additional HTTP calls do not decide the verdict.
+
 ## Unstable references and exceptions
 
 If the reference changes between clean runs or violates the contract, leave approval pending. Correct the reference or review the rule with its owner. Never update a reference automatically after a failure.

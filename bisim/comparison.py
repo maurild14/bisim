@@ -8,6 +8,7 @@ establish provenance, clean resets and independence of the three observations.
 """
 
 import re
+from copy import deepcopy
 
 _TOTALS = {"wholesale": 9000, "retail": 10000}
 _ISSUES = {
@@ -21,11 +22,44 @@ _ISSUES = {
 _MANDATORY = ("review", "confirmation", "orders")
 _CURRENCY = "USD"
 _SKU = "SKU-01"
+_TRACE_STEPS = ("select_customer", "review_initial", "back", "review", "save", "confirm")
 
 
 def _integer(value: object) -> int | None:
     # Preserve only integers representable exactly by both Python and JS clients.
     return value if type(value) is int and abs(value) < 2**53 else None
+
+
+def valid_trace(trace: object) -> bool:
+    """Permit a bounded prefix of the synthetic checkout with no free-text fields."""
+    if type(trace) is not list or len(trace) > len(_TRACE_STEPS):
+        return False
+    previous = 0
+    for step, record in zip(_TRACE_STEPS, trace):
+        if type(record) is not dict or set(record) != {"step", "elapsed_ms", "total", "network"}:
+            return False
+        elapsed = _integer(record["elapsed_ms"])
+        total = _integer(record["total"])
+        if record["step"] != step or elapsed is None or not previous <= elapsed <= 125000:
+            return False
+        if total is None or not 0 <= total <= 999999999:
+            return False
+        previous = elapsed
+        request = record["network"]
+        if request is None:
+            continue
+        if (
+            step != "save"
+            or type(request) is not dict
+            or set(request) != {"method", "operation", "status"}
+        ):
+            return False
+        if request["method"] != "POST" or request["operation"] != "create_order":
+            return False
+        status = _integer(request["status"])
+        if status is None or not 100 <= status <= 599:
+            return False
+    return True
 
 
 def _identifier(value: object, expected: str) -> str | bool | None:
@@ -66,6 +100,20 @@ def _observe(raw: dict | None) -> tuple[dict | None, list[str]]:
         "screenshot": sha if type(sha) is str and re.fullmatch("[a-f0-9]{64}", sha) else None,
         "issue": issue,
     }
+    if "trace" in raw:
+        trace = raw["trace"]
+        if (
+            not valid_trace(trace)
+            or (len(trace) < len(_TRACE_STEPS) and issue is None)
+            or any(
+                record["total"] != evidence["confirmation" if i == 5 else "review"]
+                for i, record in enumerate(trace)
+                if i >= 3
+            )
+        ):
+            evidence["issue"] = issue = "invalid_evidence"
+        else:
+            evidence["trace"] = deepcopy(trace)
     gaps = [issue] if issue else []
     gaps.extend(field for field in _MANDATORY if evidence[field] is None)
     if orders:

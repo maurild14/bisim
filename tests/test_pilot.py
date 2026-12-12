@@ -73,6 +73,19 @@ class PilotTests(unittest.TestCase):
                     },
                 )
                 self.assertEqual(case["evidence"]["candidate"]["confirmation"], 9000)
+                for side in ("reference", "repeat", "candidate"):
+                    events = case["evidence"][side]["trace"]
+                    self.assertEqual(len(events), 6)
+                    self.assertEqual(events[4]["step"], "save")
+                    self.assertEqual(
+                        events[4]["network"],
+                        {
+                            "method": "POST",
+                            "operation": "create_order",
+                            "status": 201,
+                        },
+                    )
+                    self.assertEqual(events[5]["total"], 9000)
                 retry = self.call(
                     "compare",
                     "--candidate",
