@@ -49,6 +49,9 @@ export default function Checkout() {
           ))}
         </div>
       ) : <p>{tier} customer</p>}
+      {step === "Review order" && !failed && (
+        <button disabled={saving} onClick={save}>Confirm purchase</button>
+      )}
       <dl>
         <div><dt>{item.name}</dt><dd>{money(subtotal)}</dd></div>
         {discount > 0 && (
