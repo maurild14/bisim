@@ -8,7 +8,7 @@ The [project settings](../../bisim/project.py) use an absolute `BISIM_STATE_HOME
 
 - `project.json` holds optional pinned revisions and the store directory. A run stores its own plan, independent of later profile edits.
 - `runs.sqlite3` holds the queue, hashed request keys, parent IDs, effective plan, timestamps, state, stage, and sanitized result. A unique index permits a single running row. A transaction claims the oldest queued request.
-- Workers refresh their leases during queue polling and stage changes. On the next registry transaction, 15 minutes of inactivity expire an abandoned request. A late worker cannot turn that record into a pass.
+- A waiting request expires after 15 minutes without a poll. The coordinator claims the oldest request and renews its own lease every three seconds, independently of stage changes. The next registry transaction interrupts the run after 15 seconds without renewal. No late result can replace an interrupted record.
 - Local states are `queued`, `running`, `finished`, `cancelled`, `error`, and `purged`. A request to cancel an active run holds its slot until the worker finishes or expires. Inspect the case gaps and unfinished flows before repeating.
 - New runs retain sanitized evidence for seven days and metadata for thirty days after finishing. On the first registry operation after each deadline, SQLite clears expired results with secure deletion enabled, then eventually removes the plan, request hash, events, agent ownership, and audit entries. This runs before access checks, including requests for an expired ID. A newer child keeps its independent decision when its parent ages out. Its parent ID is cleared.
 - `bisim purge ID --confirm` removes a terminal result early. A purged or expired result cannot certify a pass. The same request key still returns that terminal record until metadata expires. Use a new key for a new request. Records created before this policy retain their original manual purge behavior. Exports, copies, filesystem snapshots, and backups require separate deletion. SQLite secure deletion does not promise forensic erasure on every storage device.
@@ -21,6 +21,18 @@ Every [client grant](../security.md#agent-access) owns a private run history. Th
 SQLite records stage transitions in the same transaction as the run update. Local `Registry.status` and the client's `get_status` accept an exclusive `after` sequence and return up to 16 ordered events with a consistent run snapshot. Use the last received sequence to fetch the next page. An MCP status call may wait up to ten seconds. Between reads it releases the database transaction and rechecks the grant. Status requests never replay a checkout.
 
 The foreground worker renews its registration every two seconds while responsive. It refreshes all its waiting entries each minute, including jobs behind a long-running comparison. After ten seconds without renewal it cannot accept new requests. A replacement cancels abandoned queued entries. A new grant after revocation has no access to its predecessor's history.
+
+## Recover after an interruption
+
+Before starting a new comparison, the [coordinator](../../bisim/coordinator.py) looks up expired leases in this project's private registry. A new foreground worker also checks on startup. The [sandbox](../../bisim/sandbox.py) removes the orphan browser, application, and data volume in that order. Removal requires the pilot and lease labels on the local engine and a matching generated name. Keep the original Docker engine selected for recovery. If cleanup fails, verification stops and retains the lease for another attempt.
+
+Each finished case creates a checkpoint in the same transaction as its evaluation event. An interrupted checkout retains earlier cases with incomplete coverage and any confirmed regression. Before the first completed case, the result stays absent. A process can disappear after writing to SQLite but before receiving confirmation. The verifier never retries that write in place.
+
+1. Inspect the original ID with `bisim inspect RUN_ID --json`. Look for stage `interrupted` and exit code 4, or 5 if cancellation was already requested.
+2. Use `bisim repeat RUN_ID --request-id NEW_KEY` to create a linked attempt on fresh volumes. Reusing the original request key cannot start a second purchase.
+3. Compare the new ID and parent ID. Check the stored order count and required coverage before relying on a verdict.
+
+Run the [A5 integration test](../../tests/test_recovery.py) against the trusted runtime with `BISIM_E2E=1 python -m unittest discover -s tests -p test_recovery.py -v`. It delays the fixture's response after committing, checks one saved order through the read-only mount, stops the coordinator, and waits for a real lease expiry. The linked comparison must remove the old resources, use a clean database, and save exactly one order. See the [lifecycle tests](../../tests/test_lifecycle.py) for stale workers, retained regressions, and deletion deadlines.
 
 The following sections describe the full target record and recovery behavior.
 

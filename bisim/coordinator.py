@@ -1,12 +1,13 @@
 """Coordinate ordered, fresh observations and publish one durable decision."""
 
+import secrets
 import time
 from collections.abc import Callable
 from typing import Protocol
 
 from .comparison import check_reference, compare
 from .registry import Registry
-from .sandbox import Cancelled
+from .sandbox import Cancelled, Sandbox
 from .source import ConfigurationError, Snapshot
 
 FLOWS = ("wholesale", "retail")
@@ -51,6 +52,7 @@ def execute(
 ) -> dict:
     """Claim one FIFO slot, release it with a terminal record, and never resume writes."""
     cases = []
+    lease = secrets.token_hex(16)
     plan = registry.get(run_id)["plan"]
 
     def observe(side: str, flow: str, label: str) -> dict:
@@ -62,12 +64,7 @@ def execute(
             progress(stage)
         return runner.observe(stores[side], flow, reader=bool(plan[side]["reader"]))
 
-    try:
-        while not registry.claim(run_id):
-            row = registry.get(run_id)
-            if row["state"] != "queued":
-                return row
-            time.sleep(0.25)
+    def collect():
         for flow in plan["flows"]:
             first = observe("reference", flow, "reference")
             second = observe("reference", flow, "repeat")
@@ -78,14 +75,28 @@ def execute(
                 if not problem:
                     case["coverage"]["complete"] = True
                     case.update(verdict=None, reason="pending_review")
-                cases.append(case)
-                continue
-            if problem:
-                cases.append(problem)
-                continue
-            candidate = observe("candidate", flow, "candidate")
-            registry.progress(run_id, "evaluating")
-            cases.append(compare(flow, first, second, candidate))
+            elif problem:
+                case = problem
+            else:
+                candidate = observe("candidate", flow, "candidate")
+                case = compare(flow, first, second, candidate)
+            cases.append(case)
+            checkpoint = _summary(cases, plan, "in_progress")
+            if not checkpoint["first_difference"]:
+                checkpoint["verdict"] = None
+            registry.progress(run_id, "evaluating", checkpoint=checkpoint)
+
+    try:
+        while not registry.claim(run_id, lease=lease):
+            row = registry.get(run_id)
+            if row["state"] != "queued":
+                return row
+            time.sleep(0.25)
+        with registry.heartbeat(lease):
+            if isinstance(runner, Sandbox):
+                runner.lease = lease
+                recover(registry, runner)
+            collect()
         result = _summary(cases, plan)
         code = {None: 0, "pass": 0, "regression": 1, "inconclusive": 2}[result["verdict"]]
     except (Cancelled, KeyboardInterrupt):
@@ -95,4 +106,12 @@ def execute(
     except Exception:  # noqa: BLE001 - persist the failure without leaking raw exception text
         # Commit interruption before the client exits. Never serialize exceptions.
         result, code = _summary(cases, plan, "internal_error"), 4
-    return registry.finish(run_id, result, code)
+    return registry.finish(run_id, result, code, lease=lease)
+
+
+def recover(registry: Registry, runner: Sandbox | None = None) -> None:
+    """Remove orphaned sandboxes before observing a fresh checkout."""
+    for token in registry.abandoned():
+        runner = runner or Sandbox()
+        runner.reclaim(token)
+        registry.released(token)

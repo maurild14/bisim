@@ -62,6 +62,7 @@ class Sandbox:
         ):
             raise ConfigurationError("Select a local Docker socket or named pipe.")
         self.cancelled = cancelled
+        self.lease: str | None = None
         self.endpoint = endpoint
         try:
             self.image = self._run("image", "inspect", IMAGE, "--format", "{{.Id}}")
@@ -89,6 +90,26 @@ class Sandbox:
                 "--quiet",
             ):
                 raise ConfigurationError("Could not release a Bisim sandbox resource.") from None
+
+    def reclaim(self, lease: str) -> None:
+        """Only remove matching resources on the pinned local engine."""
+        if not re.fullmatch(r"[a-f0-9]{32}", lease):
+            raise ConfigurationError("Invalid sandbox lease.")
+        filters = (
+            "--filter",
+            "label=org.bisim.pilot=1",
+            "--filter",
+            f"label=org.bisim.lease={lease}",
+        )
+        for kind, pattern, options in (
+            ("container", r"(?:-browser)?", ("-a", "--format", "{{.Names}}")),
+            ("volume", "-data", ("--format", "{{.Name}}")),
+        ):
+            names = self._run(kind, "ls", *options, *filters).splitlines()
+            for name in sorted(names, reverse=True):
+                if not re.fullmatch(rf"bisim-{lease}-[a-f0-9]{{16}}{pattern}", name):
+                    raise ConfigurationError("Unexpected sandbox resource. Review local Docker.")
+                self._remove(kind, name)
 
     def diagnose(self) -> dict:
         """Prove the operating constraints with trusted code before loading a store."""
@@ -120,7 +141,9 @@ class Sandbox:
     def observe(self, source: Snapshot, flow: str, *, reader: bool) -> dict:
         # No volume or writable layer survives between observations, even for
         # the two reference passes. Cleanup runs in reverse dependency order.
-        name = "bisim-" + secrets.token_hex(12)
+        lease = self.lease or secrets.token_hex(16)
+        label = f"--label=org.bisim.lease={lease}"
+        name = f"bisim-{lease}-" + secrets.token_hex(8)
         volume, observer = name + "-data", name + "-browser"
         with ExitStack() as stack:
             if self.cancelled():
@@ -129,17 +152,21 @@ class Sandbox:
                 "volume",
                 "create",
                 "--label=org.bisim.pilot=1",
+                label,
                 "--opt=type=tmpfs",
                 "--opt=device=tmpfs",
                 "--opt=o=size=16m,uid=1000,gid=1000",
                 volume,
             )
             stack.callback(self._remove, "volume", volume)
+            if self.cancelled():
+                raise Cancelled
             stack.callback(self._remove, "container", name)
             self._run(
                 "run",
                 "-d",
                 *_FLAGS,
+                label,
                 "--name",
                 name,
                 "--network=none",
@@ -155,6 +182,8 @@ class Sandbox:
                 "sh",
                 "/opt/bisim/start.sh",
             )
+            if self.cancelled():
+                raise Cancelled
             self._run(
                 "exec",
                 "-i",
@@ -165,12 +194,15 @@ class Sandbox:
                 data=source.archive,
             )
             stack.callback(self._remove, "container", observer)
+            if self.cancelled():
+                raise Cancelled
             command = [
                 "docker",
                 "--host",
                 self.endpoint,
                 "run",
                 *_FLAGS,
+                label,
                 "--name",
                 observer,
                 f"--network=container:{name}",

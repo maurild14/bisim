@@ -4,6 +4,7 @@ import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 from unittest.mock import patch
 
 from bisim.registry import Registry, RegistryError
@@ -103,3 +104,58 @@ class LifecycleTests(unittest.TestCase):
             self.reg.finish(keys[0], {}, 0)
             self.assertTrue(self.reg.claim(keys[1]))
             self.assertFalse(self.reg.claim(keys[2]))
+
+    def test_interrupted_slot_preserves_complete_cases_and_fences_late_workers(self):
+        token = "1" * 32
+        with patch("time.time", return_value=1000) as clock:
+            first = self.reg.register(self.plan)[0]["id"]
+            next_run = self.reg.register(self.plan)[0]["id"]
+            self.assertTrue(self.reg.claim(first, lease=token))
+            self.assertFalse(self.reg.claim(next_run))
+            partial = {
+                "cases": [{"flow": "wholesale", "verdict": "regression"}],
+                "reason": "in_progress",
+                "verdict": "regression",
+                "coverage": {"complete": False, "unfinished": ["retail"]},
+            }
+            self.reg.progress(first, "retail.candidate", checkpoint=partial)
+            with self.assertRaises(RegistryError):
+                self.reg.finish(first, {}, 0, lease="2" * 32)
+            self.assertEqual(self.reg.abandoned(), [])
+            clock.return_value += 12
+            self.assertTrue(self.reg.renew(token))
+            clock.return_value += 12
+            self.assertEqual(self.reg.get(first)["state"], "running")
+            clock.return_value += 5
+            restarted = Registry(self.home)
+            self.assertFalse(restarted.renew(token))
+            self.assertTrue(self.reg.cancelled(first))
+            self.assertEqual(restarted.abandoned(), [token])
+            stale = self.reg.finish(first, {"verdict": "pass"}, 0, lease=token)
+            self.assertEqual((stale["stage"], stale["exit_code"]), ("interrupted", 4))
+            self.assertEqual(stale["result"], {**partial, "reason": "interrupted"})
+            restarted.released(token)
+            self.assertTrue(restarted.claim(next_run))
+            self.assertEqual(restarted.abandoned(), [])
+
+    def test_runner_renews_even_while_waiting_for_the_browser(self):
+        key = self.reg.register(self.plan)[0]["id"]
+        token = "2" * 32
+        self.reg.claim(key, lease=token)
+        renewed = Event()
+        original = self.reg.renew
+
+        def renew(lease):
+            self.assertEqual(lease, token)
+            result = original(lease)
+            renewed.set()
+            return result
+
+        with (
+            patch.object(self.reg, "renew", side_effect=renew),
+            self.reg.heartbeat(token, interval=0.05),
+        ):
+            self.assertTrue(renewed.wait(timeout=5))
+        self.reg.finish(key, {}, 0, lease=token)
+        self.assertFalse(self.reg.renew(token))
+        self.assertEqual(self.reg.abandoned(), [])

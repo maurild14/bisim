@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from .connections import Access
+from .coordinator import recover
 from .project import work
 from .registry import Registry
 from .source import ConfigurationError
@@ -19,6 +20,7 @@ def listen(root: Path, client: str) -> dict:
     access = Access(root, client)
     access.check(write=True)
     reg = Registry(access.path.parent)
+    recover(reg)
     token = secrets.token_hex(24)
     job = active = None
     with ThreadPoolExecutor(max_workers=1) as pool:

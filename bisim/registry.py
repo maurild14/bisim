@@ -9,11 +9,13 @@ import stat
 import time
 from contextlib import closing, contextmanager
 from pathlib import Path
+from threading import Event, Thread
 
 from . import __version__
 
 EVIDENCE_TTL = 7 * 86400
 METADATA_TTL = 30 * 86400
+LEASE_TTL = 15
 
 
 class RegistryError(RuntimeError):
@@ -58,6 +60,11 @@ CREATE TABLE IF NOT EXISTS events (
 );
 CREATE TABLE IF NOT EXISTS retention (
     run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS runner_leases (
+    token TEXT PRIMARY KEY,
+    run_id TEXT UNIQUE REFERENCES runs(id) ON DELETE SET NULL,
+    renewed REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS completed ON runs(finished_at) WHERE finished_at IS NOT NULL;
 CREATE TABLE IF NOT EXISTS audit (
@@ -170,10 +177,34 @@ def _status(db, run_id: str, after: int) -> tuple[dict, list[dict]]:
     return row, [dict(event) for event in events]
 
 
+def _interrupt_abandoned(db, now):
+    stale = db.execute(
+        """SELECT id, cancel_requested, result FROM runs LEFT JOIN runner_leases ON run_id=id
+           WHERE state IN ('running','queued') AND
+           ((renewed IS NULL AND updated_at<=?) OR renewed<=?)""",
+        (now - 15 * 60, now - LEASE_TTL),
+    ).fetchall()
+    for key, cancelled, result in stale:
+        if result is not None:
+            # A checkpoint contains only completed cases. It can retain a
+            # confirmed regression, never turn an unfinished run into a pass.
+            partial = _get(db, key)["result"]
+            partial["reason"] = "interrupted"
+            if partial.get("verdict") != "regression":
+                partial["verdict"] = "inconclusive"
+            result = _encode(partial)
+        db.execute(
+            """UPDATE runs SET state=?, stage='interrupted', result=?, exit_code=?,
+               updated_at=?, finished_at=? WHERE id=?""",
+            ("cancelled" if cancelled else "error", result, 5 if cancelled else 4, now, now, key),
+        )
+
+
 class Registry:
     """Use a private directory created and authorized by the coordinator.
 
-    Each worker renews its lease through progress at least every 15 minutes.
+    Waiting registrations renew through polling. Active coordinators use
+    a distinct heartbeat, including during long browser operations.
     Expired IDs are terminal. A retry always registers a fresh, linked run.
     """
 
@@ -209,15 +240,7 @@ class Registry:
                 db.execute("BEGIN IMMEDIATE")
                 now = time.time()
                 _retire(db, now)
-                db.execute(
-                    """UPDATE runs SET
-                        state = CASE WHEN cancel_requested THEN 'cancelled' ELSE 'error' END,
-                        stage = 'interrupted',
-                        exit_code = CASE WHEN cancel_requested THEN 5 ELSE 4 END,
-                        updated_at = ?, finished_at = ?
-                       WHERE state IN ('queued', 'running') AND updated_at <= ?""",
-                    (now, now, now - 15 * 60),
-                )
+                _interrupt_abandoned(db, now)
                 if db.total_changes:
                     # A subsequent unavailable-ID or denied request must not
                     # roll back the expiration which made that resource absent.
@@ -387,7 +410,7 @@ class Registry:
             rows = db.execute("SELECT * FROM runs ORDER BY sequence DESC").fetchall()
         return [_decode(row) for row in rows]
 
-    def claim(self, run_id: str) -> bool:
+    def claim(self, run_id: str, *, lease: str | None = None) -> bool:
         with self._transaction() as (db, now):
             updated = db.execute(
                 """UPDATE runs SET state = 'running', stage = 'running',
@@ -398,6 +421,8 @@ class Registry:
                 (now, now, run_id),
             )
             if updated.rowcount == 1:
+                if lease is not None:
+                    db.execute("INSERT INTO runner_leases VALUES(?,?,?)", (lease, run_id, now))
                 return True
             # Keep a live waiter in line while expiring registrations abandoned
             # before worker startup. Avoid writing on every polling interval.
@@ -408,20 +433,81 @@ class Registry:
             )
             return False
 
-    def progress(self, run_id: str, stage: str) -> None:
+    def renew(self, token: str) -> bool:
         with self._transaction() as (db, now):
+            updated = db.execute(
+                """UPDATE runner_leases SET renewed=? WHERE token=? AND run_id
+                   IN (SELECT id FROM runs WHERE state='running')""",
+                (now, token),
+            )
+            return updated.rowcount == 1
+
+    @contextmanager
+    def heartbeat(self, token: str, interval: float = 3):
+        """Renew outside the browser call. A failed renewal cannot revive an expired job."""
+        stop = Event()
+
+        def pulse():
+            while not stop.wait(interval):
+                try:
+                    if not self.renew(token):
+                        return
+                except RegistryError:
+                    # The next transaction independently fences expired work.
+                    return
+
+        thread = Thread(target=pulse, daemon=True)
+        thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            thread.join()
+
+    def abandoned(self) -> list[str]:
+        with self._transaction() as (db, _):
+            return [
+                row[0]
+                for row in db.execute(
+                    """SELECT token FROM runner_leases LEFT JOIN runs ON run_id=id
+                   WHERE run_id IS NULL OR state!='running'"""
+                )
+            ]
+
+    def released(self, token: str) -> None:
+        with self._transaction() as (db, _):
             db.execute(
-                "UPDATE runs SET stage = ?, updated_at = ? WHERE id = ? AND state = 'running'",
-                (stage, now, run_id),
+                """DELETE FROM runner_leases WHERE token=? AND
+                   (run_id IS NULL OR run_id NOT IN (SELECT id FROM runs WHERE state='running'))""",
+                (token,),
             )
 
-    def finish(self, run_id: str, result: dict, exit_code: int) -> dict:
+    def progress(self, run_id: str, stage: str, *, checkpoint: dict | None = None) -> None:
+        with self._transaction() as (db, now):
+            db.execute(
+                """UPDATE runs SET stage=?, updated_at=?, result=COALESCE(?, result)
+                   WHERE id=? AND state='running' AND cancel_requested=0""",
+                (stage, now, _encode(checkpoint) if checkpoint else None, run_id),
+            )
+
+    def finish(
+        self, run_id: str, result: dict, exit_code: int, *, lease: str | None = None
+    ) -> dict:
         if type(exit_code) is not int or exit_code not in range(6):
             raise RegistryError("Invalid comparison exit code.")
         with self._transaction() as (db, now):
             row = _get(db, run_id)
             if row["exit_code"] is not None:
                 return row
+            active = db.execute(
+                "SELECT token FROM runner_leases WHERE run_id=?", (run_id,)
+            ).fetchone()
+            if active and active["token"] != lease:
+                raise RegistryError("Comparison belongs to a different worker.")
+            # For interrupted or failed cleanup retain the private token. A
+            # replacement can identify and remove only this job's resources.
+            if active and exit_code not in (3, 4):
+                db.execute("DELETE FROM runner_leases WHERE token=?", (lease,))
             if row["state"] == "queued" and exit_code < 3:
                 raise RegistryError("A comparison must start before reporting a verdict.")
             if row["cancel_requested"] or exit_code == 5:
@@ -457,11 +543,15 @@ class Registry:
                     (now, now, run_id),
                 )
             else:
-                db.execute("UPDATE runs SET cancel_requested = 1 WHERE id = ?", (run_id,))
+                db.execute(
+                    "UPDATE runs SET cancel_requested=1, stage='cancelling' WHERE id=?",
+                    (run_id,),
+                )
             return _get(db, run_id)
 
     def cancelled(self, run_id: str) -> bool:
-        return self.get(run_id)["cancel_requested"]
+        row = self.get(run_id)
+        return row["cancel_requested"] or row["stage"] == "interrupted"
 
     def purge(self, run_id: str) -> dict:
         """Erase evidence and retain the plan and request key for safe retries."""
