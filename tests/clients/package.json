@@ -4,6 +4,6 @@
   "description": "Pinned CLI clients for the isolated Linux acceptance tests",
   "dependencies": {
     "@anthropic-ai/claude-code": "2.1.345",
-    "@openai/codex": "0.166.0"
+    "@openai/codex": "0.175.0"
   }
 }
