@@ -19,7 +19,7 @@ CONTRACT = "checkout/v1"
 STEPS = ["select_customer", "review", "back", "review", "save", "confirm"]
 
 
-def private_directory(root: Path) -> Path:
+def private_directory(root: Path, *, create: bool = True) -> Path:
     default = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_STATE_HOME")
     base = Path(default) if default else Path.home() / ".local" / "state"
     home = Path(os.environ.get("BISIM_STATE_HOME", base / "bisim"))
@@ -28,7 +28,10 @@ def private_directory(root: Path) -> Path:
     key = hashlib.sha256(os.fsencode(os.path.normcase(root))).hexdigest()
     directory = home / key
     for path in (home, directory):
-        path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if create:
+            path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        elif not path.exists() and not path.is_symlink():
+            continue
         info = path.lstat()
         if not stat.S_ISDIR(info.st_mode) or path.resolve() != path:
             raise ConfigurationError("Use a private directory without links.")
@@ -37,7 +40,7 @@ def private_directory(root: Path) -> Path:
     return directory
 
 
-def _read(path: Path) -> dict:
+def read_settings(path: Path) -> dict:
     try:
         if path.is_symlink() or not path.is_file() or path.stat().st_size > 8192:
             raise ValueError
@@ -50,18 +53,17 @@ def _read(path: Path) -> dict:
 
 
 def import_flow(path: Path) -> str:
-    data = _read(path)
+    data = read_settings(path)
     flow = data.get("flow")
     if flow not in FLOWS or data != {"contract": CONTRACT, "flow": flow, "steps": STEPS}:
         raise ConfigurationError("Use a checkout/v1 flow with the supported actions in order.")
     return flow
 
 
-def save_profile(directory: Path, settings: dict) -> None:
-    target = directory / "project.json"
-    if target.exists() and _read(target) == settings:
+def save_settings(target: Path, settings: dict) -> None:
+    if target.exists() and read_settings(target) == settings:
         return
-    with NamedTemporaryFile(dir=directory, delete=False) as stream:
+    with NamedTemporaryFile(dir=target.parent, delete=False) as stream:
         path = Path(stream.name)
         stream.write(json.dumps(settings, sort_keys=True).encode())
     try:
@@ -70,11 +72,15 @@ def save_profile(directory: Path, settings: dict) -> None:
         path.unlink(missing_ok=True)
 
 
+def save_profile(directory: Path, settings: dict) -> None:
+    save_settings(directory / "project.json", settings)
+
+
 def defaults(directory: Path) -> dict:
     path = directory / "project.json"
     if not path.exists():
         return {"folder": DEFAULT_STORE, "reference": None, "candidate": "HEAD"}
-    data = _read(path)
+    data = read_settings(path)
     if set(data) != {"folder", "reference", "candidate"} or not all(
         type(x) is str for x in data.values()
     ):
