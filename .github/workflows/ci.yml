@@ -26,6 +26,13 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Validate documentation and agent guides
         run: python -I scripts/context.py
+      - name: Smoke test the standalone CLI before installing optional packages
+        run: |
+          python -I -m pip install --no-deps .
+          cd "$RUNNER_TEMP"
+          bisim --help
+      - name: Install agent protocol support
+        run: python -I -m pip install ".[agents]"
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Check lint and formatting
@@ -34,11 +41,6 @@ jobs:
           python -I -m pip install --only-binary=:all: ruff==0.17.7
           ruff check
           ruff format --check
-      - name: Smoke test the installed CLI
-        run: |
-          python -I -m pip install --no-deps .
-          cd "$RUNNER_TEMP"
-          bisim --help
 
   pilot:
     name: Isolated checkout acceptance
@@ -58,3 +60,36 @@ jobs:
         run: docker build --tag bisim-checkout:1 runtime
       - name: Verify historical store revisions
         run: BISIM_E2E=1 python -m unittest discover -s tests -p test_pilot.py -v
+
+  clients:
+    name: Native ${{ matrix.client }} acceptance
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        client: [codex, claude]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install the verifier and pinned client binaries
+        run: |
+          python -I -m pip install ".[agents]"
+          npm ci --prefix tests/clients --no-audit --no-fund
+          echo "$GITHUB_WORKSPACE/tests/clients/node_modules/.bin" >> "$GITHUB_PATH"
+      - name: Build the trusted runtime
+        run: docker build --tag bisim-checkout:1 runtime
+      - name: Exercise skill activation, MCP and session recovery without provider credentials
+        env:
+          BISIM_CLIENT_E2E: "1"
+        run: python -m unittest discover -s tests -p test_clients.py -k ${{ matrix.client }} -v
+      - name: Verify Claude Code local project scope
+        if: matrix.client == 'claude'
+        run: BISIM_CLIENT_E2E=1 python -m unittest discover -s tests -p test_installation.py -k real_claude -v
