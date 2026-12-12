@@ -70,6 +70,8 @@ def configure(
     record = {"owned": owned or change.action == "install", "shared": shared}
     if method == "mcp":
         report["command"] = ["bisim", "mcp", "--client", client, "--engine", __version__]
+        prior = receipt.get("grant") or {}
+        report["access_change"] = "revoke" if prior else "unchanged"
         if not remove:
             profile = defaults(path.parent)
             pinned = all(
@@ -80,19 +82,24 @@ def configure(
             report["revisions"] = (
                 {k: profile[k] for k in ("reference", "candidate")} if pinned else None
             )
+            same = (
+                change.action == "unchanged"
+                and prior.get("profile") == profile
+                and prior.get("engine") == __version__
+            )
+            if not pinned:
+                report["access_change"] = "requires_pinned_revisions"
+            elif same and prior["read_only"] == read_only:
+                report["access_change"] = "unchanged"
+            else:
+                report["access_change"] = "replace" if prior else "grant"
             if confirm:
                 if not pinned:
                     raise ConfigurationError(
                         "Pin both revisions with init --write before granting MCP access."
                     )
                 grant = {"profile": profile, "read_only": read_only, "engine": __version__}
-                prior = receipt.get("grant") or {}
-                same = (
-                    change.action == "unchanged"
-                    and prior.get("profile") == profile
-                    and prior.get("engine") == __version__
-                )
-                if same and prior["read_only"] == read_only:
+                if report["access_change"] == "unchanged":
                     record["grant"] = prior
                 else:
                     # Permission changes fence open pipes without losing history.

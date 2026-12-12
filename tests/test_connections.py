@@ -75,6 +75,20 @@ class ConnectionTests(TestCase):
         with self.assertRaises(ConfigurationError):
             reader.check(write=True)
 
+    def test_preview_exposes_a_permission_change_without_rewriting_client_files(self):
+        save_profile(private_directory(self.root), self.profile)
+        initial = configure(self.root, "codex", "mcp", confirm=True, read_only=True)
+        self.assertEqual(initial["access_change"], "grant")
+        preview = configure(self.root, "codex", "mcp")
+        self.assertEqual(preview["action"], "unchanged")
+        self.assertEqual(preview["access_change"], "replace")
+        self.assertTrue(Access(self.root, "codex").read_only)
+        keep = configure(self.root, "codex", "mcp", read_only=True)
+        self.assertEqual(keep["access_change"], "unchanged")
+        self.assertEqual(
+            configure(self.root, "codex", "mcp", remove=True)["access_change"], "revoke"
+        )
+
     def test_an_unowned_registration_survives_disconnect(self):
         from bisim.installation import plan_change
 
