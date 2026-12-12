@@ -1,7 +1,7 @@
 // Adapted from shadcn/ui's New York registry (MIT, see LICENSE.shadcn).
 // Sliding selection adapted from Elia Kuratli's Animated Tabs (LICENSE.arc).
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { useId } from "react";
+import { useId, useRef } from "react";
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { clsx } from "clsx";
@@ -80,16 +80,16 @@ export function Selector<T extends string>({
       <Tabs.Root
         data-slot="tabs"
         className={clsx("tabs", className)}
-        value={value}
-        onValueChange={(v) => change(v as T)}
+        value={String(options.indexOf(value))}
+        onValueChange={(v) => change(options[Number(v)])}
       >
         <Tabs.List
           data-slot="tabs-list"
           aria-label={label}
           className="tab-list"
         >
-          {options.map((v) => (
-            <Tabs.Trigger key={v} data-slot="tabs-trigger" value={v}>
+          {options.map((v, i) => (
+            <Tabs.Trigger key={v} data-slot="tabs-trigger" value={String(i)}>
               {value === v && (
                 <motion.span
                   className="selection"
@@ -107,8 +107,8 @@ export function Selector<T extends string>({
             </Tabs.Trigger>
           ))}
         </Tabs.List>
-        {options.map((v) => (
-          <Tabs.Content value={v} key={v}>
+        {options.map((v, i) => (
+          <Tabs.Content value={String(i)} key={v} tabIndex={panel ? 0 : -1}>
             {panel?.(v)}
           </Tabs.Content>
         ))}
@@ -117,6 +117,8 @@ export function Selector<T extends string>({
   );
 }
 export function More({ items }: { items: [string, () => void][] }) {
+  // A dialog opened from a menu must restore focus to its persistent trigger.
+  const selected = useRef<(() => void) | null>(null);
   return (
     <Dropdown.Root>
       <Dropdown.Trigger asChild>
@@ -125,9 +127,22 @@ export function More({ items }: { items: [string, () => void][] }) {
         </Button>
       </Dropdown.Trigger>
       <Dropdown.Portal>
-        <Dropdown.Content className="dropdown" align="end" sideOffset={8}>
+        <Dropdown.Content
+          onCloseAutoFocus={() => {
+            if (selected.current) queueMicrotask(selected.current);
+            selected.current = null;
+          }}
+          className="dropdown"
+          align="end"
+          sideOffset={8}
+        >
           {items.map(([name, run]) => (
-            <Dropdown.Item key={name} onSelect={run}>
+            <Dropdown.Item
+              key={name}
+              onSelect={() => {
+                selected.current = run;
+              }}
+            >
               {name}
             </Dropdown.Item>
           ))}

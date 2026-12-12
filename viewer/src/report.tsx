@@ -15,6 +15,7 @@ import {
 import { Button, More, Selector } from "./ui";
 import { Alert, Modal, Busy } from "./parts";
 import { Compare } from "./compare";
+import { Repair } from "./repair";
 import { save } from "./save";
 
 const tabs = ["Order", "Trace", "Rule"] as const;
@@ -328,6 +329,7 @@ export function Result({
   report: boolean;
 }) {
   const [step, inspect] = useState<number>();
+  const [repair, showRepair] = useState(false);
   const { error, busy, perform } = useAction();
   const [request] = useState(() => crypto.randomUUID());
   const demo = run.id === "example";
@@ -365,6 +367,14 @@ export function Result({
     );
   const incomplete =
     run.state !== "finished" || !!run.result?.coverage?.unfinished.length;
+  if (
+    !demo &&
+    !incomplete &&
+    run.plan.mode === "compare" &&
+    item?.verdict === "regression" &&
+    item.first_difference
+  )
+    menu.push(["Supervised repair", () => showRepair(true)]);
   return (
     <div className="result">
       {report ||
@@ -389,6 +399,14 @@ export function Result({
             evidence={inspect}
             items={menu}
           />
+          {repair && (
+            <Repair
+              key={"repair-" + item.flow}
+              run={run}
+              item={item}
+              close={() => showRepair(false)}
+            />
+          )}
           {step != null && (
             <EvidenceView
               item={item}
