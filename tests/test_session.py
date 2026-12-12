@@ -52,6 +52,7 @@ class SessionTests(unittest.TestCase):
     def test_codex_new_console_uses_project_and_one_prompt_argument(self):
         self.check.return_value = _status(stderr=b"Logged in using ChatGPT\n")
         with (
+            patch.object(session, "_windows_tab", return_value=[]),
             patch.object(session, "_WINDOWS", True),
             patch.object(subprocess, "CREATE_NEW_CONSOLE", 16, create=True),
         ):
@@ -59,7 +60,7 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(self.check.call_args.args[0], ["codex", "login", "status"])
         self.assertTrue(self.check.call_args.kwargs["capture_output"])
         self.assertEqual(
-            self.start.call_args.args[0], ["codex", "-c", 'model_provider="openai"', TASK]
+            self.start.call_args.args[0], ["codex", "-c", "model_provider='openai'", TASK]
         )
         self.assertEqual(self.start.call_args.kwargs["creationflags"], 16)
         for call in [self.start, self.check]:
@@ -92,10 +93,13 @@ class SessionTests(unittest.TestCase):
 
         scope = ("c" * 32, "wholesale", "a" * 32)
         self.check.return_value = _status(stderr=b"Logged in using ChatGPT")
-        with patch.object(session, "_terminal", return_value=([], {})):
+        with (
+            patch.object(session, "_terminal", return_value=([], {})),
+            patch.object(session, "_windows_tab", return_value=[]),
+        ):
             session.launch_session(self.root, "codex", TASK, proposal=scope)
         args = self.start.call_args.args[0]
-        self.assertEqual(args[:4], ["codex", "-c", 'model_provider="openai"', "-c"])
+        self.assertEqual(args[:4], ["codex", "-c", "model_provider='openai'", "-c"])
         self.assertEqual(args[-1], TASK)
         config = tomllib.loads(args[4])["mcp_servers"]["bisim_repair"]
         self.assertEqual(config["cwd"], str(self.root))
@@ -127,6 +131,31 @@ class SessionTests(unittest.TestCase):
                 session.launch_session(self.root, client, TASK)
             self.assertNotIn("private", str(rejected.exception))
         self.start.assert_not_called()
+
+    def test_named_terminal_preserves_config_and_handles_its_successful_exit(self):
+        scope = ("c" * 32, "wholesale", "a" * 32)
+        self.check.return_value = _status(stderr=b"Logged in using ChatGPT")
+        self.start.return_value.wait.side_effect = None
+        self.start.return_value.wait.return_value = 0
+        with (
+            tempfile.TemporaryDirectory() as home,
+            patch.dict(os.environ, {"LOCALAPPDATA": home, "TERM": "dumb"}),
+            patch.object(session, "_WINDOWS", True),
+            patch.object(subprocess, "CREATE_NEW_CONSOLE", 16, create=True),
+        ):
+            alias = Path(home) / "Microsoft/WindowsApps/wt.exe"
+            alias.parent.mkdir(parents=True)
+            alias.touch()
+            session.launch_session(self.root, "codex", TASK, proposal=scope)
+            command = self.start.call_args.args[0]
+            self.assertEqual(command[:4], [str(alias), "-w", "new", "new-tab"])
+            self.assertIn("Bisim – Codex repair", command)
+            self.assertIn("--suppressApplicationTitle", command)
+            self.assertNotIn("TERM", self.start.call_args.kwargs["env"])
+            self.assertFalse(any('"' in arg for arg in command))
+            self.assertEqual(command[-2], session.proposal_config(self.root, *scope))
+            for part in ("project;other", 'key="value"'):
+                self.assertEqual(session._windows_tab(self.root, "codex", os.environ, [part]), [])
 
     def test_no_unattended_fallback_or_prompt_flags(self):
         with (

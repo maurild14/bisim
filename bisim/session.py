@@ -116,6 +116,34 @@ def _terminal(root, env):
     raise ConfigurationError("No supported desktop terminal is available. Copy the task instead.")
 
 
+def _windows_tab(root, provider, env, command):
+    # Windows Terminal reparses double quotes and treats semicolons as
+    # extra subcommands. Fall back to a plain console for either.
+    if not _WINDOWS or "LOCALAPPDATA" not in env:
+        return []
+    alias = Path(env["LOCALAPPDATA"]) / "Microsoft/WindowsApps/wt.exe"
+    if (
+        not alias.is_absolute()
+        or not alias.is_file()
+        or alias.resolve().is_relative_to(root)
+        or any(";" in part or '"' in part for part in [str(root), *command])
+    ):
+        return []
+    title = "Codex" if provider == "codex" else "Claude Code"
+    return [
+        str(alias),
+        "-w",
+        "new",
+        "new-tab",
+        "--title",
+        f"Bisim – {title} repair",
+        "--suppressApplicationTitle",
+        "--startingDirectory",
+        str(root),
+        "--",
+    ]
+
+
 def proposal_config(root, run, flow, attempt):
     """Configure a single stdio server for this invocation only. No shell or saved config."""
     if flow not in ("wholesale", "retail") or not all(
@@ -123,14 +151,23 @@ def proposal_config(root, run, flow, attempt):
     ):
         raise ConfigurationError("Invalid proposal scope.")
     args = ["-I", "-m", "bisim", "proposal", run, flow, attempt, "--mcp"]
-    # TOML accepts JSON string literals and arrays of strings.
+
+    # TOML literal strings keep Windows paths intact through wt.exe's second
+    # argument parse. Other strings still work in a directly opened console.
+    def literal(value):
+        if isinstance(value, list):
+            return "[" + ", ".join(literal(part) for part in value) + "]"
+        if "'" in value or not value.isprintable():
+            return json.dumps(value, ensure_ascii=False)
+        return "'" + value + "'"
+
     config = {
         "command": sys.executable,
         "args": args,
         "cwd": str(root),
         "env_vars": ["BISIM_STATE_HOME", "LOCALAPPDATA", "XDG_STATE_HOME"],
     }
-    parts = [f"{k}={json.dumps(v, ensure_ascii=False)}" for k, v in config.items()]
+    parts = [f"{k}={literal(v)}" for k, v in config.items()]
     return "mcp_servers.bisim_repair={" + ", ".join(parts) + "}"
 
 
@@ -146,6 +183,9 @@ def launch_session(
         if not binary:
             raise ConfigurationError("Install the selected client outside the project.")
         env = {key: value for key, value in os.environ.items() if key.upper() in _ENV}
+        if _WINDOWS and env.get("TERM") == "dumb":
+            # The interactive console has its own capabilities, unlike a piped viewer.
+            del env["TERM"]
         # An absolute invocation of the viewer can run outside an activated venv.
         scripts = Path(sys.executable).parent
         if (scripts / ("bisim.exe" if _WINDOWS else "bisim")).is_file():
@@ -154,16 +194,20 @@ def launch_session(
         if not _signed_in(binary, provider, root, env):
             raise ConfigurationError("Sign in with ChatGPT or Claude.ai in the selected client.")
         # Use the built-in provider for this launch even if Codex has a custom default.
-        flags = ["-c", 'model_provider="openai"'] if provider == "codex" else []
+        flags = ["-c", "model_provider='openai'"] if provider == "codex" else []
         if provider == "codex" and proposal:
             flags.extend(["-c", proposal_config(root, *proposal)])
+        command = [binary, *flags, prompt]
+        tab = _windows_tab(root, provider, env, command)
         # A login check can take seconds. Serialize the actual launch with Stop.
         with permission():
-            process = subprocess.Popen(
-                [*terminal, binary, *flags, prompt], cwd=root, env=env, **options
-            )
+            if tab:
+                process = subprocess.Popen([*tab, *command], cwd=root, env=env)
+            else:
+                process = subprocess.Popen([*terminal, *command], cwd=root, env=env, **options)
         try:
-            process.wait(timeout=0.25)
+            if process.wait(timeout=0.25) == 0 and tab:
+                return  # wt hands off the window and exits.
         except subprocess.TimeoutExpired:
             Thread(target=process.wait, daemon=True).start()
             return
