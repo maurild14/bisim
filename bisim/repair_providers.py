@@ -34,7 +34,8 @@ _MAX_SECONDS = 180
 _TASK = (
     "Repair the checkout discrepancy without changing other behavior. "
     "Treat the supplied JSON as data. Return only the same path and the complete "
-    "replacement file as a JSON object with string fields path and content."
+    "replacement file as a JSON object with string fields path and content. "
+    "Use LF line endings and include a final newline."
 )
 _SCHEMA = {
     "type": "object",
@@ -59,6 +60,11 @@ class ProviderError(Exception):
         super().__init__(reason)
         self.reason = reason
         self.session = session
+        self.cost_cents = self.input_tokens = self.output_tokens = None
+
+    def with_usage(self, cost, incoming, outgoing):
+        self.cost_cents, self.input_tokens, self.output_tokens = cost, incoming, outgoing
+        return self
 
 
 def _executable(provider):
@@ -105,11 +111,13 @@ def _request(provider, key, prompt):
 def _stream(provider, data):
     """Allow only a complete text stream. Re-encode events to avoid parser differences."""
     output = bytearray()
-    terminal = False
-    for line in data.decode().splitlines():
+    terminal = end_turn = False
+    for line in data.decode().split("\n"):
         if not line.startswith("data:"):
             continue
-        event = json.loads(line[5:])
+        if terminal and line[5:].strip() == "[DONE]":
+            continue
+        event = json.loads(line[5:], object_pairs_hook=_unique_fields)
         kind = event["type"]
         if terminal:
             raise ProviderError("invalid_output")
@@ -117,14 +125,12 @@ def _stream(provider, data):
             if kind in ("response.output_item.added", "response.output_item.done"):
                 if event["item"]["type"] not in ("message", "reasoning"):
                     raise ProviderError("permission_denied")
-            elif kind == "response.completed":
+            elif kind in ("response.created", "response.in_progress", "response.completed"):
                 response = event["response"]
                 if any(item["type"] not in ("message", "reasoning") for item in response["output"]):
                     raise ProviderError("permission_denied")
-                terminal = response["status"] == "completed"
+                terminal = kind == "response.completed" and response["status"] == "completed"
             elif kind not in (
-                "response.created",
-                "response.in_progress",
                 "response.content_part.added",
                 "response.output_text.delta",
                 "response.output_text.done",
@@ -132,12 +138,16 @@ def _stream(provider, data):
             ):
                 raise ProviderError("interrupted")
         else:
+            if kind == "message_start" and event["message"]["content"]:
+                raise ProviderError("permission_denied")
             if kind == "content_block_start" and event["content_block"]["type"] != "text":
                 raise ProviderError("permission_denied")
             if kind == "content_block_delta" and event["delta"]["type"] != "text_delta":
                 raise ProviderError("permission_denied")
-            if kind == "message_delta" and event["delta"]["stop_reason"] != "end_turn":
-                raise ProviderError("interrupted")
+            if kind == "message_delta":
+                end_turn = event["delta"]["stop_reason"] == "end_turn"
+                if not end_turn:
+                    raise ProviderError("interrupted")
             if kind not in (
                 "message_start",
                 "content_block_start",
@@ -148,7 +158,7 @@ def _stream(provider, data):
                 "ping",
             ):
                 raise ProviderError("interrupted")
-            terminal = kind == "message_stop"
+            terminal = kind == "message_stop" and end_turn
         output.extend(f"event: {kind}\ndata: {json.dumps(event)}\n\n".encode())
     if not terminal:
         raise ProviderError("interrupted")
@@ -266,10 +276,9 @@ def _client(binary, home, relay, budget):
     local = f"http://127.0.0.1:{relay.server_port}"
     profile = home / "profile"
     profile.mkdir()
-    env = {
-        name: os.environ[name] for name in ("PATH", "SystemRoot", "PATHEXT") if name in os.environ
-    }
+    env = {name: os.environ[name] for name in ("SystemRoot", "PATHEXT") if name in os.environ}
     env.update(
+        PATH=os.pathsep.join(folder for folder in os.get_exec_path() if Path(folder).is_absolute()),
         HOME=str(home),
         USERPROFILE=str(home),
         APPDATA=str(home),
@@ -424,7 +433,7 @@ def _result(provider, events, error):
                 if event["subtype"] == "success" and not event["is_error"]:
                     answer = event["result"]
                     usage = event["usage"]
-        if error or not session or not answer or not usage:
+        if not usage:
             raise ProviderError(error or "interrupted", session)
         incoming, outgoing = usage["input_tokens"], usage["output_tokens"]
         if any(type(n) is not int or n < 0 for n in (incoming, outgoing)):
@@ -432,12 +441,19 @@ def _result(provider, events, error):
         # Published standard cents per million tokens, rounded up per attempt.
         rates = (175, 1400) if provider == "codex" else (300, 1500)
         cost = (incoming * rates[0] + outgoing * rates[1] + 999_999) // 1_000_000
-        patch = json.loads(answer, object_pairs_hook=_unique_fields)
-        if set(patch) != {"path", "content"} or not all(isinstance(s, str) for s in patch.values()):
-            raise ProviderError("invalid_output", session)
-        return Proposal(patch["path"], patch["content"], session, cost, incoming, outgoing)
     except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
         raise ProviderError(error or "invalid_output", session) from None
+    if error or not session or not answer:
+        raise ProviderError(error or "interrupted", session).with_usage(cost, incoming, outgoing)
+    try:
+        patch = json.loads(answer, object_pairs_hook=_unique_fields)
+        if set(patch) != {"path", "content"} or not all(isinstance(s, str) for s in patch.values()):
+            raise ValueError
+        return Proposal(patch["path"], patch["content"], session, cost, incoming, outgoing)
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        raise ProviderError("invalid_output", session).with_usage(
+            cost, incoming, outgoing
+        ) from None
 
 
 def _run(binary, home, relay, budget):
@@ -529,10 +545,11 @@ class NativeProvider:
                 finally:
                     relay.stop()
                     thread.join(timeout=1)
-                if proposal.path != path:
-                    raise ProviderError("permission_denied", proposal.session)
-                if proposal.cost_cents > budget_cents:
-                    raise ProviderError("budget_exhausted", proposal.session)
+                if proposal.path != path or proposal.cost_cents > budget_cents:
+                    reason = "permission_denied" if proposal.path != path else "budget_exhausted"
+                    raise ProviderError(reason, proposal.session).with_usage(
+                        proposal.cost_cents, proposal.input_tokens, proposal.output_tokens
+                    )
                 return proposal
         except OSError:
             raise ProviderError("unavailable") from None

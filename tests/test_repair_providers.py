@@ -36,6 +36,15 @@ def propose(native, name, **overrides):
 
 
 class Boundaries(unittest.TestCase):
+    def test_tool_calls_inside_initial_events_never_reach_clients(self):
+        codex = {"type": "response.created", "response": {"output": [{"type": "function_call"}]}}
+        claude = {"type": "message_start", "message": {"content": [{"type": "tool_use"}]}}
+        for name, event in [("codex", codex), ("claude", claude)]:
+            with self.assertRaisesRegex(ProviderError, "permission_denied"):
+                providers._stream(name, b"data: " + json.dumps(event).encode())
+        with self.assertRaisesRegex(ProviderError, "interrupted"):
+            providers._stream("claude", b'data: {"type":"message_stop"}')
+
     def test_no_implicit_credentials_or_clients(self):
         with patch.dict(
             os.environ, {"OPENAI_API_KEY": "personal", "ANTHROPIC_API_KEY": "personal"}, clear=True
@@ -100,8 +109,11 @@ class Boundaries(unittest.TestCase):
             '{"path":"x","content":"a","extra":"untrusted"}',
         ]:
             events[1]["item"]["text"] = answer
-            with self.assertRaisesRegex(ProviderError, "invalid_output"):
+            with self.assertRaisesRegex(ProviderError, "invalid_output") as invalid:
                 providers._result("codex", map(json.dumps, events), None)
+            self.assertEqual(invalid.exception.cost_cents, 1)
+            self.assertEqual(invalid.exception.input_tokens, 1)
+            self.assertEqual(invalid.exception.output_tokens, 2)
 
     def test_cancellation_releases_child_and_grandchild(self):
         # A separate process holds the socket, independent of its parent.
@@ -139,7 +151,8 @@ class NativeTurns(unittest.TestCase):
         progress = []
         with scripted(name, PATH, PATCH) as native:
             self.assertTrue(native.available(name))
-            proposal = propose(native, name, progress=progress.append)
+            source = SOURCE + "\n" + "// Order confirmed …\n" * 200
+            proposal = propose(native, name, source=source, progress=progress.append)
             self.assertEqual((proposal.path, proposal.content), (PATH, PATCH))
             self.assertEqual((proposal.input_tokens, proposal.output_tokens), (10, 1))
             self.assertEqual(proposal.cost_cents, 1)
@@ -149,7 +162,7 @@ class NativeTurns(unittest.TestCase):
             prompt = request.get("input") or request["messages"][0]["content"]
             self.assertEqual(
                 json.loads(prompt.split("\n", 1)[1]),
-                {"path": PATH, "source": SOURCE, "failure": FAILURE},
+                {"path": PATH, "source": source, "failure": FAILURE},
             )
             self.assertEqual(prompt.split("\n", 1)[0], providers._TASK)
             self.assertNotIn("tools", request)
@@ -167,9 +180,10 @@ class NativeTurns(unittest.TestCase):
                 self.subTest(reason=reason, case=settings),
                 scripted(name, path, PATCH, **settings) as native,
             ):
-                with self.assertRaisesRegex(ProviderError, reason):
+                with self.assertRaisesRegex(ProviderError, reason) as caught:
                     propose(native, name)
                 self.assertEqual(len(native.requests), 1)
+                self.assertEqual(caught.exception.cost_cents, 1 if path != PATH else None)
         with scripted(name, PATH, PATCH, hold=Event()) as native:
             start = time.monotonic()
             with self.assertRaisesRegex(ProviderError, "cancelled"):
