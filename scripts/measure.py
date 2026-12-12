@@ -17,7 +17,7 @@ from time import monotonic
 
 from bisim.comparison import check_reference, compare
 from bisim.sandbox import _FLAGS, Sandbox
-from bisim.source import snapshot
+from bisim.source import ConfigurationError, snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = "4968138589ce6ce2147d1168fc5ed8fe22587bc8"
@@ -159,6 +159,19 @@ def summarize(times, metrics):
     }
 
 
+def targets(report):
+    """Score only the prespecified pilot sample. This grants no release authority."""
+    if report["smoke"] or report["batches"] != 30 or report["controls"] != 100:
+        return None
+    critical = sum(level == "critical" for _, _, level in FAULTS) * len(TIERS)
+    return {
+        "detection": report["critical"] == critical
+        and report["detected"] * 10 >= len(FAULTS) * len(TIERS) * 9,
+        "stability": report["false_regressions"] <= 1 and report["inconclusive"] <= 2,
+        "duration": report["p95_batch_s"] <= 300,
+    }
+
+
 def measure(smoke=False):
     started = monotonic()
     engine = Sandbox()
@@ -198,7 +211,7 @@ def measure(smoke=False):
                     metrics["critical"] += int(severity == "critical")
                 else:
                     metrics["misses"].append([fault, tier, severity])
-            print(f"Seed {fault} complete.", flush=True)
+            print(f"Seed {fault} complete. Detected {metrics['detected']} so far.", flush=True)
         times = []
         for batch in range(1 if smoke else 30):
             start = monotonic()
@@ -215,6 +228,7 @@ def measure(smoke=False):
             print(f"Batch {batch + 1} finished in {times[-1]}s.", flush=True)
     report = summarize(times, metrics)
     del report["case_bytes"], report["difference_s"]
+    report["targets"] = targets(report)
     return report
 
 
@@ -224,7 +238,14 @@ if __name__ == "__main__":
     args = parser.parse_args()
     try:
         print(json.dumps(measure(args.smoke), sort_keys=True))
-    except (OSError, ValueError, RuntimeError, TimeoutError, subprocess.SubprocessError):
+    except (
+        OSError,
+        ValueError,
+        RuntimeError,
+        TimeoutError,
+        ConfigurationError,
+        subprocess.SubprocessError,
+    ):
         raise SystemExit(
             "Measurement interrupted. Check the trusted image and local engine."
         ) from None

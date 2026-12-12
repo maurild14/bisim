@@ -11,7 +11,7 @@ docker build -t bisim-checkout:1 runtime
 python -m scripts.measure
 ```
 
-The final JSON line gives counts, missed seed names, preparation time, per-batch durations, the 95th percentile, median time to a confirmed difference, and median evidence size. `--smoke` runs the twenty seeds and just one timing batch. Never use a smoke run for release decisions.
+The final JSON line gives counts, missed seed names, preparation time, per-batch durations, the 95th percentile, median time to a confirmed difference, and median evidence size. `targets` scores detection, stability and duration separately. `--smoke` runs the twenty seeds and just one timing batch, leaving `targets` null. These numbers cannot authorize a release or satisfy a pull request check.
 
 ## Experiment
 
