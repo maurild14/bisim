@@ -57,7 +57,13 @@ Two additional Chromium checks clicked **Start Codex session** and **Start Claud
 
 A disk interruption stopped an earlier repeat during Docker diagnostics. After the local engine recovered, both full A7 scenarios passed with browser assertions enabled. The Codex scenario took 180 seconds and the Claude Code scenario took 162 seconds. Each browser opened the verified diff, cancelled confirmation and followed the linked report. The authenticated driver then confirmed application in the disposable clone and checked the entire store against the verified fingerprint. These timings include the scripted failure and retry sequence.
 
-The initial interactive launch opened both terminals but neither retrieved its task before the disk interruption. Completing a new signed-in terminal session from the launch button still needs an operator check. The [independent human study](measurements.md#repair-value) remains pending.
+### Interactive sessions
+
+The first launch opened both terminals before a disk interruption. Those attempts ended without a proposal. The repeat used fresh parent comparisons, the actual viewer buttons and installed signed-in clients. The browser waited for review, checked the diff, cancelled confirmation and opened the required suite report. The session itself had to read the task and submit its change.
+
+**Claude Code** completed this path on the duplicate-order revision. The session removed the second insert from `lib/orders.js`. The original purchase and both required flows passed. In approximately 85 seconds from authorization to verification, the session and verifier produced one USD 90 wholesale order and one USD 100 retail order in the full suite. The working copy was unchanged after review.
+
+The interactive Codex result and [independent human study](measurements.md#repair-value) remain pending.
 
 ## Design tests
 

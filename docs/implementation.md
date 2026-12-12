@@ -60,7 +60,8 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 - [x] Check the failing case first and then the full required suite. [Test](../tests/test_repair.py) revocation, interruption, concurrent edits, limits and repeated attempts without progress.
 - [x] [Shorten reproductions](engineering/comparison.md#shortening-a-reproduction-in-p1) only when two trials preserve the violation. Evaluate Save without submitting an order. Keep per-route limits advisory.
 - [x] Pass [A7](product/acceptance.md#supervised-repair-results) with both native clients and verify two additional signed-in proposals.
-- [ ] Complete an operator-observed repair from each newly opened terminal through submission.
+- [x] Launch a signed-in Claude Code terminal from the viewer and follow its submitted change through the original failure, full suite and review.
+- [ ] Complete the same operator-observed repair from a newly opened Codex terminal.
 - [ ] Run the [paired evaluation](product/measurements.md#repair-value) with independent, blinded assessment. Six historical control observations are available.
 
 **Exit.** Require less human intervention without an increase in critical regressions or exceeding the agreed limits. The operator study is still open.
