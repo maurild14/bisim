@@ -4,7 +4,9 @@ Only approved Bisim tool replies reach the next decision. No model prompt, path,
 account state, or client transcript is forwarded to the decision function.
 """
 
+import sys
 from collections.abc import Callable
+from http.server import ThreadingHTTPServer
 
 ALLOWED = (
     "get_capabilities",
@@ -15,6 +17,17 @@ ALLOWED = (
     "list_runs",
 )
 Decision = tuple[str, dict] | str
+
+
+class ModelServer(ThreadingHTTPServer):
+    """Never print client metadata or a local traceback from a request thread."""
+
+    failed = False
+
+    def handle_error(self, request, client_address):
+        # Windows clients can reset an idle socket when a session ends.
+        if not isinstance(sys.exc_info()[1], ConnectionResetError):
+            self.failed = True
 
 
 class Dialogue:

@@ -1,5 +1,6 @@
 """Opt-in acceptance with real client binaries, synthetic model turns and real checkout runs."""
 
+import io
 import json
 import os
 import shutil
@@ -8,11 +9,12 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stderr
 from pathlib import Path
 
 import live_claude
 import live_codex
-from live_dialogue import Dialogue, wholesale_decisions
+from live_dialogue import Dialogue, ModelServer, wholesale_decisions
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = "4968138"
@@ -66,6 +68,20 @@ def isolated_environment(base: Path) -> dict:
         path.mkdir(exist_ok=True, mode=0o700)
         env[key] = str(path)
     return env
+
+
+class ModelServerTests(unittest.TestCase):
+    def test_disconnect_is_quiet_but_handler_errors_still_fail_the_test(self):
+        diagnostics = io.StringIO()
+        with redirect_stderr(diagnostics):
+            for error in (ConnectionResetError, ValueError):
+                with ModelServer(("127.0.0.1", 0), None) as server:
+                    try:
+                        raise error("private fixture value")
+                    except error:
+                        server.handle_error(None, None)
+                    self.assertEqual(server.failed, error is ValueError)
+        self.assertEqual(diagnostics.getvalue(), "")
 
 
 @unittest.skipUnless(os.getenv("BISIM_CLIENT_E2E") == "1", "requires installed clients and Docker")

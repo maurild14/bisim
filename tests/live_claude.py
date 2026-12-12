@@ -9,11 +9,11 @@ import json
 import secrets
 import shutil
 import subprocess
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from threading import Thread
 
-from live_dialogue import ALLOWED, Dialogue
+from live_dialogue import ALLOWED, Dialogue, ModelServer
 
 PREFIX = "mcp__bisim__"
 
@@ -175,7 +175,7 @@ def session(
     elif tool and not deny:
         command.extend(["--allowedTools", PREFIX + tool])
     command.extend(["--", prompt])
-    with ThreadingHTTPServer(("127.0.0.1", 0), Model) as server:
+    with ModelServer(("127.0.0.1", 0), Model) as server:
         local = f"http://127.0.0.1:{server.server_port}"
         environment = dict(
             {
@@ -209,7 +209,7 @@ def session(
         finally:
             server.shutdown()
             thread.join()
-    if response.returncode or not visited:
+    if response.returncode or not visited or server.failed:
         raise AssertionError("Claude Code did not complete the isolated session.")
     if skill and not expanded:
         raise AssertionError("Claude Code did not expand the installed /bisim skill.")

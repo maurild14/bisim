@@ -9,13 +9,13 @@ import json
 import shutil
 import subprocess
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from queue import Empty, Queue
 from tempfile import TemporaryDirectory
 from threading import Thread
 
-from live_dialogue import Dialogue
+from live_dialogue import Dialogue, ModelServer
 
 
 def _reply(result: dict) -> dict:
@@ -260,7 +260,7 @@ def session(
             for event in events:
                 self.wfile.write(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n".encode())
 
-    with ThreadingHTTPServer(("127.0.0.1", 0), Responses) as server:
+    with ModelServer(("127.0.0.1", 0), Responses) as server:
         local = f"http://127.0.0.1:{server.server_port}"
         profile = TemporaryDirectory(dir=env["HOME"])
         config = Path(profile.name) / "config.toml"
@@ -327,6 +327,8 @@ trust_level = "trusted"
                     time.sleep(0.1)
             else:
                 raise AssertionError("Codex did not release the disposable profile.")
+    if server.failed:
+        raise AssertionError("The local Codex test endpoint failed.")
     if skill and not expanded:
         raise AssertionError("Codex did not expand the installed $bisim skill.")
     return inventory, result
