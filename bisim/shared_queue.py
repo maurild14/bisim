@@ -100,8 +100,30 @@ class Queue:
             and (info.st_uid != os.getuid() or info.st_mode & 0o077)
         ):
             raise ConfigurationError("Expected a private project queue.")
-        with closing(sqlite3.connect(self.path)) as db:
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone():
+                # Only a new database may establish a binding. Never reset one on error.
+                db.execute(
+                    "CREATE TABLE binding (id INTEGER PRIMARY KEY CHECK(id=1), tag BLOB NOT NULL)"
+                )
+                nonce = secrets.token_bytes(12)
+                tag = nonce + self.cipher.encrypt(nonce, b"", b"shared-queue-v1" + self.scope)
+                db.execute("INSERT INTO binding VALUES (1, ?)", (tag,))
+            self._authenticate(db)
             db.executescript(_SCHEMA)
+
+    def _authenticate(self, db):
+        try:
+            row = db.execute("SELECT tag FROM binding WHERE id=1").fetchone()
+            tag = row[0] if row else None
+            if type(tag) is not bytes or len(tag) != 28:
+                raise InvalidTag
+            self.cipher.decrypt(tag[:12], tag[12:], b"shared-queue-v1" + self.scope)
+        except (InvalidTag, sqlite3.Error):
+            raise ConfigurationError(
+                "Cannot authenticate the project queue. Check the organization key."
+            ) from None
 
     def seal(self, job, owner, kind, data):
         nonce = secrets.token_bytes(12)
@@ -125,6 +147,7 @@ class Queue:
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA secure_delete=ON")
             db.execute("BEGIN IMMEDIATE")
+            self._authenticate(db)
             now = time.time()
             self._retire(db, now)
             # A denied read must not undo an expiry or return expired evidence.

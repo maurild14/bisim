@@ -338,6 +338,36 @@ class SharedTests(LocalPool):
         with self.assertRaises(ConfigurationError):
             self.pool.read(STORE, self.proof, first, link)
 
+    def test_wrong_key_restart_preserves_links_admissions_and_budget(self):
+        self.projects[STORE] = replace(self.projects[STORE], daily_cents=2)
+        self.pool = self.restart()
+        first = self.submit()
+        run_once(self.pool, STORE, self.runner, ROOT)
+        link = self.pool.link(STORE, self.proof, first)
+        with patch.dict(self.keys, north=secrets.token_bytes(32)):
+            with self.assertRaises(ConfigurationError):
+                self.restart().submit(STORE, self.proof, "wrong", "fix")
+            with self.assertRaises(ConfigurationError):
+                self.restart().link(STORE, self.proof, first)
+        self.pool = self.restart()
+        report = self.pool.read(STORE, self.proof, first, link)
+        self.assertEqual(report["result"]["verdict"], "pass")
+        second = self.submit("correct")
+        self.assertEqual(self.pool.claim(STORE, self.runner).job, second)
+        with self.assertRaises(OverflowError):
+            self.submit("over")
+
+    def test_empty_queue_authenticates_its_key_and_project_on_restart(self):
+        with (
+            patch.dict(self.keys, north=secrets.token_bytes(32)),
+            self.assertRaises(ConfigurationError),
+        ):
+            self.restart()
+        path = self.pool._queues[STORE].path
+        path.write_bytes(self.pool._queues[SECOND].path.read_bytes())
+        with self.assertRaises(ConfigurationError):
+            self.restart()
+
     def test_retention_invalidates_access_and_removes_audit(self):
         self.projects[STORE] = replace(self.projects[STORE], evidence_ttl=10, metadata_ttl=20)
         self.pool = self.restart()
