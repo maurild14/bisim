@@ -24,7 +24,7 @@ def check_guides(sync: bool) -> None:
         raise SystemExit("CLAUDE.md must be a regular file.")
 
     content = source.read_bytes()
-    opening = re.split(r"^##\s", content.decode("utf-8"), maxsplit=1, flags=re.M)[0]
+    opening = re.split(r"^##\s", content.decode("utf-8"), maxsplit=1, flags=re.MULTILINE)[0]
     for phrase in PRINCIPLES:
         if phrase not in opening:
             raise SystemExit(f'Keep "{phrase}" in the opening of AGENTS.md.')
@@ -34,22 +34,20 @@ def check_guides(sync: bool) -> None:
         raise SystemExit("Review the guide differences and run python scripts/context.py --sync.")
 
     # Replace the directory entry so interrupted writes cannot truncate the guide.
-    output = NamedTemporaryFile(dir=ROOT, delete=False)
-    temporary = Path(output.name)
+    temporary = None
     try:
-        with output:
+        with NamedTemporaryFile(dir=ROOT, delete=False) as output:
+            temporary = Path(output.name)
             output.write(content)
         temporary.replace(mirror)
     finally:
-        temporary.unlink(missing_ok=True)
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def headings(markdown: str) -> set[str]:
-    titles = re.findall(r"^#{1,6} +(.+)$", markdown, re.M)
-    return {
-        re.sub(r"[^\w -]", "", title.lower().strip()).replace(" ", "-")
-        for title in titles
-    }
+    titles = re.findall(r"^#{1,6} +(.+)$", markdown, re.MULTILINE)
+    return {re.sub(r"[^\w -]", "", title.lower().strip()).replace(" ", "-") for title in titles}
 
 
 def local_links(name: str, body: str) -> Iterator[tuple[int, str, str]]:
@@ -79,7 +77,7 @@ def check_docs() -> None:
     errors = []
     if INDEX not in docs:
         errors.append(f"Missing documentation index {INDEX}.")
-    phases = re.findall(r"^## Phase +(.+)$", docs.get(PLAN, ""), re.M)
+    phases = re.findall(r"^## Phase +(.+)$", docs.get(PLAN, ""), re.MULTILINE)
     if phases != ["1", "2", "3", "4", "5"]:
         errors.append(f"{PLAN} must list phases 1 through 5 exactly once, in order.")
 

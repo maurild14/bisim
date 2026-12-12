@@ -11,6 +11,11 @@ requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
 
+[project.urls]
+Repository = "https://github.com/maurild14/bisim"
+Issues = "https://github.com/maurild14/bisim/issues"
+Documentation = "https://github.com/maurild14/bisim/tree/main/docs"
+
 [project.scripts]
 bisim = "bisim.cli:main"
 
@@ -19,7 +24,4 @@ packages = ["bisim"]
 
 [tool.ruff]
 line-length = 100
-include = [
-  "bisim/**/*.py",
-  "tests/test_{comparison,registry,source,pilot,cli,coordinator}.py",
-]
+include = ["bisim/**/*.py", "scripts/**/*.py", "tests/**/*.py"]

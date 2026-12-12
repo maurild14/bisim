@@ -42,6 +42,7 @@ class ContextTests(unittest.TestCase):
             cwd=self.root,
             capture_output=True,
             text=True,
+            check=False,
             timeout=10,
         )
         if error is None:
