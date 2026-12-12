@@ -1,0 +1,86 @@
+# Implementation in five phases
+
+**Current status** · Specification and repository setup. Phase 1 has not started. Check an item only after linking a reviewed change and reproducible, sanitized evidence. Keep private run records outside the repository.
+
+| Phase | Delivery | Exit criterion |
+| --- | --- | --- |
+| [1 · End-to-end verification](#phase-1) | P0 · CLI and independent order reads | Reproduce both hidden defects on two real store revisions. |
+| [2 · Agent connections](#phase-2) | P0 · Codex, Claude Code, and MCP | Both clients pass A2 in clean environments. |
+| [3 · Review and CI](#phase-3) | P0 · Viewer, recovery, and GitHub | Meet A1–A6, D1–D5, and the pilot thresholds. |
+| [4 · Supervised repair](#phase-4) | P1 · Reviewable patches | Pass A7 and demonstrate measurable value. |
+| [5 · Expansion](#phase-5) | P2 · Per-flow migration and shared execution | Pass A8 for each advertised combination. Review isolation before remote operation. |
+
+## Phase 1
+
+### End-to-end verification · Platform and quality
+
+**First task.** Choose two real revisions of a store and agree on the [wholesale checkout contract](engineering/comparison.md) with the rule owner. Start with the [Next.js pilot](product/pilot.md). The first failure should read **Save · expected USD 90 · stored USD 100** even if the screenshots match.
+
+- [ ] Resolve the [pilot decisions](#open-decisions). Fix the synthetic order, retail control, and independent readers. Verify [isolation](security.md) before running external code.
+- [ ] Declare each version's preparation, startup, readiness, reset, and shutdown separately. Map each business action to that version's UI or HTTP operation. Normalize reader output before comparison. Keep the comparator independent of the application stack.
+- [ ] Connect the [coordinator, two runners, and test controller](engineering/architecture.md) with Chromium and Playwright. Reset each side independently and run the reference twice from clean data. Stop for review if it is unstable or violates the rules.
+- [ ] Build [CLI operations C1, C2, and C4–C7](engineering/cli.md) for the initial workflow. Store the plan, results, and sanitized evidence. Separate [operational state, verdict, and coverage](engineering/state.md). Leave the graphical viewer for Phase 3.
+- [ ] Exercise the wrong amount, duplicate order, display-only patch, true fix, retail control, allowed DOM change, ambiguous locator, and missing required reader on either side.
+
+**Exit.** Demonstrate both persisted defects from the CLI on the two real revisions without an AI provider. Attach reproducible results for [A3 and A4](product/acceptance.md#delivery-tests) and report remaining gaps. The historical cross-language trial does not satisfy this gate.
+
+## Phase 2
+
+### Agent connections · Developer tools
+
+**Entry.** The Phase 1 case runs from the terminal and its result is retrievable by ID.
+
+- [ ] Implement C3 with a preview, confirmation, repeatable installation, and selective removal. Generate both project skills from one source while retaining native activation for [Codex](agents/codex.md) and [Claude Code](agents/claude-code.md).
+- [ ] Expose the [local MCP operations](agents/mcp.md) with independent authorization, diagnostics, tested protocol compatibility, and bounded responses. Keep the standalone CLI available.
+- [ ] Complete the [first connection procedure](agents/connection.md) for each client, including failure cases. Verify a single run per request and recovery from a new session.
+
+**Exit.** Pass A2 with both sanitized diagnostic reports from clean environments. Complete viewer parity for A1 in Phase 3.
+
+## Phase 3
+
+### Review and CI · Frontend, platform, and security
+
+**Entry.** Both clients can discover, request, and retrieve a comparison within their permissions.
+
+- [ ] Build the [opening screen, V1–V4, and V6](design/viewer.md) using the [design system](design/system.md). Show reader coverage per version. Support direct links, keyboard access, mobile screens, and offline export. Keep V5 disabled.
+- [ ] Complete queueing, leases, events, interrupted-run recovery, filtering, expiry, and auditing. Test an uncertain write and a failed privacy filter.
+- [ ] Run [CI1–CI5](engineering/github.md) in advisory mode with a protected engine and separate publisher. Exercise changed revisions, skipped checks, cancellations, and engine rollback.
+- [ ] Measure [A1–A6, D1–D5, and the pilot thresholds](product/acceptance.md). After meeting them, require the check on a pilot branch and demonstrate actual blocking of incomplete runs.
+
+**Exit.** Before expanding access, produce reproducible measurements and evidence that only a complete, current, trusted comparison can satisfy the PR check.
+
+## Phase 4
+
+### Supervised repair · Integrations
+
+**Entry.** The pilot has passed and P1 decisions are resolved. Managed repair stays off by default.
+
+- [ ] Enable V5 by explicit choice. Implement [R1–R5](agents/repair.md) in disposable copies with both providers, limits, attempt history, and human review.
+- [ ] Check each patch against the failing case and then the full required suite. Test revoked permissions, interruption, concurrent edits, budget exhaustion, and repeated attempts without progress.
+- [ ] Shorten reproductions only when two trials preserve the same violation. Evaluate interactive comparison and optional per-route limits under approved rules.
+- [ ] Run A7 and the [repair evaluation](product/acceptance.md#repair-value) with independent, blinded assessment.
+
+**Exit.** Both providers must pass A7. Require less human intervention without an increase in critical regressions or spending beyond budget.
+
+## Phase 5
+
+### Expansion · Product, platform, and security
+
+**Entry.** Use pilot and repair results to prioritize the next flows, languages, frameworks, APIs, browsers, readers, and assisted discovery work.
+
+- [ ] Let the team choose the target language and framework in V1. Obtain approval for a migration plan per flow, including dependent flows and evidence requirements.
+- [ ] Limit the agent to edits on the candidate. After each change, rerun the flow and its dependencies. Have the team review the results before moving on.
+- [ ] Pass [A8](product/acceptance.md#delivery-tests) on a real cross-language rewrite with the comparator unchanged. Catch both the lost discount and duplicate. Withhold approval if a mandatory reader is unavailable.
+- [ ] Publish tested versions, flows, and limitations for each qualifying combination. Clearly identify combinations still under evaluation.
+- [ ] For [shared execution](engineering/github.md#shared-execution-in-p2), separate coordination, queue, and runners. Test quotas, identity, resource authorization, retention, and encrypted storage per organization. Obtain an independent isolation review before remote operation.
+
+**Exit.** Advertise only combinations with verified [compatibility evidence](product/compatibility.md#when-to-advertise-support). Keep remote operation disabled until isolation has been independently reviewed.
+
+## Open decisions
+
+| When | Decision | Until resolved |
+| --- | --- | --- |
+| Before pilot execution | Choose store repository and revisions, rule owner, authorized reader for each side, target operating systems, and isolation profile. | Block unknown code without isolation. Missing readers reduce coverage and leave persistence unverified. |
+| Before measurement | Fix the reference machine, browser versions, and test suite. | Keep historical experiments separate from pilot results. |
+| During P0 | Check availability of the proposed executable name and validate CLI syntax. | Refer to operations by C1–C7. |
+| Before P1 | Agree on authorized providers, retention, spending limits, and editable files. | Keep managed repair disabled. |

@@ -1,0 +1,42 @@
+# Acceptance and measurement
+
+These are proposed release criteria. The [initial experiments](experiments.md) and [Python-to-TypeScript trial](compatibility.md#what-the-cross-language-trial-established) are the observations recorded in PRD 0.4. Before measuring a release, fix the reference machine, browser versions, data, revisions, and test suite. Preserve a sanitized description of the setup and results.
+
+## Delivery tests
+
+| ID | Scenario | Passing condition |
+| --- | --- | --- |
+| A1 | Independent verification | Run the [CLI](../engineering/cli.md) without an AI provider. CLI, MCP, and viewer agree on verdict, coverage, and first difference for the same run. |
+| A2 | Both agents | Using each authorized client in a clean environment, discover, start, inspect, and repeat a case. Test denial, disconnect, and incompatible versions without unintended global registration. Follow the [connection checklist](../agents/connection.md). |
+| A3 | Hidden changes | Detect the wrong amount and duplicate order with identical screenshots. A display-only fix still fails. The real fix passes along with the retail control. |
+| A4 | False positives | An allowed DOM change preserves the outcome. With no other confirmed failure, an ambiguous locator or missing reader yields an inconclusive result. |
+| A5 | Recovery | Interrupt the runner during Save. Start again with clean data. Neither duplicate the order nor certify an unfinished step. |
+| A6 | Trust and CI | Prevent the candidate from editing an approved rule, publishing its own success, disclosing sensitive data, or reusing a result from a different revision. Exercise [data controls](../security.md) and [CI1–CI5](../engineering/github.md). |
+| A7 | Supervised repair in P1 | Test a correct patch, an insufficient patch, and an exhausted budget with each provider. Preserve attempts and require review before applying changes. |
+| A8 | Another language in P2 | Verify a real flow rewritten in another language without modifying the comparator. Detect a lost discount and a duplicate. Block approval when a required reader is missing. |
+
+## Design tests
+
+| ID | Test | Passing condition |
+| --- | --- | --- |
+| D1 | Clarity | At least four of five people identify the divergent value and step within ten seconds without help. |
+| D2 | Keyboard | Show a 2 px focus indicator. Follow the [WAI-ARIA tabs pattern](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/). Escape closes the dialog and restores focus. Every action is keyboard accessible. |
+| D3 | Contrast | At least 4.5 to 1 for [normal text](https://www.w3.org/TR/WCAG22/#contrast-minimum) and 3 to 1 for [essential non-text cues](https://www.w3.org/TR/WCAG22/#non-text-contrast). States remain distinguishable in grayscale. |
+| D4 | Layout | Test 360, 768, 1024, and 1440 px, 200% zoom, and long names. Preserve the center axis without clipping or overlap. |
+| D5 | Offline use | Review and export without an external connection. Support a colorless CLI. Keep JSON, traces, and CI free of decoration. |
+
+## Pilot thresholds
+
+| Measure | Sample | Target |
+| --- | --- | --- |
+| Detection | At least 20 seeded faults with severity assigned in advance | Detect 100% of critical faults and at least 90% overall. Count inconclusive results as misses. |
+| Stability | 100 stable control comparisons | At most one false regression and two inconclusive results. |
+| Duration | 30 runs of ten defined flows with services ready | 95th percentile comparison time of five minutes or less. |
+
+Record preparation time, comparison time, evidence size, and time to the first difference separately. Report counts and sample sizes so reviewers can reproduce the rates.
+
+## Repair value
+
+Compare each agent using its usual tests with the same agent using Bisim. Keep changes, data, models, limits, and held-out cases fixed. Repeat each task three times per provider and alternate the order. A reviewer unaware of the condition evaluates the results.
+
+Report successful fixes, failures, errors incorrectly accepted as correct, minutes of human intervention, cost per valid fix, and sample size. Expand access only when human intervention falls without increasing critical regressions or exceeding the agreed budget.

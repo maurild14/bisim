@@ -1,32 +1,35 @@
-# Mapa del PRD de Bisim
+# Bisim product requirements
 
-**Versión 0.3 · 12 de diciembre de 2026** · Producto, diseño, ingeniería y seguridad.
+**PRD 0.4 · December 12, 2026** · Product, design, engineering, and security
 
-Bisim verificará operaciones de negocio entre dos versiones de una aplicación web. El equipo aprueba las reglas. Un motor local recoge evidencia independiente. Una persona decide si integra el cambio.
+A team chooses a target technology and the operations it must preserve. A developer or agent rewrites the candidate. Bisim will verify those operations against approved rules on both versions. The same decision must reach the CLI, viewer, agents, and CI.
 
-Para empezar a construir, abrí el [plan de implementación](implementacion.md). Para retomar una tarea, usá los identificadores de esta tabla. Cada fila indica dónde se mantiene el requisito.
+Version 0.4 makes each side's lifecycle, actions, and data readers explicit. It adds a cross-language trial, an acceptance test for each advertised stack combination, and a team-approved migration plan per flow in P2.
 
-| Sección | Documento | Pregunta que resuelve |
+## Find a requirement
+
+| PRD section | Source of truth | Question |
 | --- | --- | --- |
-| 1 | [Viabilidad y ensayos](producto/ensayos.md) | ¿Qué se observó y qué queda por demostrar? |
-| 2 | [Piloto y alcance](producto/piloto.md) | ¿Qué compra debe conservarse y para quién? |
-| 3 | [Arquitectura](ingenieria/arquitectura.md) | ¿Quién ejecuta, quién compara y quién autoriza? |
-| 4 | [CLI](ingenieria/cli.md) | ¿Qué operaciones C1–C7 y salidas ofrece la terminal? |
-| 5 | [Codex](agentes/codex.md) | ¿Cómo se conecta y cómo se recupera un hilo? |
-| 6 | [Claude Code](agentes/claude-code.md) | ¿Cómo se limitan herramientas, configuración y sesiones? |
-| 7 | [Servidor MCP](agentes/mcp.md) | ¿Qué puede pedir un cliente y con qué protocolo? |
-| 8 | [Reparación supervisada](agentes/reparacion.md) | ¿Cómo se autoriza, comprueba y detiene un intento R1–R5? |
-| 9 | [Comparación](ingenieria/comparacion.md) | ¿Qué constituye una diferencia verificable? |
-| 10 | [Visor](diseno/visor.md) y [sistema visual](diseno/sistema.md) | ¿Cómo se presentan V1–V6 y las cinco maquetas? |
-| 11 | [Estado y recuperación](ingenieria/estado.md) | ¿Qué se conserva y cómo se repite sin duplicar? |
-| 12 | [Seguridad y datos](seguridad.md) | ¿Qué debe quedar aislado, filtrado o bloqueado? |
-| 13 | [GitHub y despliegue](ingenieria/github.md) | ¿Cómo se publica el resultado de la revisión correcta, CI1–CI5? |
-| 14 | [Aceptación y medición](producto/aceptacion.md) | ¿Cómo se prueban A1–A7, D1–D5 y las metas? |
-| 15 | [Implementación](implementacion.md) | ¿En qué orden se entrega y qué decisiones siguen abiertas? |
-| Anexo | [Primera conexión](agentes/conexion.md) | ¿Cómo se valida cada cliente en una máquina limpia? |
+| 1 | [Feasibility and experiments](product/experiments.md) | What did the original integration and browser tests show? |
+| 2 | [Pilot and scope](product/pilot.md) | Who decides what checkout must preserve? |
+| 2.1 | [Cross-stack compatibility](product/compatibility.md) | How can different languages and stores be compared? What did the Python-to-TypeScript trial establish? |
+| 3 | [Architecture](engineering/architecture.md) | Which components run code, authorize work, and judge results? |
+| 4 | [CLI](engineering/cli.md) | Which operations, outputs, and exit codes do C1–C7 cover? |
+| 5 | [Codex](agents/codex.md) | How do CX1–CX3 and managed threads work? |
+| 6 | [Claude Code](agents/claude-code.md) | How do CL1–CL3 limit configuration, tools, and sessions? |
+| 7 | [MCP server](agents/mcp.md) | What can a client request, and which protocol versions need testing? |
+| 8 | [Supervised repair](agents/repair.md) | How does R1–R5 govern a patch attempt? |
+| 9 | [Behavioral comparison](engineering/comparison.md) | Which differences matter and how are exceptions approved? |
+| 10 | [Viewer](design/viewer.md) and [design system](design/system.md) | How do V1–V6, the five mockups, and the visual rules fit together? |
+| 11 | [State and recovery](engineering/state.md) | What survives a disconnect, cancellation, or retry? |
+| 12 | [Security and data](security.md) | Which operations and disclosures must be blocked? |
+| 13 | [GitHub and rollout](engineering/github.md) | How do CI1–CI5 bind a result to the right revision? |
+| 14 | [Acceptance and measurement](product/acceptance.md) | What are A1–A8, D1–D5, and the pilot thresholds? |
+| 15 | [Implementation](implementation.md) | Which five phases deliver the product and what decisions remain open? |
+| Appendix | [First connection](agents/connection.md) | How do we test each client on a clean machine? |
 
-## Cómo interpretar los documentos
+## How to read the plan
 
-- Los [ensayos previos](producto/ensayos.md) registran observaciones del PRD. Las maquetas ilustran una propuesta. Los demás requisitos describen trabajo por realizar.
-- P0, P1 y P2 identifican el alcance de cada entrega. Las cinco fases ordenan el desarrollo. El plan conserva la evidencia de avance y las decisiones pendientes.
-- Las fuentes externas se enlazan en el requisito correspondiente. Las [prácticas de contexto](contexto.md) y la [política de publicación](../SECURITY.md) rigen el trabajo en este repositorio.
+Sections 1 and 2.1 record past experiments. Other sections describe requirements and proposed designs. P0, P1, and P2 set delivery priorities. The [implementation plan](implementation.md) tracks progress and the evidence needed to advance.
+
+For changes to this repository, use the [context maintenance guide](context.md), [contribution guidelines](../CONTRIBUTING.md), and [publication policy](../SECURITY.md).

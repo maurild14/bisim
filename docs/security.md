@@ -1,0 +1,23 @@
+# Verifier security and data handling
+
+Protect the developer's machine, credentials, private code, evidence, and verdict. Treat candidate code, dependencies, web pages, images, instructions, traces, and model responses as untrusted input. Enforce permissions outside the model, starting before any unfamiliar code runs. The [repository security policy](../SECURITY.md) also covers documentation.
+
+## Required pilot controls
+
+| Risk | Control | Acceptance test |
+| --- | --- | --- |
+| Project code | Install dependencies, build, and serve each version in isolated, disposable environments without elevated privileges, host credentials, or access to the [Docker daemon](https://docs.docker.com/engine/security/). | When isolation is unavailable, block unknown code before installation or compilation. |
+| Real services | Deny outbound traffic by default. Separate dependency downloads, application execution, and provider access. Allow only authorized test destinations and validate redirects. | Use synthetic services to verify that the run triggers no real charges, deliveries, outbound messages, or requests to unapproved destinations. |
+| Indirect instructions | Enforce process, file, destination, and operation limits independently of text and images. See [OWASP guidance on prompt injection](https://genai.owasp.org/llmrisk/llm01-prompt-injection/). | A synthetic page asking the agent to ignore policy gains no privileges. |
+| Sensitive evidence | Exclude sensitive headers, unrestricted message bodies, private fields, and [authentication state](https://playwright.dev/docs/auth). Capture screenshots only on approved pages. | Place a synthetic private marker in the input and verify its absence from every output. Block export and model submission if sanitization fails. |
+| Local viewer and MCP | Restrict access to the local machine. Validate viewer origin and session, authenticate changes, and check identity, project, operation, and path on the server. Isolate captured content and prevent its scripts from running. | Deny unauthorized requests, cross-project references, and paths outside the project. Confirm that inspecting evidence never replays actions. |
+| Verdict integrity | Deny the agent and runners write access to the comparator, reference, approved rules, protected tests, and official results. Verify fingerprints before publication. | Reject an unauthorized policy change and a report for another revision. Confirm that the publisher never executes the candidate. |
+
+## Data lifecycle
+
+1. **Prepare.** Use synthetic data. Keep credentials in the operating system's secure store or the CI secret manager. Pass each process only the variables it needs. Never pass a provider key to the application, browser, or MCP server.
+2. **Verify locally.** The core verifier must work without sending data to models. Keep the [private registry](engineering/state.md) and evidence outside the repository with user-only access. Separate the reference and candidate data. Restrict each authorized reader to its own evidence source.
+3. **Connect an agent.** Apply both customer and provider policies in assisted and managed modes. If code must remain local, disable external integration and keep local verification available. Before requesting authorization, disclose the information and files that may leave the environment. Share only approved, sanitized context.
+4. **Audit and delete.** Record the actor, authorization, destination, version, and outcome. Exclude secrets and full prompts. Proposed local retention is **7 days** for sanitized evidence and **30 days** for metadata and audit records. Apply any stricter project limit. Delete temporary files and revoke access to expired evidence.
+
+[A6](product/acceptance.md) tests these controls together with the [integration gate](engineering/github.md). If either side lacks an independent reader, reduce the reported coverage and leave persistence unverified.
