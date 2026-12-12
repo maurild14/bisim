@@ -16,7 +16,7 @@
 
 Center the content on both axes. Show the brand once, one sentence of up to eight words, and a single white primary button. Omit the navigation bar. Use **Pause background** to freeze the blue ASCII loop. **Open project** opens the revision and flow selector. **View example** opens a synthetic purchase without an account or repository access.
 
-On return, open the project's latest run. Select the Bisim mark to return home. Open history with Ctrl+K or ⌘K to find prior runs. A [PR status](../engineering/github.md) links to a separate, sanitized GitHub summary. Local browser sessions are private.
+On return, open the project's latest run, skipping temporary repair checks. Select the Bisim mark to return home. Open history with Ctrl+K or ⌘K to find prior runs. A [PR status](../engineering/github.md) links to a separate, sanitized GitHub summary. Local browser sessions are private.
 
 ## Views and actions
 
@@ -57,6 +57,8 @@ Repair is off by default. Use `bisim view --session codex`, `bisim view --sessio
 2. **Start Codex session** or **Start Claude Code session** opens a terminal in the project with the task. For a chat you already have open, choose **Use existing chat**, then **Copy task**. Paste it in the same project. If the terminal cannot open, copy the displayed task instead.
 3. Keep the viewer server running. **Stop attempt** closes submissions and stops verification. The terminal stays under your control. Closing the dialog leaves the attempt running. Reopen it from the original regression to follow progress or compare attempts.
 4. Inspect the diff, the original case and the required suite. Each run ID opens its report. **Apply patch** requires both checks to pass and a separate **Confirm apply**. This updates the matching working copy without committing or merging. If local edits conflict, **Save patch** downloads a separate file. **Discard** leaves local edits alone.
+
+**Repair check** in history identifies evidence from a temporary candidate copy. A passing check can remain in history after you discard the patch. Its comparison, report and offline export describe that copy. Open **Verification details** to find the original run. To verify the files on disk, start a fresh comparison after applying changes.
 
 The [browser tests](../../viewer/tests/repair.spec.mjs) simulate client handoff and verification with synthetic responses. They cover keyboard focus, read-only behavior, launch failure, disconnection, cancellation, conflict recovery and narrow displays. See [supervised repair](../agents/repair.md) for the execution boundary and limits.
 

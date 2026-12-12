@@ -63,6 +63,7 @@ export type Source = {
 };
 export type Run = {
   id: string;
+  repair?: boolean;
   state: string;
   stage: string;
   parent_id?: string | null;
@@ -84,6 +85,11 @@ export type Run = {
     first_difference?: Difference;
   } | null;
 };
+export const repairLabel = "Repair check · Temporary candidate copy";
+export const shortRevision = (source?: Source, size = 8) =>
+  source?.revision.startsWith("worktree:")
+    ? "Copy " + source.revision.slice(9, 17)
+    : (source?.revision.slice(0, size) ?? "—");
 export const title = (s: string) =>
   s.charAt(0).toUpperCase() + s.slice(1).replaceAll("_", " ");
 export const money = (n: number | null | undefined) =>

@@ -134,10 +134,10 @@ function App() {
       (info) => {
         if (!current) return;
         save(info);
-        if (!route)
-          location.replace(
-            "#" + (info.runs.length ? "run/" + info.runs[0].id : "home"),
-          );
+        if (!route) {
+          const latest = info.runs.find((run) => !run.repair);
+          location.replace(latest ? "#run/" + latest.id : "#home");
+        }
       },
       (e) => {
         if (current) fail(e.message);

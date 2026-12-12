@@ -31,7 +31,7 @@ export async function api<T>(op: string, data: unknown = {}): Promise<T> {
 export type Pins = Record<Side, string>;
 export type Summary = Pick<
   Run,
-  "id" | "state" | "stage" | "created_at" | "exit_code"
+  "id" | "repair" | "state" | "stage" | "created_at" | "exit_code"
 > & { flows: Flow[]; verdict: string | null };
 export type History = { project?: string; pins: Pins | null; runs: Summary[] };
 export const go = (path: string) => {

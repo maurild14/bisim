@@ -7,6 +7,8 @@ import {
   title,
   sides,
   money,
+  repairLabel,
+  shortRevision,
   type Case,
   type Run,
   type Evidence,
@@ -220,6 +222,7 @@ function RunReport({
   return (
     <main className="form report">
       <h1>Run report</h1>
+      {run.repair && <p>{repairLabel}</p>}
       <p>
         {summary} · <code>{run.id.slice(0, 8)}</code>
       </p>
@@ -259,15 +262,15 @@ function RunReport({
               <div key={s} className="spread">
                 <span>{title(s)}</span>
                 <code>
-                  {plan[s]?.revision.slice(0, 10)} ·{" "}
+                  {shortRevision(plan[s], 10)} ·{" "}
                   {plan[s]?.reader ? "SQLite" : "No reader"}
                 </code>
               </div>
             ),
         )}
         <details>
-          <summary>Reproduce</summary>
-          <code>{command(run)}</code>
+          <summary>{run.repair ? "Verification details" : "Reproduce"}</summary>
+          {!run.repair && <code>{command(run)}</code>}
           <p>
             Engine {plan.engine} · {plan.contract} · No exceptions
           </p>
@@ -282,7 +285,7 @@ function RunReport({
         </details>
       </div>
       <div className="actions">
-        {run.id !== "example" && plan.mode === "compare" && (
+        {run.id !== "example" && !run.repair && plan.mode === "compare" && (
           <Button
             variant={cases.length ? "outline" : "default"}
             disabled={busy}
@@ -306,7 +309,8 @@ function RunReport({
     </main>
   );
 }
-export function command({ plan }: Run) {
+export function command({ plan, repair }: Run) {
+  if (repair) return null;
   const args = ["bisim", plan.mode, "--reference", plan.reference.revision];
   if (plan.candidate)
     args.push(
@@ -354,7 +358,8 @@ export function Result({
     ["Export report", () => download("html")],
     ["Export JSON", () => download("json")],
   ];
-  if (!demo && run.plan.mode === "compare") menu.push(["Run again", repeat]);
+  const original = !demo && !run.repair && run.plan.mode === "compare";
+  if (original) menu.push(["Run again", repeat]);
   if (demo) menu.push(["Back to Bisim", () => go("home")]);
   if (flow && !item)
     return (
@@ -368,9 +373,8 @@ export function Result({
   const incomplete =
     run.state !== "finished" || !!run.result?.coverage?.unfinished.length;
   if (
-    !demo &&
+    original &&
     !incomplete &&
-    run.plan.mode === "compare" &&
     item?.verdict === "regression" &&
     item.first_difference
   )

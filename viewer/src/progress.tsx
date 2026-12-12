@@ -29,7 +29,7 @@ export function ProgressView({ run, stale }: { run: Run; stale: boolean }) {
           ? "Disconnected · Last known progress"
           : (descriptions[stage ?? flow] ?? title(run.stage))}
       </div>
-      <h1>Comparing checkout</h1>
+      <h1>{run.repair ? "Checking proposed patch" : "Comparing checkout"}</h1>
       <BorderBeam
         active={motion && show}
         theme="dark"
