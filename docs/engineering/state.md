@@ -14,6 +14,12 @@ The [project settings](../../bisim/project.py) use an absolute `BISIM_STATE_HOME
 - `bisim purge ID --confirm` removes a terminal result early. A purged or expired result cannot certify a pass. The same request key still returns that terminal record until metadata expires. Use a new key for a new request. Records created before this policy retain their original manual purge behavior. Exports, copies, filesystem snapshots, and backups require separate deletion. SQLite secure deletion does not promise forensic erasure on every storage device.
 - The local operator can inspect `Registry.history(run_id)` for fixed actor roles, engine versions, outcomes, destinations, and timestamps. The audit trail records registration, retries, state transitions, and instrumented evidence access. Audit entries expire after thirty days at the latest. No free-form request keys, prompts, evidence, paths, or credentials belong in this table.
 
+## Migration decisions
+
+The private `migrations` table links an approved [flow plan](../agents/migration.md) to at most one `mode=migration` run. A transaction reserves the run and its proposed contents together. Retrying the same submission reuses the check. Competing changes cannot overwrite it. The state advances from ready through checking and review to accepted or rejected. Discarding a ready plan also closes it.
+
+Reopen **Plan migration** for a pending decision. From history, open **Migration review** on an older case or report. A cancelled or interrupted run needs rejection and a new authorization. A rejected proposal loses its source and diff. An unused plan expires after seven days. Purging or expiring the linked evidence deletes the decision and proposal. Downloaded patches remain with the operator. [Shared queues](shared.md) have their own access, lease and deletion rules.
+
 ## Repair attempts
 
 The private `repairs` table stores a JSON history per parent run and failing flow. The [controller](../../bisim/repair.py) updates attempt state, authorization, fingerprint, proposed contents, diff and linked check IDs transactionally with audit events. An active attempt expires after twenty seconds without a heartbeat on the next access, or at the shared fifteen-minute deadline. Reopening the viewer preserves the attempt count. Stopping an attempt revokes the task while leaving the user's terminal open.

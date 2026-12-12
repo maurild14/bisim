@@ -29,6 +29,12 @@ On return, open the project's latest run, skipping temporary repair checks. Sele
 | V5 | Repair | Opt in to a signed-in client. Choose a file, inspect the task, compare attempts and review the verified patch before applying it locally. |
 | V6 | Report | Inspect revisions, coverage, exceptions, results, and reproduction steps. Export a sanitized report. Open an individual case from the run report. |
 
+## Plan a migration
+
+From **Open project**, select **Plan migration**. Choose Python with Flask or JavaScript with Next.js. Changing the flow updates the required check. The review dialog pins both commits and shows exactly which file the agent can propose changing. Turning off a reader leaves only a diagnostic run.
+
+After approval, **Check candidate** verifies the existing revision. **Copy task** hands an approved task to a project chat. Submitting a replacement starts both checks automatically. Open either result row for the evidence at Save, then choose **Migration review** to return. **Full patch** shows the proposed change with context. [Accept or reject the results](../agents/migration.md#decide-from-both-results) before opening a new plan. The local decision and candidate source stay out of exported reports.
+
 ## Connect an agent
 
 ![Connection dialog for an example store with a client selector and separate choices for the agent skill and local MCP server.](figures/integrations.png)

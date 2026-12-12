@@ -56,10 +56,12 @@ class ContextTests(unittest.TestCase):
             "bisim/cli.py",
             "runtime/reader.cjs",
             "examples/wholesale.json",
+            "examples/python-store/checkout.py",
+            "examples/python-store/templates/checkout.html",
             "tests/clients/package-lock.json",
         ):
             path = self.root / name
-            path.parent.mkdir(parents=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.touch()
             self.index.write_text(
                 f"[Plan](implementation.md)\n[Source](../{name})\n", encoding="utf-8"

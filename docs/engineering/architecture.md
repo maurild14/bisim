@@ -25,7 +25,13 @@ The [loopback server](../../bisim/viewer.py) serves a bundled React viewer and a
 
 Each observation includes a bounded semantic trace. The [disclosure filter](../../bisim/disclosure.py) checks records before release, omits project paths from plans, and validates queue metadata before display. Local audit entries and [expiry rules](state.md#current-local-storage) apply independently of browser sessions. The [GitHub advisory](github.md) uses the production coordinator on reviewed trees, validates the evidence in a separate job and isolates permission to publish a commit status.
 
-The remaining sections describe the broader P0 design.
+## Phase 5 implementation
+
+The [Flask adapter](../../bisim/source.py) archives one Python file and one template. [Startup](../../runtime/start.sh) selects the application using the frozen layout. The browser maps Save to **Place order** on Flask. Both implementations write the same SQLite columns, so the independent reader and comparator stay unchanged. The private run plan pins both directories, source hashes and the runtime image.
+
+The [migration controller](../../bisim/migration.py) binds the preview to one session, revision pair, flow, dependencies, readers and approved file. The detached worker reconstructs the exact proposal from the [registry](state.md#migration-decisions) and compares both checkouts. A reviewer can accept only after Bisim recomputes both cases from complete evidence. The CLI task has no decision operation.
+
+The separate [shared execution API](shared.md) accepts approved fixture names. A trusted coordinator checks identity, enqueues encrypted plans and evaluates observations returned by leased workers. It exposes no remote transport. The remaining sections describe the broader design.
 
 ## Responsibilities
 

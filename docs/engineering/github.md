@@ -78,6 +78,8 @@ To roll back, use a reviewed revert of the engine and policy on `main`. Launch t
 
 ## Shared execution in P2
 
+The [local shared checkout](shared.md) implements the queue, runner credentials, authorization, project limits, encrypted storage and expiring report access. It uses a caller-supplied sign-in verifier. Its tests use synthetic identities. Production identity integration and an independent isolation review are outstanding. The GitHub advisory continues to use the original reviewed Next.js fixtures.
+
 Separate the coordinator from the runner pool. Use a queue with expiring leases, transactional storage, and encrypted objects isolated by organization. Limit concurrency and spending per project. Require corporate sign-in, per-resource authorization on every query, a distinct identity for each runner, and short-lived links.
 
 Remote MCP requires HTTPS, audience validation, and the [protocol's security controls](https://modelcontextprotocol.io/docs/2026-07-28/tutorials/security/security_best_practices). Prevent indiscriminate credential forwarding across services. Require an independent review of isolation between organizations before offering remote execution.

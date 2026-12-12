@@ -21,11 +21,13 @@ Version 0.4 makes each side's lifecycle, actions, and data readers explicit. It 
 | 6 | [Claude Code](agents/claude-code.md) | How do CL1–CL3 limit configuration, tools, and sessions? |
 | 7 | [MCP server](agents/mcp.md) | What can a client request, and which protocol versions need testing? |
 | 8 | [Supervised repair](agents/repair.md) | How does R1–R5 govern a patch attempt? |
+| 8.1 | [Flow migration](agents/migration.md) | Who can authorize a candidate change and accept its results? |
 | 9 | [Behavioral comparison](engineering/comparison.md) | Which differences matter and how are exceptions approved? |
 | 10 | [Viewer](design/viewer.md) and [design system](design/system.md) | How do V1–V6, the implemented screens, and the visual rules fit together? |
 | 11 | [State and recovery](engineering/state.md) | What survives a disconnect, cancellation, or retry? |
 | 12 | [Security and data](security.md) | Which operations and disclosures must be blocked? |
 | 13 | [GitHub and rollout](engineering/github.md) | How do CI1–CI5 bind a result to the right revision? |
+| 13.1 | [Shared execution](engineering/shared.md) | How do local queues, runner leases and organization keys work? |
 | 14 | [Acceptance](product/acceptance.md) and [pilot measurements](product/measurements.md) | What are A1–A8, D1–D5, and the pilot thresholds? |
 | 15 | [Implementation](implementation.md) | Which five phases deliver the product and what decisions remain open? |
 | Appendix | [First connection](agents/connection.md) | How do we test each client on a clean machine? |

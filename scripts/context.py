@@ -79,6 +79,8 @@ def check_docs() -> None:
             "viewer/tests/*",
             "examples/*",
             "examples/store/**/*.js",
+            "examples/python-store/checkout.py",
+            "examples/python-store/templates/checkout.html",
         )
         for path in ROOT.glob(pattern)
         if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(ROOT)

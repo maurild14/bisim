@@ -15,7 +15,7 @@ Use a full Git clone and activate a fresh Python 3.10+ virtual environment. The 
 
 ```sh
 python -I scripts/context.py
-python -m pip install ".[agents]"
+python -m pip install ".[agents,shared]"
 python -m unittest discover -s tests -v
 git diff --check
 git diff --cached --check
@@ -58,6 +58,19 @@ BISIM_ADVISORY_E2E=1 python -m unittest discover -s tests -p test_advisory.py -k
 ```
 
 For benchmark changes, follow the [measurement plan](docs/product/measurements.md). Review the [viewer lockfile](viewer/package-lock.json) with its manifest and build script. Keep screenshots synthetic, remove metadata, and exclude session links, profiles and traces.
+
+## Test flow migration
+
+Use the [built viewer](#test-the-viewer), installed verifier with the agents and shared extras, full Git history and a freshly rebuilt checkout image. Run these commands from the repository root. For PowerShell use the environment variable pattern under [native clients](#test-native-clients).
+
+```sh
+BISIM_E2E=1 python -m unittest discover -s tests -p test_python_store.py -v
+BISIM_E2E=1 python -m unittest discover -s tests -p test_migration.py -v
+BISIM_MIGRATION_E2E=1 npm test --prefix viewer -- --grep "live migration"
+BISIM_SHARED_E2E=1 python -m unittest discover -s tests -p test_shared.py -k historical -v
+```
+
+The [cross-language suite](tests/test_python_store.py) compares the original Pages checkout to a Flask rewrite. The [migration suite](tests/test_migration.py) exercises the permission boundary, stale plans, expiry, concurrent requests and recovery. The [browser tests](viewer/tests/migration.spec.mjs) submit two scripted edits over the real CLI in disposable clones, inspect the dependent flow, reload, decide and check the downloaded patch. A third run disables a required reader. Neither an AI account nor a provider key is needed. The [shared test](docs/engineering/shared.md) uses simulated sign-in under one OS account. Keep remote execution off.
 
 ## Test native clients
 
