@@ -65,7 +65,17 @@ def check_docs() -> None:
     # Match relative names exactly even on case-insensitive filesystems.
     files = {
         path.relative_to(ROOT).as_posix(): path
-        for pattern in ("*", "docs/**/*", ".github/**/*", "scripts/*", "tests/*")
+        for pattern in (
+            "*",
+            "docs/**/*",
+            ".github/**/*",
+            "scripts/*",
+            "tests/*",
+            "bisim/*.py",
+            "runtime/*",
+            "examples/*",
+            "examples/store/**/*.js",
+        )
         for path in ROOT.glob(pattern)
         if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(ROOT)
     }

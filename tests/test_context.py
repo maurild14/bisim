@@ -51,6 +51,18 @@ class ContextTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn(error, result.stderr)
 
+    def test_links_can_point_to_runtime_source_and_examples(self):
+        for name in ("bisim/cli.py", "runtime/reader.cjs", "examples/wholesale.json"):
+            path = self.root / name
+            path.parent.mkdir()
+            path.touch()
+            self.index.write_text(
+                f"[Plan](implementation.md)\n[Source](../{name})\n", encoding="utf-8"
+            )
+            self.check()
+            path.unlink()
+            self.check(error="broken local link")
+
     def test_sync_preserves_exact_bytes_and_skips_rewrites(self):
         self.source.write_bytes(GUIDE.replace("\n", "\r\n").encode())
         self.check(error="--sync")
