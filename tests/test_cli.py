@@ -54,6 +54,11 @@ class CliTests(unittest.TestCase):
                 error = self.invoke(*args, code=3)
                 self.assertNotIn("private-value", str(error))
 
+    def test_writes_and_deletion_require_explicit_flags(self):
+        self.invoke("init", "--reference", "HEAD", "--w", code=3)
+        self.invoke("purge", "bogus", "--conf", code=3)
+        self.assertFalse(self.home.exists())
+
     def test_missing_isolation_blocks_execution(self):
         self.env["DOCKER_HOST"] = "tcp://invalid.invalid:1"
         self.invoke("compare", "--reference", "HEAD", code=3)

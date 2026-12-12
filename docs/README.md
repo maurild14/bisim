@@ -2,7 +2,7 @@
 
 **PRD 0.4 · December 12, 2026** · Product, design, engineering, and security
 
-A team chooses a target technology and the operations it must preserve. A developer or agent rewrites the candidate. Bisim will verify those operations against approved rules on both versions. The same decision must reach the CLI, viewer, agents, and CI.
+A team chooses a target technology and the operations it must preserve. A developer or agent rewrites the candidate. Bisim checks those operations against agreed rules on both versions. The same decision must reach the CLI, viewer, agents, and CI.
 
 Version 0.4 makes each side's lifecycle, actions, and data readers explicit. It adds a cross-language trial, an acceptance test for each advertised stack combination, and a team-approved migration plan per flow in P2.
 

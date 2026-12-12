@@ -28,6 +28,10 @@ from .source import ConfigurationError, project_root
 
 
 class Parser(argparse.ArgumentParser):
+    def __init__(self, *args, **kwargs):
+        # Apply to subcommands too. Never abbreviate --write or --confirm.
+        super().__init__(*args, allow_abbrev=False, **kwargs)
+
     def error(self, message):
         # argparse normally echoes arbitrary (and possibly sensitive) inputs.
         raise ConfigurationError("Invalid arguments. Run bisim --help for usage.")
@@ -38,7 +42,6 @@ def parser() -> Parser:
         prog="bisim",
         description="Compare two revisions of a supported checkout.",
         epilog="Add --json for one structured response. Terminal output never uses color.",
-        allow_abbrev=False,
     )
     cli.add_argument("--version", action="version", version=f"bisim {__version__}")
     cli.add_argument("--project", type=Path, default=Path.cwd(), help="Git checkout to verify")
