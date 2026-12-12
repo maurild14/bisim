@@ -7,7 +7,7 @@ import subprocess
 import sys
 from contextlib import nullcontext
 from pathlib import Path
-from threading import Thread
+from threading import Thread, Timer
 
 from .source import ConfigurationError
 
@@ -99,6 +99,66 @@ def _signed_in(binary, provider, root, env):
         and fields.get("authMethod") == "claude.ai"
         and fields.get("apiProvider", "firstParty") == "firstParty"
     )
+
+
+def _model_flags(result):
+    models = result.get("data") if isinstance(result, dict) else None
+    for item in models if isinstance(models, list) else []:
+        if not isinstance(item, dict) or item.get("isDefault") is not True:
+            continue
+        model = item.get("model")
+        if not isinstance(model, str) or not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._-]{0,95}", model
+        ):
+            continue
+        flags = ["--model", model]
+        effort = item.get("defaultReasoningEffort")
+        if effort in ("minimal", "low", "medium", "high", "xhigh"):
+            flags += ["-c", f"model_reasoning_effort='{effort}'"]
+        return flags
+    raise ConfigurationError("No default Codex model available for this account.")
+
+
+def _codex_default(binary, root, env, permission=nullcontext):
+    """Ask the native client for its signed-in default without creating a conversation."""
+    command = [binary, "app-server", "-c", "model_provider='openai'"]
+    # Stop can revoke the attempt during login. Hold the lock only for spawning.
+    with permission():
+        process = subprocess.Popen(
+            command,
+            cwd=root,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+    with process as client:
+        timer = Timer(6, client.kill)
+        timer.start()
+
+        def send(**item):
+            client.stdin.write((json.dumps(item) + "\n").encode())
+            client.stdin.flush()
+
+        def request(index, method, **params):
+            send(id=index, method=method, params=params)
+            for line in client.stdout:
+                result = json.loads(line)
+                if isinstance(result, dict) and result.get("id") == index:
+                    return result.get("result")
+            return None
+
+        try:
+            if not request(1, "initialize", clientInfo={"name": "bisim", "version": "1"}):
+                raise ConfigurationError("Codex model lookup unavailable.")
+            send(method="initialized", params={})
+            return _model_flags(request(2, "model/list"))
+        finally:
+            try:
+                client.stdin.close()
+                client.wait()
+            finally:
+                timer.cancel()
 
 
 def _terminal(root, env):
@@ -194,9 +254,13 @@ def launch_session(
         if not _signed_in(binary, provider, root, env):
             raise ConfigurationError("Sign in with ChatGPT or Claude.ai in the selected client.")
         # Use the built-in provider for this launch even if Codex has a custom default.
-        flags = ["-c", "model_provider='openai'"] if provider == "codex" else []
-        if provider == "codex" and proposal:
-            flags.extend(["-c", proposal_config(root, *proposal)])
+        flags = []
+        if provider == "codex":
+            flags.extend(["-c", "model_provider='openai'"])
+            flags.extend(_codex_default(binary, root, env, permission))
+            flags.extend(["--sandbox", "read-only", "--ask-for-approval", "on-request"])
+            if proposal:
+                flags.extend(["-c", proposal_config(root, *proposal)])
         command = [binary, *flags, prompt]
         tab = _windows_tab(root, provider, env, command)
         # A login check can take seconds. Serialize the actual launch with Stop.

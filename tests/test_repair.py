@@ -182,6 +182,27 @@ class RepairTests(Project):
         with self.assertRaises(ConfigurationError):
             self.proposal(key, self.change)
 
+    def test_stop_during_model_lookup_prevents_opening_a_terminal(self):
+        key = self.start(launch=True)
+
+        def lookup(*args):
+            self.request("repairstop", attempt=key)
+            return ["--model", "account-default"]
+
+        with (
+            patch("bisim.session._executable", return_value="synthetic"),
+            patch("bisim.session._terminal", return_value=([], {})),
+            patch("bisim.session._signed_in", return_value=True),
+            patch("bisim.session._codex_default", side_effect=lookup) as default,
+            patch("bisim.session.subprocess.Popen") as spawn,
+        ):
+            self.workers.pop().run()
+        default.assert_called_once()
+        spawn.assert_not_called()
+        item = self.request("repairs")["attempts"][0]
+        self.assertFalse(item["launched"])
+        self.assertIn("revoked", item["reason"])
+
     def test_codex_tools_bind_one_launched_task_and_respect_revocation(self):
         from test_protocol import META, message
 
