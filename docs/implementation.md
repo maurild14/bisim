@@ -1,6 +1,6 @@
 # Implementation in five phases
 
-**Current status** · Specification and repository setup. Phase 1 has not started. Check an item only after linking a reviewed change and reproducible, sanitized evidence. Keep private run records outside the repository.
+**Current status** · Phase 1 runs from source on the bundled store. [Reproduce the results](quickstart.md) or inspect the [passing Linux CI run](https://github.com/maurild14/bisim/actions/runs/48931047182). Phase 2 is next. Keep private run records outside the repository.
 
 | Phase | Delivery | Exit criterion |
 | --- | --- | --- |
@@ -14,15 +14,15 @@
 
 ### End-to-end verification · Platform and quality
 
-**First task.** Choose two real revisions of a store and agree on the [wholesale checkout contract](engineering/comparison.md) with the rule owner. Start with the [Next.js pilot](product/pilot.md). The first failure should read **Save · expected USD 90 · stored USD 100** even if the screenshots match.
+The [Next.js pilot](product/pilot.md) uses the [published checkout contract](engineering/comparison.md) for synthetic orders. The Pages Router reference is `4968138`. The App Router candidate `1c9ef49` loses the discount and `bf82756` creates a duplicate order. Both defects survive a screenshot comparison.
 
-- [ ] Resolve the [pilot decisions](#open-decisions). Fix the synthetic order, retail control, and independent readers. Verify [isolation](security.md) before running external code.
-- [ ] Declare each version's preparation, startup, readiness, reset, and shutdown separately. Map each business action to that version's UI or HTTP operation. Normalize reader output before comparison. Keep the comparator independent of the application stack.
-- [ ] Connect the [coordinator, two runners, and test controller](engineering/architecture.md) with Chromium and Playwright. Reset each side independently and run the reference twice from clean data. Stop for review if it is unstable or violates the rules.
-- [ ] Build [CLI operations C1, C2, and C4–C7](engineering/cli.md) for the initial workflow. Store the plan, results, and sanitized evidence. Separate [operational state, verdict, and coverage](engineering/state.md). Leave the graphical viewer for Phase 3.
-- [ ] Exercise the wrong amount, duplicate order, display-only patch, true fix, retail control, allowed DOM change, ambiguous locator, and missing required reader on either side.
+- [x] Run the [synthetic wholesale and retail orders](quickstart.md#a3-and-a4-results) on Windows and Linux hosts with local Linux containers. Check [isolation](security.md#phase-1-boundary) before loading each plan.
+- [x] Resolve each [store layout and lifecycle](../bisim/source.py), map the save action, and normalize [stored rows](../runtime/reader.cjs) for a [stack-independent comparator](../bisim/comparison.py).
+- [x] Connect the [coordinator, isolated runners, and Chromium controller](engineering/architecture.md#phase-1-implementation). Run two fresh references per flow and [withhold unstable cases](../tests/test_coordinator.py).
+- [x] Implement the initial [C1, C2, and C4–C7 commands](engineering/cli.md#available-commands) with [private records](engineering/state.md#current-local-storage). Keep state, verdict, and coverage separate. Captures require independent review.
+- [x] Exercise the wrong amount, duplicate, display-only patch, true fix, retail control, allowed DOM change, ambiguous locator, and both missing-reader cases in the [acceptance suite](../tests/test_pilot.py).
 
-**Exit.** Demonstrate both persisted defects from the CLI on the two real revisions without an AI provider. Attach reproducible results for [A3 and A4](product/acceptance.md#delivery-tests) and report remaining gaps. The historical cross-language trial does not satisfy this gate.
+**Exit evidence.** The [verified change](https://github.com/maurild14/bisim/commit/e7e24712f2413fda6a3fae209640b154841925d1) passed [A3 and A4](product/acceptance.md#delivery-tests) through the CLI without an AI provider. This establishes the Phase 1 behavior for the purpose-built store. External adoption still requires a human rule owner, authorized readers, and approval of the execution environment. The historical cross-language trial remains separate.
 
 ## Phase 2
 
@@ -80,7 +80,7 @@
 
 | When | Decision | Until resolved |
 | --- | --- | --- |
-| Before pilot execution | Choose store repository and revisions, rule owner, authorized reader for each side, target operating systems, and isolation profile. | Block unknown code without isolation. Missing readers reduce coverage and leave persistence unverified. |
+| Before an external pilot | Identify the adopting store and revisions. Obtain the rule owner's approval for the contract, both readers, operating systems, and isolation profile. | Block unknown code without isolation. Missing readers reduce coverage and leave persistence unverified. |
 | Before measurement | Fix the reference machine, browser versions, and test suite. | Keep historical experiments separate from pilot results. |
-| During P0 | Check availability of the proposed executable name and validate CLI syntax. | Refer to operations by C1–C7. |
+| Before a public package release | Confirm distribution name availability and the supported host matrix. | Install from this repository. The local executable is `bisim`. |
 | Before P1 | Agree on authorized providers, retention, spending limits, and editable files. | Keep managed repair disabled. |
