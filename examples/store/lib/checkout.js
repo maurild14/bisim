@@ -1,3 +1,5 @@
+"use client";
+
 import { useEffect, useState } from "react";
 import { item, quote, tiers } from "./catalog";
 
@@ -7,6 +9,7 @@ const money = cents => dollars.format(cents / 100);
 export default function Checkout() {
   const [ready, setReady] = useState(false);
   const [tier, setTier] = useState(null);
+  const [draft, setDraft] = useState({ tier: "Retail" });
   const [step, setStep] = useState("Checkout");
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -15,13 +18,23 @@ export default function Checkout() {
   // Let the browser act on the controls only after React attaches handlers.
   useEffect(() => setReady(true), []);
 
+  function choose(option) {
+    setTier(option);
+    setDraft({ tier: option });
+  }
+
+  function back() {
+    setDraft({ tier: "Retail" });
+    setStep("Checkout");
+  }
+
   async function save() {
     setSaving(true);
     try {
       const response = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tier }),
+        body: JSON.stringify(draft),
       });
       if (response.status === 201) setStep("Order confirmed");
       else setFailed(true);
@@ -41,7 +54,7 @@ export default function Checkout() {
         <div role="group" aria-label="Customer type">
           {tiers.map(option => (
             <button key={option} disabled={!ready} aria-pressed={tier === option}
-              onClick={() => setTier(option)}>
+              onClick={() => choose(option)}>
               {option}
             </button>
           ))}
@@ -52,7 +65,10 @@ export default function Checkout() {
         {discount > 0 && (
           <div><dt>Wholesale discount (10%)</dt><dd>−{money(discount)}</dd></div>
         )}
-        <div className="total"><dt>Total</dt><dd data-testid="total">{money(total)}</dd></div>
+        <div className="total">
+          <dt>Total</dt>
+          <dd data-testid="total"><data value={quote(draft.tier).total}>{money(total)}</data></dd>
+        </div>
       </dl>
       {step === "Checkout" && (
         <button className="primary" disabled={!tier} onClick={() => setStep("Review order")}>
@@ -61,9 +77,9 @@ export default function Checkout() {
       )}
       {step === "Review order" && !failed && (
         <footer>
-          <button disabled={saving} onClick={() => setStep("Checkout")}>Back</button>
+          <button disabled={saving} onClick={back}>Back</button>
           <button className="primary" disabled={saving} onClick={save}>
-            {saving ? "Saving…" : "Save"}
+            {saving ? "Saving…" : "Confirm purchase"}
           </button>
         </footer>
       )}
