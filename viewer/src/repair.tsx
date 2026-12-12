@@ -9,7 +9,7 @@ import {
   Square,
 } from "lucide-react";
 import { api, go, Offline, useAction } from "./api";
-import { money, title, type Case, type Run } from "./model";
+import { money, shortRevision, title, type Case, type Run } from "./model";
 import { Modal, Busy, Alert } from "./parts";
 import { Button, Selector } from "./ui";
 
@@ -117,9 +117,6 @@ function Authorize({
     });
   }
   const candidate = run.plan.candidate!.revision;
-  const revision = candidate.startsWith("worktree:")
-    ? "Copy " + candidate.slice(9, 17)
-    : candidate.slice(0, 8);
   return (
     <fieldset disabled={busy}>
       {state.providers.length > 1 ? (
@@ -138,7 +135,8 @@ function Authorize({
         <div>
           Revisions
           <code>
-            {run.plan.reference.revision.slice(0, 8)} → {revision}
+            {shortRevision(run.plan.reference)} →{" "}
+            {shortRevision(run.plan.candidate)}
           </code>
         </div>
         <label>
@@ -154,9 +152,20 @@ function Authorize({
         </label>
         <details>
           <summary>
-            {names[provider]} receives the failure and file
+            Session details
             <ChevronDown />
           </summary>
+          <p>
+            Attempt {state.attempts.length + 1} of 3 ·{" "}
+            {preview
+              ? Math.ceil(preview.remaining_seconds / 60) + " min left"
+              : "15 min total"}{" "}
+            · Your plan applies
+          </p>
+          <p className="hint">
+            {names[provider]} receives the failure and selected file. The
+            signed-in CLI can read other files in this project.
+          </p>
           {preview && (
             <>
               <pre>{JSON.stringify(preview.failure, null, 2)}</pre>
@@ -174,18 +183,10 @@ function Authorize({
         </details>
       </div>
       <p className="hint">
-        Attempt {state.attempts.length + 1} of 3 ·{" "}
-        {preview
-          ? Math.ceil(preview.remaining_seconds / 60) + " min left"
-          : "15 min total"}{" "}
-        · Your plan applies
-      </p>
-      <p className="hint">
-        The signed-in CLI opens in this project and can read project files.
         {candidate.startsWith("worktree:")
-          ? " Use a private copy of pending edits."
-          : ""}{" "}
-        Applying changes requires your approval.
+          ? "Uses a private copy of pending edits"
+          : "Opens in this project"}{" "}
+        · Review before apply
       </p>
       <Button className="full" disabled={!preview} onClick={() => start(true)}>
         <Busy active={busy} />

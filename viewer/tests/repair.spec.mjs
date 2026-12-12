@@ -149,8 +149,17 @@ test("keyboard authorization binds client and file before a separate patch confi
   await page.keyboard.press("Tab");
   await expect(page.getByRole("combobox")).toBeFocused();
   await page.keyboard.press("Tab");
+  await expect(dialog(page).getByText("Session details")).toBeFocused();
+  const limits = dialog(page).getByText(/Attempt 1 of 3/);
+  await expect(limits).toBeHidden();
+  await expect(
+    dialog(page).getByText("Opens in this project · Review before apply"),
+  ).toBeVisible();
   await expect(authorize).toBeEnabled();
   await page.keyboard.press("Enter");
+  await expect(limits).toBeVisible();
+  await expect(limits).toContainText("15 min left");
+  await expect(dialog(page).getByText(/can read other files/)).toBeVisible();
   await expect(dialog(page)).toContainText(preview.source);
   await check(page);
   expect(calls.every(([op]) => ["repairs", "repairpreview"].includes(op))).toBe(
