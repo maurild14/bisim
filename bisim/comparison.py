@@ -11,7 +11,12 @@ import re
 
 _TOTALS = {"wholesale": 9000, "retail": 10000}
 _ISSUES = {
-    "ambiguous", "unavailable", "missing_reader", "invalid_evidence", "timeout", "cancelled",
+    "ambiguous",
+    "unavailable",
+    "missing_reader",
+    "invalid_evidence",
+    "timeout",
+    "cancelled",
 }
 _MANDATORY = ("review", "confirmation", "orders")
 _CURRENCY = "USD"

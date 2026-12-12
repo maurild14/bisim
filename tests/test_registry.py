@@ -148,6 +148,49 @@ class RegistryTests(unittest.TestCase):
                 self.assertEqual(row["result"], result if verdict == "inconclusive" else None)
                 self.assertTrue(self.registry.cancelled(run_id))
 
+    def test_cancelled_run_keeps_a_confirmed_regression_and_unfinished_work(self):
+        run_id = self.enqueue()
+        self.registry.claim(run_id)
+        self.registry.cancel(run_id)
+        result = {
+            "verdict": "regression",
+            "first_difference": {"step": "Save", "expected": 9000, "actual": 10000},
+            "coverage": {"complete": False, "unfinished": ["retail"]},
+        }
+        row = self.registry.finish(run_id, result, 5)
+        self.assertEqual(row["state"], "cancelled")
+        self.assertEqual(row["exit_code"], 5)
+        self.assertEqual(row["result"], result)
+
+    def test_purge_rejects_queue_and_active_run_even_during_cancellation(self):
+        queued = self.enqueue()
+        with self.assertRaises(RegistryError):
+            self.registry.purge(queued)
+        self.assertTrue(self.registry.claim(queued))
+        self.registry.cancel(queued)
+        with self.assertRaises(RegistryError):
+            self.registry.purge(queued)
+        self.assertEqual(self.registry.get(queued)["state"], "running")
+
+    def test_purge_erases_result_without_reopening_run_or_request_key(self):
+        row, _ = self.registry.register(self.plan, "request")
+        run_id = row["id"]
+        self.registry.claim(run_id)
+        result = {"verdict": "pass", "evidence": "synthetic-marker"}
+        final = self.registry.finish(run_id, result, 0)
+        purged = self.registry.purge(run_id)
+        self.assertEqual(purged["state"], "purged")
+        self.assertEqual(purged["exit_code"], 2)
+        self.assertIsNone(purged["result"])
+        self.assertEqual(purged["finished_at"], final["finished_at"])
+        self.assertEqual(purged["plan"], self.plan)
+        client = Registry(self.root)
+        self.assertEqual(client.list_runs(), [purged])
+        self.assertEqual(client.purge(run_id), purged)
+        self.assertEqual(client.register(self.plan, "request"), (purged, False))
+        self.assertFalse(client.claim(run_id))
+        self.assertEqual(client.finish(run_id, result, 0), purged)
+
     def test_invalid_result_cannot_publish_a_partial_record(self):
         run_id = self.enqueue()
         self.registry.claim(run_id)

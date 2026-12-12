@@ -182,7 +182,7 @@ class Registry:
                 state = "cancelled"
                 # Only a cancellation report may survive a race with the worker.
                 encoded = None
-                if exit_code == 5 and result.get("verdict") in (None, "inconclusive"):
+                if exit_code == 5 and result.get("verdict") in (None, "inconclusive", "regression"):
                     encoded = _encode(result)
                 exit_code = 5
             else:
@@ -213,3 +213,19 @@ class Registry:
 
     def cancelled(self, run_id: str) -> bool:
         return self.get(run_id)["cancel_requested"]
+
+    def purge(self, run_id: str) -> dict:
+        """Erase evidence and retain the plan and request key for safe retries."""
+        with self._transaction() as (db, now):
+            row = _get(db, run_id)
+            if row["exit_code"] is None:
+                raise RegistryError("Wait for the run to finish before deleting its evidence.")
+            if row["state"] == "purged":
+                return row
+            db.execute("PRAGMA secure_delete = ON")
+            db.execute(
+                """UPDATE runs SET state = 'purged', stage = 'purged', result = NULL,
+                       exit_code = 2, updated_at = ? WHERE id = ?""",
+                (now, run_id),
+            )
+            return _get(db, run_id)

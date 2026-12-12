@@ -34,9 +34,15 @@ class CheckoutTests(unittest.TestCase):
         result = wholesale(candidate)
         self.assertIs(result["screenshots_match"], True)
         self.assertEqual(result["verdict"], "regression")
-        self.assertEqual(result["first_difference"], {
-            "step": "Save", "field": "amount", "expected": 9000, "actual": 10000,
-        })
+        self.assertEqual(
+            result["first_difference"],
+            {
+                "step": "Save",
+                "field": "amount",
+                "expected": 9000,
+                "actual": 10000,
+            },
+        )
         self.assertTrue(result["coverage"]["complete"])
         self.assertEqual(result["evidence"]["candidate"], candidate)
 
@@ -47,9 +53,15 @@ class CheckoutTests(unittest.TestCase):
                 candidate["orders"] *= count
                 result = wholesale(candidate)
                 self.assertEqual(result["verdict"], "regression")
-                self.assertEqual(result["first_difference"], {
-                    "step": "Save", "field": "count", "expected": 1, "actual": count,
-                })
+                self.assertEqual(
+                    result["first_difference"],
+                    {
+                        "step": "Save",
+                        "field": "count",
+                        "expected": 1,
+                        "actual": count,
+                    },
+                )
                 self.assertEqual(len(result["evidence"]["candidate"]["orders"]), count)
 
     def test_true_fix_and_retail_control(self):
@@ -78,9 +90,15 @@ class CheckoutTests(unittest.TestCase):
         for review, step, field in ((9999, "Review", "review"), (9000, "Save", "confirmation")):
             with self.subTest(field=field):
                 result = wholesale(checkout(review=review, confirmation=9999, orders=[]))
-                self.assertEqual(result["first_difference"], {
-                    "step": step, "field": field, "expected": 9000, "actual": 9999,
-                })
+                self.assertEqual(
+                    result["first_difference"],
+                    {
+                        "step": step,
+                        "field": field,
+                        "expected": 9000,
+                        "actual": 9999,
+                    },
+                )
 
     def test_interrupted_or_ambiguous_steps_cannot_pass(self):
         for issue in ("ambiguous", "unavailable", "timeout", "cancelled", "invalid_evidence"):
@@ -159,7 +177,9 @@ class ReferenceTests(unittest.TestCase):
 class EvidenceTests(unittest.TestCase):
     def test_currency_item_and_quantity_are_required(self):
         for field, value, safe in (
-            ("currency", "EUR", False), ("sku", "SKU-02", False), ("quantity", 2, 2),
+            ("currency", "EUR", False),
+            ("sku", "SKU-02", False),
+            ("quantity", 2, 2),
         ):
             with self.subTest(field=field):
                 candidate = checkout()
@@ -193,8 +213,14 @@ class EvidenceTests(unittest.TestCase):
 
     def test_missing_or_malformed_fields_cannot_certify_a_result(self):
         for candidate in (
-            {}, [], checkout(orders={}), checkout(orders=[None]), checkout(orders=[{}]),
-            checkout(issue=[]), checkout(issue="matched"), checkout(issue="not_run"),
+            {},
+            [],
+            checkout(orders={}),
+            checkout(orders=[None]),
+            checkout(orders=[{}]),
+            checkout(issue=[]),
+            checkout(issue="matched"),
+            checkout(issue="not_run"),
         ):
             with self.subTest(candidate=candidate):
                 result = wholesale(candidate)
