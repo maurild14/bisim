@@ -3,7 +3,6 @@
 import hashlib
 import json
 import re
-import subprocess
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -12,9 +11,10 @@ from tempfile import TemporaryDirectory
 from bisim import __version__
 from bisim.comparison import compare
 from bisim.coordinator import FLOWS, execute
+from bisim.disclosure import public_report
 from bisim.project import CONTRACT, DEFAULT_STORE, STEPS, make_plan
 from bisim.registry import Registry
-from bisim.source import Snapshot, snapshot
+from bisim.source import Snapshot, _git, snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 # Reviewed Git trees point to immutable, local copies in the trusted history.
@@ -68,16 +68,11 @@ def canonical(value) -> str:
 
 
 def object_id(revision: str) -> str:
-    output = subprocess.check_output(
-        ["git", "--no-replace-objects", "rev-parse", "--verify", "--end-of-options", revision],
-        cwd=ROOT,
-        stderr=subprocess.DEVNULL,
-        timeout=15,
-        text=True,
-    )
-    return sha(output.strip())
+    output = _git(ROOT, "rev-parse", "--verify", "--end-of-options", revision)
+    return sha(output.decode("ascii").strip())
 
 
+@lru_cache(maxsize=32)
 def store_tree(revision: str) -> str:
     return object_id(f"{sha(revision)}:{DEFAULT_STORE}")
 
@@ -158,7 +153,7 @@ def verify(approval: Approval, runner, image: str) -> dict:
         row, _ = registry.register(plan)
         row = execute(registry, row["id"], approval.stores, runner)
     require(row["state"] == "finished" and row["plan"] == plan)
-    result = row["result"]
+    result = public_report(row)["result"]
     require(row["exit_code"] == {"pass": 0, "regression": 1, "inconclusive": 2}[result["verdict"]])
     require(not result["coverage"]["omitted"] and not result["coverage"]["unfinished"])
     proof = _proof(approval.manifest, image, result)

@@ -1,0 +1,112 @@
+name: Checkout advisory
+run-name: ${{ github.event_name == 'pull_request_target' && format('Checkout PR {0} at {1}', github.event.number, github.event.pull_request.head.sha) || 'Historical checkout' }}
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      reference:
+        description: Full reference commit from the reviewed pilot history
+        type: string
+        required: true
+        default: '4968138589ce6ce2147d1168fc5ed8fe22587bc8'
+      candidate:
+        description: Full candidate commit from the reviewed pilot history
+        type: string
+        required: true
+        default: '994423313e840a6bf1331ee2197fb993ae1cd762'
+
+permissions: {}
+concurrency:
+  group: bisim-advisory-${{ github.event.number || github.run_id }}
+  cancel-in-progress: true
+
+# Never check out a PR head or install its dependencies. Resolve the head's Git
+# tree through metadata, then run only a reviewed copy in trusted history.
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    outputs:
+      previous: ${{ steps.plan.outputs.previous }}
+      image: ${{ steps.build.outputs.image }}
+      proof: ${{ steps.compare.outputs.proof }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Bind the exact change to reviewed store trees
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -m scripts.github_advisory prepare
+      - name: Build the trusted runtime
+        if: steps.plan.outputs.previous == ''
+        id: build
+        run: |
+          docker build -t bisim-checkout:1 runtime
+          echo "image=$(docker image inspect --format '{{.Id}}' bisim-checkout:1)" >> "$GITHUB_OUTPUT"
+      - name: Compare both mandatory checkout flows
+        if: steps.plan.outputs.previous == ''
+        id: compare
+        env:
+          TREE: ${{ steps.plan.outputs.tree }}
+          IMAGE: ${{ steps.build.outputs.image }}
+        run: python3 -m scripts.github_advisory verify
+
+  report:
+    name: Validate checkout evidence
+    if: always()
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+    steps:
+      - name: Refuse untrusted workflow branches
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Recompute verdict and recheck live revisions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFY_JOB: ${{ needs.verify.result }}
+          IMAGE: ${{ needs.verify.outputs.image }}
+          PROOF: ${{ needs.verify.outputs.proof }}
+          PREVIOUS: ${{ needs.verify.outputs.previous }}
+        run: python3 -m scripts.github_advisory report
+
+  status:
+    name: Publish advisory status
+    if: always() && github.event_name == 'pull_request_target' && github.ref == 'refs/heads/main'
+    needs: report
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Publish only for an unchanged open pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT_JOB: ${{ needs.report.result }}
+        run: python3 -m scripts.github_advisory status
