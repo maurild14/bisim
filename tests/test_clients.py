@@ -135,6 +135,35 @@ class ClientTests(unittest.TestCase):
                 return process, report
         self.fail("The client could not discover the worker.")
 
+    def incompatible(self, client, engine):
+        # Exercise the installed server with an unsupported request before
+        # allowing real clients to negotiate their own protocol revisions.
+        request = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "_meta": {
+                    "io.modelcontextprotocol/protocolVersion": "2099-01-01",
+                    "io.modelcontextprotocol/clientCapabilities": {},
+                },
+                "name": "start_comparison",
+                "arguments": {"flows": ["wholesale"], "request_id": "incompatible"},
+            },
+        }
+        proc = subprocess.run(
+            [self.exe, "mcp", "--client", client, "--engine", engine],
+            input=json.dumps(request).encode() + b"\n",
+            env=self.env,
+            cwd=self.root,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0)
+        self.assertEqual(json.loads(proc.stdout)["error"]["code"], -32022)
+        self.assertEqual(self.call("list")["runs"], [])
+
     def scenario(self, client, session):
         def tool(name, **args):
             found, value = session(self.root, self.env, name, args)
@@ -157,6 +186,7 @@ class ClientTests(unittest.TestCase):
         self.assertTrue(report["verified_call"])
         self.assertTrue(report["skill_installed"])
         self.assertTrue(report["client_version"])
+        self.incompatible(client, report["engine"])
         capabilities = tool("get_capabilities")
         self.assertEqual(sorted(capabilities["permissions"]), report["tools"])
         self.assertEqual(len(tool("list_flows")["flows"]), 2)
@@ -208,11 +238,47 @@ class ClientTests(unittest.TestCase):
         tools, withheld = session(self.root, self.env, "get_status", {"run_id": first})
         self.assertFalse(tools)
         self.assertNotIn("first_difference", withheld)
+
+        # Change the migration under review. A new grant starts with no agent
+        # history, while the operator retains access to the first comparison.
+        fixed = client == "codex"
+        candidate = "9944233" if fixed else "bf82756"
+        self.call("init", "--reference", REFERENCE, "--candidate", candidate, "--write")
+        self.call("connect", client, "mcp", "--confirm")
+        replacement, _ = self.worker(client)
+        self.assertEqual(tool("list_runs")["runs"], [])
+        _, denied = session(self.root, self.env, "get_status", {"run_id": first})
+        self.assertIn("error", denied)
+        flows = ["wholesale", "retail"] if fixed else ["wholesale"]
+        check = tool("start_comparison", flows=flows, request_id="wholesale-checkout")
+        self.assertNotEqual(check["run_id"], first)
+        trial = self.wait(check["run_id"])
+        actual = tool("get_status", run_id=trial["id"])
+        if fixed:
+            self.assertEqual(actual["verdict"], "pass")
+            self.assertEqual(
+                actual["coverage"], {"complete": True, "unfinished": [], "omitted": []}
+            )
+            self.assertEqual(
+                [
+                    case["evidence"]["candidate"]["orders"][0]["amount"]
+                    for case in trial["result"]["cases"]
+                ],
+                [9000, 10000],
+            )
+        else:
+            self.assertEqual(actual["verdict"], "regression")
+            self.assertEqual(
+                actual["first_difference"],
+                {"step": "Save", "field": "count", "expected": 1, "actual": 2},
+            )
+            self.assertTrue(trial["result"]["cases"][0]["screenshots_match"])
         for method in ("mcp", "skill"):
             self.call("disconnect", client, method, "--confirm")
+        self.assertEqual(replacement.wait(timeout=15), 0)
         self.assertFalse(session(self.root, self.env, None, {})[0])
         self.assertEqual(self.call("inspect", first), saved)
-        standalone = self.call("compare", "--flow", "wholesale", code=1)
+        standalone = self.call("compare", "--candidate", CANDIDATE, "--flow", "wholesale", code=1)
         self.assertEqual(standalone["result"]["first_difference"], expected)
         report.update(
             native_skill=True,
@@ -225,6 +291,9 @@ class ClientTests(unittest.TestCase):
             disconnected=True,
             standalone=True,
             first_difference=expected,
+            incompatible_rejected=True,
+            fresh_grant_isolated=True,
+            additional_case="fixed and retail" if fixed else "duplicate order",
             model="local scripted response",
         )
         if output := os.getenv("BISIM_DIAGNOSTICS"):
