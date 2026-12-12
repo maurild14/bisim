@@ -1,0 +1,215 @@
+"""Run each side on private loopback. Never run a checkout on the host."""
+
+import json
+import os
+import re
+import secrets
+import subprocess
+import time
+from collections.abc import Callable
+from contextlib import ExitStack
+
+from .source import ConfigurationError, Snapshot
+
+IMAGE = "bisim-checkout:1"
+_FLAGS = [
+    "--pull=never",
+    "--init",
+    "--read-only",
+    "--user=1000:1000",
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges",
+    "--pids-limit=256",
+    "--cpus=2",
+    "--log-driver=none",
+    "--tmpfs=/tmp:rw,nosuid,nodev,size=256m",
+    "--label=org.bisim.pilot=1",
+]
+# Docker can inject client proxy settings into containers automatically.
+for _key in ("HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "NO_PROXY", "ALL_PROXY"):
+    _FLAGS.extend([f"--env={_key}=", f"--env={_key.lower()}="])
+
+
+class Cancelled(Exception):
+    """A cancellation request arrived during the run."""
+
+
+def _docker(*args: str, data: bytes | None = None, timeout: int = 20) -> str:
+    try:
+        proc = subprocess.run(
+            ["docker", *args],
+            input=data,
+            capture_output=True,
+            check=True,
+            timeout=timeout,
+            cwd=os.path.dirname(__file__),
+        )
+        return proc.stdout.decode().strip()
+    except (subprocess.SubprocessError, UnicodeError, OSError):
+        raise ConfigurationError(
+            "Docker operation failed. Check the local Linux engine, image and resources."
+        ) from None
+
+
+class Sandbox:
+    """Use a pinned local image ID, separate disposable runners and no host mounts."""
+
+    def __init__(self, cancelled: Callable[[], bool] = lambda: False):
+        endpoint = _docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
+        if any(
+            not host.startswith(("unix:///", "npipe:////./pipe/"))
+            for host in (endpoint, os.environ.get("DOCKER_HOST", endpoint))
+        ):
+            raise ConfigurationError("Select a local Docker socket or named pipe.")
+        self.cancelled = cancelled
+        self.endpoint = endpoint
+        self.image = self._run("image", "inspect", IMAGE, "--format", "{{.Id}}")
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", self.image):
+            raise ConfigurationError("Build the local pilot runtime first.")
+
+    def _run(self, *args: str, data: bytes | None = None) -> str:
+        return _docker("--host", self.endpoint, *args, data=data)
+
+    def _remove(self, kind: str, name: str) -> None:
+        try:
+            self._run(kind, "rm", "--force", name)
+        except ConfigurationError:
+            # A container may have failed to start. Fail closed if it still exists.
+            if self._run(
+                kind,
+                "ls",
+                *(["-a"] if kind == "container" else []),
+                "--filter",
+                f"name={name}",
+                "--quiet",
+            ):
+                raise ConfigurationError("Could not release a Bisim sandbox resource.") from None
+
+    def diagnose(self) -> dict:
+        """Prove the operating constraints with trusted code before loading a store."""
+        probe = """
+        set -eu
+        test "$(id -u)" = 1000
+        test ! -e /var/run/docker.sock
+        test "$(ls /sys/class/net)" = lo
+        grep -Eq '^CapEff:[[:space:]]+0+$' /proc/self/status
+        grep -Eq '^NoNewPrivs:[[:space:]]+1' /proc/self/status
+        grep -q ' / [^ ]* ro,' /proc/mounts
+        chromium-browser --version
+        node -v
+        """
+        info = self._run(
+            "run", "--rm", *_FLAGS, "--network=none", "--memory=512m", self.image, "sh", "-c", probe
+        ).splitlines()
+        if len(info) != 2 or not re.fullmatch(r"Chromium [0-9.]+.*", info[0]):
+            raise ConfigurationError("Expected an isolated Chromium runtime.")
+        return {
+            "image": self.image,
+            "chromium": info[0].split()[1],
+            "node": info[1],
+            "network": "loopback",
+            "privileged": False,
+            "reader": "sqlite",
+        }
+
+    def observe(self, source: Snapshot, flow: str, *, reader: bool) -> dict:
+        # No volume or writable layer survives between observations, even for
+        # the two reference passes. Cleanup runs in reverse dependency order.
+        name = "bisim-" + secrets.token_hex(12)
+        volume, observer = name + "-data", name + "-browser"
+        with ExitStack() as stack:
+            if self.cancelled():
+                raise Cancelled
+            self._run(
+                "volume",
+                "create",
+                "--label=org.bisim.pilot=1",
+                "--opt=type=tmpfs",
+                "--opt=device=tmpfs",
+                "--opt=o=size=16m,uid=1000,gid=1000",
+                volume,
+            )
+            stack.callback(self._remove, "volume", volume)
+            stack.callback(self._remove, "container", name)
+            self._run(
+                "run",
+                "-d",
+                *_FLAGS,
+                "--name",
+                name,
+                "--network=none",
+                "--memory=2g",
+                "--tmpfs=/work:rw,uid=1000,gid=1000,size=512m",
+                "--mount",
+                f"type=volume,source={volume},target=/data",
+                self.image,
+                "timeout",
+                "-s",
+                "KILL",
+                "160",
+                "sh",
+                "/opt/bisim/start.sh",
+            )
+            self._run(
+                "exec",
+                "-i",
+                name,
+                "sh",
+                "-ec",
+                "tar -xf - && touch /tmp/ready",
+                data=source.archive,
+            )
+            stack.callback(self._remove, "container", observer)
+            command = [
+                "docker",
+                "--host",
+                self.endpoint,
+                "run",
+                *_FLAGS,
+                "--name",
+                observer,
+                f"--network=container:{name}",
+                "--memory=1g",
+                "--mount",
+                f"type=volume,source={volume},target=/data,readonly",
+                self.image,
+                "node",
+                "/opt/bisim/observer.cjs",
+                flow,
+                source.router,
+                "sqlite" if reader else "none",
+            ]
+            return self._collect(command)
+
+    def _collect(self, command: list[str]) -> dict:
+        # Only the trusted observer can write here. Never forward container logs.
+        with subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            cwd=os.path.dirname(__file__),
+        ) as process:
+            deadline = time.monotonic() + 125
+            try:
+                while True:
+                    if self.cancelled():
+                        raise Cancelled
+                    if time.monotonic() > deadline:
+                        return {"issue": "timeout"}
+                    try:
+                        raw, _ = process.communicate(timeout=0.5)
+                        break
+                    except subprocess.TimeoutExpired:
+                        continue
+            finally:
+                if process.poll() is None:
+                    process.kill()
+            if process.returncode != 0:
+                raise ConfigurationError(
+                    "The isolated browser could not run. Check Docker resources."
+                )
+            try:
+                result = json.loads(raw)
+            except ValueError:
+                return {"issue": "invalid_evidence"}
+            return result if isinstance(result, dict) else {"issue": "invalid_evidence"}
