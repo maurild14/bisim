@@ -13,7 +13,7 @@ bisim connect codex skill
 bisim connect codex mcp
 ```
 
-Replace `codex` with `claude` throughout to use Claude Code. Each preview describes one registration. Check the client, target, command, revisions, and permissions. Stop here to cancel. Confirm the changes you want.
+Replace `codex` with `claude` throughout to use Claude Code. Each preview describes one registration. Check the client, target, command, revisions, and permissions. `action` describes the client file and `access_change` describes the private grant. An unchanged file can accompany a permission change. Stop here to cancel. Confirm the changes you want.
 
 ```sh
 bisim connect codex skill --confirm

@@ -17,6 +17,19 @@ The [Phase 1 evidence](../quickstart.md#a3-and-a4-results) covers A3 and A4 on t
 | A7 | Supervised repair in P1 | Test a correct patch, an insufficient patch, and an exhausted budget with each provider. Preserve attempts and require review before applying changes. |
 | A8 | Another language in P2 | Verify a real flow rewritten in another language without modifying the comparator. Detect a lost discount and a duplicate. Block approval when a required reader is missing. |
 
+## Agent connection results
+
+[Reproduce A2](../../CONTRIBUTING.md#test-native-clients) with the two pinned clients in temporary project clones. The [native suite](../../tests/test_clients.py) drives the client executables with scripted local model responses, the installed verifier, a separate project worker, Chromium, Next.js, and SQLite. The test needs no user account or remote model. Private JSON diagnostics record each client's version, permissions, and checks when requested.
+
+| Client | Native activation and protocol observed | Additional revision case |
+| --- | --- | --- |
+| Codex CLI 0.166.0 | `$bisim` via App Server, `2025-06-18` initialization | `9944233` passed both flows. Wholesale stored 9000 cents and retail stored 10000. |
+| Claude Code 2.1.345 | `/bisim` via Claude Code, `2026-07-28` discovery | `bf82756` stored two orders despite matching screenshots. |
+
+Both clients detected the lost discount at Save on `1c9ef49` against `4968138`. Both recovered the same ID after the original process closed, deduplicated a retry, completed a linked repeat, and cancelled a separate run twice. Each denied client request left the queue empty. Each permission downgrade preserved authorized history and blocked writes. Revocation removed access. A new grant could not retrieve the old result. Disconnecting preserved the operator's CLI access.
+
+The [protocol tests](../../tests/test_protocol.py) also cover the `2025-11-25` handshake. The [first Linux CI run](https://github.com/maurild14/bisim/actions/runs/48934044916) verified both native connections and the original lost-discount scenario. The expanded Windows runs used isolated homes on the same host. These tests establish behavior on the bundled synthetic store. They do not evaluate provider reasoning, automatic tool selection, third-party repositories, or the future viewer.
+
 ## Design tests
 
 | ID | Test | Passing condition |

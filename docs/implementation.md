@@ -1,6 +1,6 @@
 # Implementation in five phases
 
-**Current status** · Phase 1 runs from source on the bundled store. [Reproduce the results](quickstart.md) or inspect the [passing Linux CI run](https://github.com/maurild14/bisim/actions/runs/48931047182). Phase 2 is next. Keep private run records outside the repository.
+**Current status** · Phases 1 and 2 run from source on the bundled store. [Try the CLI](quickstart.md) or [connect a client](agents/connection.md). Phase 3 is next. Keep private run records outside the repository.
 
 | Phase | Delivery | Exit criterion |
 | --- | --- | --- |
@@ -30,11 +30,11 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 
 **Entry.** The Phase 1 case runs from the terminal and its result is retrievable by ID.
 
-- [ ] Implement C3 with a preview, confirmation, repeatable installation, and selective removal. Generate both project skills from one source while retaining native activation for [Codex](agents/codex.md) and [Claude Code](agents/claude-code.md).
-- [ ] Expose the [local MCP operations](agents/mcp.md) with independent authorization, diagnostics, tested protocol compatibility, and bounded responses. Keep the standalone CLI available.
-- [ ] Complete the [first connection procedure](agents/connection.md) for each client, including failure cases. Verify a single run per request and recovery from a new session.
+- [x] Implement [C3](engineering/cli.md#available-commands) with preview, confirmation, repeatable installation, and selective removal. [Generate both skills](../bisim/installation.py) from one source with native activation for [Codex](agents/codex.md) and [Claude Code](agents/claude-code.md).
+- [x] Expose the [local MCP operations](agents/mcp.md) with independent authorization, diagnostics, [protocol compatibility tests](../tests/test_protocol.py), and bounded responses. Keep the standalone CLI available.
+- [x] Complete the [first connection procedure](agents/connection.md) in [disposable client projects](../tests/test_clients.py). Verify one run per request, recovery, explicit repeat, denial, revocation, and removal.
 
-**Exit.** Pass A2 with both sanitized diagnostic reports from clean environments. Complete viewer parity for A1 in Phase 3.
+**Exit evidence.** The [A2 results](product/acceptance.md#agent-connection-results) cover both installed clients, including a [passing Linux workflow](https://github.com/maurild14/bisim/actions/runs/48934044916) and [additional revision tests](https://github.com/maurild14/bisim/commit/d494fcf4bd5925abf085ffb2caf0b2ec0dd2fd0e). The test harness selects tools deterministically. Model choice and response quality remain unmeasured. Complete viewer parity for A1 in Phase 3.
 
 ## Phase 3
 
