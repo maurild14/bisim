@@ -192,6 +192,33 @@ class ProtocolTests(unittest.TestCase):
         self.assertNotIn(pending, str(denied))
         self.assertNotIn("events", str(denied))
 
+    def test_unknown_empty_and_duplicate_orders_never_imply_a_stored_price(self):
+        for orders, count in ((None, None), ([], 0), ([{"amount": 9000}] * 2, 2)):
+            with self.subTest(count=count):
+                registry, run = self.register(["wholesale"])
+                registry.claim(run)
+                case = {
+                    "flow": "wholesale",
+                    "verdict": "inconclusive" if orders is None else "regression",
+                    "reason": "missing_reader" if orders is None else "count_mismatch",
+                    "coverage": {"complete": orders is not None},
+                    "screenshots_match": True,
+                    "first_difference": None
+                    if orders is None
+                    else {
+                        "step": "Save",
+                        "field": "count",
+                        "expected": 1,
+                        "actual": count,
+                    },
+                    "evidence": {"candidate": {"confirmation": 9000, "orders": orders}},
+                }
+                registry.finish(run, {"cases": [case]}, 2 if orders is None else 1)
+                response = self.call("explain_difference", run_id=run, flow="wholesale")
+                observed = response["result"]["structuredContent"]["observations"]["candidate"]
+                self.assertEqual(observed["order_count"], count)
+                self.assertIsNone(observed["stored_amount"])
+
     def test_status_wait_is_bounded_and_immediate_by_default(self):
         _, run = self.register(["retail"])
         for value in (True, 1.5, -1, 11, "10"):

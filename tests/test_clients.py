@@ -12,6 +12,7 @@ from pathlib import Path
 
 import live_claude
 import live_codex
+from live_dialogue import Dialogue, wholesale_decisions
 
 ROOT = Path(__file__).resolve().parents[1]
 REFERENCE = "4968138"
@@ -273,6 +274,11 @@ class ClientTests(unittest.TestCase):
                 {"step": "Save", "field": "count", "expected": 1, "actual": 2},
             )
             self.assertTrue(trial["result"]["cases"][0]["screenshots_match"])
+            observed = tool("explain_difference", run_id=trial["id"], flow="wholesale")[
+                "observations"
+            ]
+            self.assertEqual(observed["candidate"]["order_count"], 2)
+            self.assertIsNone(observed["candidate"]["stored_amount"])
         for method in ("mcp", "skill"):
             self.call("disconnect", client, method, "--confirm")
         self.assertEqual(replacement.wait(timeout=15), 0)
@@ -309,3 +315,26 @@ class ClientTests(unittest.TestCase):
 
     def test_claude(self):
         self.scenario("claude", live_claude.session)
+
+    def dialogue(self, client, session, decide):
+        self.call("init", "--reference", REFERENCE, "--candidate", "6e4c39e", "--write")
+        for method in ("skill", "mcp"):
+            self.call("connect", client, method, "--confirm")
+        self.worker(client)
+        turn = Dialogue(decide)
+        _, result = session(self.root, self.env, None, {}, skill=True, dialogue=turn)
+        runs = self.call("list")["runs"]
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0]["exit_code"], 1)
+        self.assertIn(runs[0]["id"], result["answer"])
+        for term in ("Save", "USD 90", "USD 100", "retail"):
+            self.assertIn(term, result["answer"])
+        self.assertEqual(sum(tool == "start_comparison" for tool, _ in turn.calls), 1)
+        self.assertEqual(turn.calls[-1][0], "explain_difference")
+        return result
+
+    def test_codex_single_prompt(self):
+        self.dialogue("codex", live_codex.session, wholesale_decisions().send)
+
+    def test_claude_single_prompt(self):
+        self.dialogue("claude", live_claude.session, wholesale_decisions().send)

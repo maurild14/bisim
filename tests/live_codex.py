@@ -1,8 +1,8 @@
 """Exercise an installed Codex App Server in a disposable project.
 
-A loopback Responses fixture verifies native skill expansion and requests a
-single tool call for the approval tests. Other operations use the App Server's
-explicit MCP call interface. No account, remote model, or persistent thread.
+A loopback Responses fixture verifies native skill expansion, individual
+approvals and multi-step conversations. Direct requests use the App Server's
+MCP interface. No account, remote model, or persistent thread is needed.
 """
 
 import json
@@ -14,6 +14,8 @@ from pathlib import Path
 from queue import Empty, Queue
 from tempfile import TemporaryDirectory
 from threading import Thread
+
+from live_dialogue import Dialogue
 
 
 def _reply(result: dict) -> dict:
@@ -31,7 +33,7 @@ def _reply(result: dict) -> dict:
     raise AssertionError("Missing structured Codex tool response.")
 
 
-def _exercise(child, root, tool, arguments, skill_path, deny):
+def _exercise(child, root, tool, arguments, skill_path, deny, dialogue):
     messages = Queue()
 
     def read():
@@ -40,7 +42,7 @@ def _exercise(child, root, tool, arguments, skill_path, deny):
         messages.put(None)
 
     Thread(target=read, daemon=True).start()
-    deadline = time.monotonic() + 75
+    deadline = time.monotonic() + (360 if dialogue else 75)
 
     def receive():
         try:
@@ -103,7 +105,7 @@ def _exercise(child, root, tool, arguments, skill_path, deny):
     }
     if tool and tool not in inventory:
         return inventory, {"error": "unavailable"}
-    if not skill_path and not deny:
+    if not skill_path and not deny and not dialogue:
         if not tool:
             return inventory, {}
         result = request(
@@ -125,11 +127,14 @@ def _exercise(child, root, tool, arguments, skill_path, deny):
     request(6, "turn/start", threadId=tid, input=inputs)
     decision = False
     calls = []
+    answer = None
     while True:
         event = receive()
         method, params = event["method"], event["params"]
         if "id" in event:
             meta = params.get("_meta", {})
+            if dialogue and len(dialogue.calls) > len(calls):
+                tool, arguments = dialogue.calls[len(calls)]
             if not (
                 method == "mcpServer/elicitation/request"
                 and params["serverName"] == "bisim"
@@ -147,10 +152,18 @@ def _exercise(child, root, tool, arguments, skill_path, deny):
             )
         elif method == "item/completed" and params["item"]["type"] == "mcpToolCall":
             calls.append(params["item"])
+            if dialogue:
+                decision = False
+        elif method == "item/completed" and params["item"]["type"] == "agentMessage":
+            answer = params["item"]["text"]
         elif method == "turn/completed":
             if params["turn"]["status"] != "completed":
                 raise AssertionError("Codex did not complete the scripted turn.")
             break
+    if dialogue:
+        if [(call["tool"], call["arguments"]) for call in calls] != dialogue.calls:
+            raise AssertionError("Unexpected native tool sequence.")
+        return inventory, dialogue.verify(answer)
     if tool is None:
         return inventory, {}
     if len(calls) != 1 or calls[0]["tool"] != tool or calls[0]["arguments"] != arguments:
@@ -172,6 +185,7 @@ def session(
     *,
     skill: bool = False,
     deny: bool = False,
+    dialogue: Dialogue | None = None,
 ) -> tuple[set[str], dict]:
     """Start one fresh client and return its Bisim inventory and result."""
     if not env.get("HOME") or Path(env["HOME"]).resolve() == Path.home():
@@ -193,20 +207,49 @@ def session(
                 self.send_error(404)
                 return
             request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            previous = None
             for item in request["input"]:
+                if (
+                    dialogue
+                    and item.get("type") == "function_call_output"
+                    and item.get("call_id") == dialogue.identifier
+                ):
+                    output = item["output"]
+                    # App Server can prefix tool text with timing metadata.
+                    if isinstance(output, str) and output.startswith("Wall time:"):
+                        output = output.partition("\nOutput:\n")[2]
+                    previous = (
+                        json.loads(output)
+                        if isinstance(output, str)
+                        else _reply({"content": output})
+                    )
                 for block in item.get("content", []):
                     if expected and expected in block.get("text", "").replace("\r\n", "\n"):
                         expanded = True
             events = []
-            if tool and not requested:
+            selected, params, identifier = tool, arguments, "checkout"
+            if dialogue:
+                dialogue.advance(previous)
+                identifier = dialogue.identifier
+                if dialogue.answer:
+                    item = {
+                        "type": "message",
+                        "id": "msg_checkout",
+                        "role": "assistant",
+                        "content": [{"type": "output_text", "text": dialogue.answer}],
+                    }
+                    events.append({"type": "response.output_item.done", "item": item})
+                elif not dialogue.failure:
+                    selected, params = dialogue.calls[-1]
+            if selected and (dialogue or not requested):
                 requested = True
                 call = {
                     "type": "function_call",
-                    "name": tool,
+                    "name": selected,
                     "namespace": "mcp__bisim",
-                    "id": "fc_bisim",
-                    "call_id": "checkout",
-                    "arguments": json.dumps(arguments),
+                    "id": "fc_" + identifier,
+                    "call_id": identifier,
+                    "arguments": json.dumps(params),
                 }
                 events.append({"type": "response.output_item.done", "item": call})
             response = {"id": "fixture", "status": "completed", "output": []}
@@ -263,7 +306,9 @@ trust_level = "trusted"
                 stderr=subprocess.DEVNULL,
             ) as child:
                 try:
-                    inventory, result = _exercise(child, root, tool, arguments, skill_path, deny)
+                    inventory, result = _exercise(
+                        child, root, tool, arguments, skill_path, deny, dialogue
+                    )
                 finally:
                     child.stdin.close()
                     try:

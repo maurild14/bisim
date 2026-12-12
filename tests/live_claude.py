@@ -13,14 +13,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
+from live_dialogue import ALLOWED, Dialogue
+
 PREFIX = "mcp__bisim__"
 
 
-def _events(model: str, tool: str | None, arguments: dict):
+def _events(model: str, tool: str | None, arguments: dict, identifier="bisim", answer="Done"):
     """One Messages API stream, requesting at most one explicit operation."""
     usage = {"input_tokens": 10, "output_tokens": 1}
     message = {
-        "id": "msg_bisim",
+        "id": "msg_" + identifier,
         "role": "assistant",
         "model": model,
         "type": "message",
@@ -31,11 +33,16 @@ def _events(model: str, tool: str | None, arguments: dict):
     }
     yield {"type": "message_start", "message": message}
     if tool:
-        block = {"type": "tool_use", "id": "toolu_bisim", "name": PREFIX + tool, "input": {}}
+        block = {
+            "type": "tool_use",
+            "id": "toolu_" + identifier,
+            "name": PREFIX + tool,
+            "input": {},
+        }
         delta = {"type": "input_json_delta", "partial_json": json.dumps(arguments)}
     else:
         block = {"type": "text", "text": ""}
-        delta = {"type": "text_delta", "text": "Done"}
+        delta = {"type": "text_delta", "text": answer}
     yield {"type": "content_block_start", "index": 0, "content_block": block}
     yield {"type": "content_block_delta", "index": 0, "delta": delta}
     yield {"type": "content_block_stop", "index": 0}
@@ -67,6 +74,7 @@ def session(
     *,
     skill: bool = False,
     deny: bool = False,
+    dialogue: Dialogue | None = None,
 ) -> tuple[set[str], dict]:
     """Start a fresh process, then return discovered Bisim tools and the observed reply."""
     if not all(env.get(name) for name in ("CLAUDE_CONFIG_DIR", "HOME", "BISIM_STATE_HOME")):
@@ -111,6 +119,7 @@ def session(
                 for item in request.get("tools", [])
                 if item.get("name", "").startswith(PREFIX)
             )
+            previous = None
             for message in request["messages"]:
                 content = message["content"]
                 for part in [{"text": content}] if isinstance(content, str) else content:
@@ -118,14 +127,23 @@ def session(
                         expanded = True
                     if part.get("tool_use_id") == "toolu_bisim":
                         results.append(part)
+                    if dialogue and part.get("tool_use_id") == "toolu_" + dialogue.identifier:
+                        previous = _evidence(part)
 
-            selected = None
-            if not requested and tool in inventory:
+            selected, params, identifier, answer = None, arguments, "bisim", "Done"
+            if dialogue:
+                dialogue.advance(previous)
+                identifier = dialogue.identifier
+                if dialogue.answer:
+                    answer = dialogue.answer
+                elif not dialogue.failure:
+                    selected, params = dialogue.calls[-1]
+            elif not requested and tool in inventory:
                 requested = True
                 selected = tool
             data = "".join(
                 f"event: {event['type']}\ndata: {json.dumps(event)}\n\n"
-                for event in _events(request["model"], selected, arguments)
+                for event in _events(request["model"], selected, params, identifier, answer)
             ).encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -150,9 +168,11 @@ def session(
         "--permission-mode",
         "dontAsk",
         "--max-turns",
-        "2",
+        "32" if dialogue else "2",
     ]
-    if tool and not deny:
+    if dialogue:
+        command.extend(["--allowedTools", *[PREFIX + name for name in ALLOWED]])
+    elif tool and not deny:
         command.extend(["--allowedTools", PREFIX + tool])
     command.extend(["--", prompt])
     with ThreadingHTTPServer(("127.0.0.1", 0), Model) as server:
@@ -177,7 +197,12 @@ def session(
         thread.start()
         try:
             response = subprocess.run(
-                command, env=environment, cwd=root, capture_output=True, timeout=90, check=False
+                command,
+                env=environment,
+                cwd=root,
+                capture_output=True,
+                timeout=360 if dialogue else 90,
+                check=False,
             )
         except (OSError, subprocess.TimeoutExpired):
             raise AssertionError("Claude Code failed to start or timed out.") from None
@@ -188,6 +213,9 @@ def session(
         raise AssertionError("Claude Code did not complete the isolated session.")
     if skill and not expanded:
         raise AssertionError("Claude Code did not expand the installed /bisim skill.")
+    if dialogue:
+        final = json.loads(response.stdout.splitlines()[-1])
+        return inventory, dialogue.verify(final.get("result"))
     if not tool:
         return inventory, {}
     if not requested:
