@@ -1,6 +1,6 @@
 # Verifying a pull request
 
-P0 must produce a reproducible decision for the exact change under review. The checks below apply to applications being migrated. Bisim's [own CI](../../.github/workflows/ci.yml) checks the repository, unit tests, and installed CLI on Python 3.10 and 3.12. On pushes to `main` it runs the [isolated checkout suite](../quickstart.md#run-the-acceptance-suite) and [native client tests](../../tests/test_clients.py) on separate Linux runners. The client jobs use pinned binaries and scripted local model responses. They need no provider accounts. Jobs use read-only repository access and checkout without persisted credentials. This workflow has no authority to approve a migration.
+P0 must produce a reproducible decision for the exact change under review. The checks below apply to applications being migrated. Bisim's [own CI](../../.github/workflows/ci.yml) checks the repository, unit tests, and installed CLI on Python 3.10 and 3.12. Pull requests also build the viewer and run its browser tests. On pushes to `main` it runs the [live browser and parity checks](../../CONTRIBUTING.md#test-the-viewer), [isolated checkout suite](../quickstart.md#run-the-acceptance-suite) and [native client tests](../../tests/test_clients.py) on separate Linux runners. The client jobs use pinned binaries and scripted local model responses. They need no provider accounts. Jobs use read-only repository access and checkout without persisted credentials. This workflow has no authority to approve a migration.
 
 ## Run the checkout advisory
 
@@ -26,6 +26,12 @@ For example, this historical regression should produce a **failed** advisory.
 ```sh
 gh workflow run advisory.yml --ref main -f reference=4968138589ce6ce2147d1168fc5ed8fe22587bc8 -f candidate=1c9ef4974a7130da15570a503ce5e9c1de97f43a
 ```
+
+## Live verification
+
+The [historical control](https://github.com/maurild14/bisim/actions/runs/48993748813) passed both mandatory flows. The first [draft PR](https://github.com/maurild14/bisim/pull/3) event was blocked by GitHub's public repository policy. The revised workflow uses an unprivileged request and independent default branch verification. No repository protection was relaxed.
+
+With `6fb9188` as the trusted base, the draft exercised the lost discount and its fix. Updating the head during comparison [cancelled the run for `54f3c1e`](https://github.com/maurild14/bisim/actions/runs/48994149469). The superseded head received no advisory status. For `4fe4978`, [verification, independent validation and publication succeeded](https://github.com/maurild14/bisim/actions/runs/48994229216). Only this corrected revision received `Bisim / advisory` success. The draft was closed without merging and its temporary branch was removed. This test covers supersession and publication. Required branch enforcement remains pending.
 
 ## Implementation boundaries
 

@@ -44,7 +44,7 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 
 - [x] Build the [opening screen, V1–V4, and V6](design/viewer.md) using the [design system](design/system.md). Show reader coverage per version. Support direct links, keyboard access, mobile screens, and offline export. Keep V5 disabled.
 - [x] Complete queueing, leases, events, interrupted-run recovery, filtering, expiry, and auditing. Test an uncertain write and a failed privacy filter.
-- [x] Implement [CI1–CI5](engineering/github.md) in advisory mode with a protected engine and separate publisher. Exercise changed revisions, skipped checks, cancellations, and engine rollback.
+- [x] Implement [CI1–CI5](engineering/github.md) in advisory mode with a protected engine and separate publisher. [Verify cancellation and current-head publication on a real draft](engineering/github.md#live-verification). Test skipped checks and changed controls locally. Document engine rollback.
 - [x] Exercise [A1–A6 and automated D2–D5 checks](product/acceptance.md) and record the [pilot measurements](product/measurements.md). All three numerical targets passed for the bundled store.
 - [ ] Run D1 with five independent reviewers. After the criteria and independent review are complete, require the check on a pilot branch and demonstrate actual blocking of incomplete runs.
 

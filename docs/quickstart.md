@@ -57,7 +57,7 @@ The [acceptance tests](../tests/test_pilot.py) pin the full hashes. The table re
 | A4 · Reference reader absent | `9944233` with `--without-reader reference` | Persistence unverified. Candidate skipped. | 2 |
 | A4 · Candidate reader absent | `9944233` with `--without-reader candidate` | Confirmation observed. Persistence unverified. | 2 |
 
-The local run used Windows with Linux containers, Python 3.12.10, Node 24.24.0, Chromium 158.0.8127.107, and the [locked runtime](../runtime/package-lock.json). Chromium comes from Alpine at build time and can change on rebuild. Each plan records the actual runtime. These cases cover the bundled store. A production rule owner must still approve any external contract and its readers. The [release thresholds](product/acceptance.md#pilot-thresholds), recovery during Save, and cross-language support remain unmeasured here.
+The local run used Windows with Linux containers, Python 3.12.10, Node 24.24.0, Chromium 158.0.8127.107, and the [locked runtime](../runtime/package-lock.json). Chromium comes from Alpine at build time and can change on rebuild. Each plan records the actual runtime. These cases cover the bundled store. A production rule owner must still approve any external contract and its readers. Separate [measurements](product/measurements.md) and [recovery tests](engineering/state.md#recover-after-an-interruption) cover warm performance and interruption during Save. Support for other languages remains unverified.
 
 ## Run the acceptance suite
 
@@ -77,10 +77,10 @@ try { python -m unittest discover -s tests -p test_pilot.py -v }
 finally { Remove-Item Env:BISIM_E2E }
 ```
 
-The [CI workflow](../.github/workflows/ci.yml) repeats the pilot after pushes to `main`. This workflow tests Bisim itself. The separate [protected verifier and publisher](engineering/github.md) belong to Phase 3.
+The [CI workflow](../.github/workflows/ci.yml) repeats the pilot after pushes to `main`. This workflow tests Bisim itself. The separate [checkout advisory](engineering/github.md) verifies reviewed store trees on pull requests.
 
 ## Inspect and clean up
 
-Use `python -m bisim list` to recover a run ID. `inspect RUN_ID --export PATH.json` requires a new file outside the project. Review the export before sharing it. Use `cancel RUN_ID` to request a stop, then inspect until the run is terminal. `purge RUN_ID --confirm` deletes the stored result and invalidates its exit code. It retains the plan and request history. Exported copies remain under your control.
+Use `python -m bisim list` to recover a run ID. After [building the viewer](../README.md#open-the-viewer), open a saved run with `bisim view RUN_ID`. `inspect RUN_ID --export PATH.json` requires a new file outside the project. Review the export before sharing it. Use `cancel RUN_ID` to request a stop, then inspect until the run is terminal. `purge RUN_ID --confirm` deletes the stored result and invalidates its exit code. It retains the plan and request history. Exported copies remain under your control.
 
 See the [CLI reference](engineering/cli.md) for profile settings, capture, deferred work, and errors. Read [storage and retention](engineering/state.md) and the [security limits](security.md) before changing the fixture or isolation profile.

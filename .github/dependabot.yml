@@ -21,6 +21,13 @@ updates:
       verification-clients:
         patterns: ["*"]
   - package-ecosystem: npm
+    directory: "/viewer"
+    schedule:
+      interval: weekly
+    groups:
+      local-viewer:
+        patterns: ["*"]
+  - package-ecosystem: npm
     directory: "/runtime"
     schedule:
       interval: weekly

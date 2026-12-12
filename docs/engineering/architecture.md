@@ -19,6 +19,12 @@ A client can terminate its subprocess tree at session close. The [project worker
 
 The worker uses the existing checkout coordinator. It cancels pending work when stopped and rejects abandoned queue entries on takeover. This protects against replaying an uncertain write. There is no network service, automatic agent launch, or background installation.
 
+## Phase 3 implementation
+
+The [loopback server](../../bisim/viewer.py) serves a bundled React viewer and an authenticated JSON API for one project. The [review service](../../bisim/review.py) separates preview from approval, starts detached comparisons and queries the same registry as the CLI. The browser polls for ordered events using the last accepted sequence and displays stale progress until the connection returns. Closing the tab or ending the viewer leaves the comparison running.
+
+Each observation includes a bounded semantic trace. The [disclosure filter](../../bisim/disclosure.py) checks records before release, omits project paths from plans, and validates queue metadata before display. Local audit entries and [expiry rules](state.md#current-local-storage) apply independently of browser sessions. The [GitHub advisory](github.md) uses the production coordinator on reviewed trees, validates the evidence in a separate job and isolates permission to publish a commit status.
+
 The remaining sections describe the broader P0 design.
 
 ## Responsibilities
@@ -48,6 +54,6 @@ For each version, the adapter declares how to prepare dependencies, start the ap
 
 ## Local review and CI
 
-The local coordinator serves the viewer on loopback. State changes require authenticated requests. Numbered server-sent events let the viewer reconnect and catch up. Closing a tab or an agent session leaves the run active.
+The browser can request only the project selected at launch. The server authenticates both reads and writes. [Interrupted runs](state.md#recover-after-an-interruption) preserve completed cases. Retrying an uncertain purchase requires a fresh attempt.
 
-The agent's harness manages its session, tools, and permissions. An agent running with the user's privileges could modify the local environment. Local reports therefore support investigation. [CI](github.md) independently rebuilds the merge decision using a protected verifier and rules outside the candidate's control. Its report must remain available without a persistent service.
+The agent's harness manages its session, tools, and permissions. An agent running with the user's privileges could modify the local environment. Local reports therefore support investigation. [CI](github.md) independently checks the change using the default branch verifier and rules outside the candidate’s control. Its report must remain available without a persistent service.
