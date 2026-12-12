@@ -1,0 +1,114 @@
+// Adapted from shadcn/ui's New York registry (MIT, see LICENSE.shadcn).
+import type { ComponentProps, ReactElement, ReactNode } from "react";
+import { cva, type VariantProps } from "class-variance-authority";
+import { clsx } from "clsx";
+import { Slot, Tabs, Tooltip, DropdownMenu as Dropdown } from "radix-ui";
+import { Ellipsis } from "lucide-react";
+
+const variants = cva("button", {
+  variants: {
+    variant: {
+      default: "primary",
+      ghost: "ghost",
+      outline: "outline",
+      muted: "muted",
+    },
+    size: { default: "", icon: "icon", large: "large" },
+  },
+  defaultVariants: { variant: "default", size: "default" },
+});
+export function Button({
+  className,
+  variant,
+  size,
+  asChild = false,
+  ...props
+}: ComponentProps<"button"> &
+  VariantProps<typeof variants> & { asChild?: boolean }) {
+  const Comp = asChild ? Slot.Root : "button";
+  return (
+    <Comp
+      data-slot="button"
+      className={variants({ variant, size, className })}
+      {...props}
+    />
+  );
+}
+
+export function IconButton({
+  label,
+  children,
+  ...props
+}: ComponentProps<typeof Button> & { label: string; children: ReactElement }) {
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger asChild>
+        <Button variant="ghost" size="icon" aria-label={label} {...props}>
+          {children}
+        </Button>
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Content sideOffset={6} className="tooltip">
+          {label}
+        </Tooltip.Content>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
+export function Selector<T extends string>({
+  label,
+  options,
+  value,
+  change,
+  panel,
+  className,
+}: {
+  label: string;
+  options: readonly T[];
+  value: T;
+  change: (value: T) => void;
+  panel?: (value: T) => ReactNode;
+  className?: string;
+}) {
+  return (
+    <Tabs.Root
+      data-slot="tabs"
+      className={clsx("tabs", className)}
+      value={value}
+      onValueChange={(v) => change(v as T)}
+    >
+      <Tabs.List data-slot="tabs-list" aria-label={label} className="tab-list">
+        {options.map((v) => (
+          <Tabs.Trigger key={v} data-slot="tabs-trigger" value={v}>
+            {v}
+          </Tabs.Trigger>
+        ))}
+      </Tabs.List>
+      {options.map((v) => (
+        <Tabs.Content value={v} key={v}>
+          {panel?.(v)}
+        </Tabs.Content>
+      ))}
+    </Tabs.Root>
+  );
+}
+export function More({ items }: { items: [string, () => void][] }) {
+  return (
+    <Dropdown.Root>
+      <Dropdown.Trigger asChild>
+        <Button size="icon" variant="outline" aria-label="More options">
+          <Ellipsis />
+        </Button>
+      </Dropdown.Trigger>
+      <Dropdown.Portal>
+        <Dropdown.Content className="dropdown" align="end" sideOffset={8}>
+          {items.map(([name, run]) => (
+            <Dropdown.Item key={name} onSelect={run}>
+              {name}
+            </Dropdown.Item>
+          ))}
+        </Dropdown.Content>
+      </Dropdown.Portal>
+    </Dropdown.Root>
+  );
+}

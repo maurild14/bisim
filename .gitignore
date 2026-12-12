@@ -55,3 +55,4 @@ node_modules/
 .next/
 coverage/
 dist/
+bisim/web/
