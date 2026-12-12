@@ -97,7 +97,8 @@ test("repair is off by default and absent in the example", async ({ page }) => {
     repairs: () => ({ ...enabled, enabled: false, providers: [] }),
   });
   await expect(dialog(page)).toContainText("Repair is off");
-  await expect(button(page, "Prepare task")).toHaveCount(0);
+  await expect(button(page, "Start Codex session")).toHaveCount(0);
+  await expect(button(page, "Use existing chat")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(button(page, "More options")).toBeFocused();
   await page.goto("https://viewer.test/#example");
@@ -139,8 +140,8 @@ test("keyboard authorization binds client and file before a separate patch confi
       attempts: [{ ...attempt, provider: "claude", state: "applied" }],
     }),
   });
-  const authorize = button(page, "Prepare task");
-  await expect(authorize).toBeEnabled();
+  await expect(button(page, "Start Codex session")).toBeEnabled();
+  const authorize = button(page, "Start Claude Code session");
   await page.getByRole("tab", { name: "Codex" }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Claude Code" })).toBeFocused();
@@ -169,6 +170,7 @@ test("keyboard authorization binds client and file before a separate patch confi
         provider: "claude",
         file: "lib/checkout.js",
         proof: "proof-claude",
+        launch: true,
       },
     ],
   ]);
@@ -296,14 +298,32 @@ test("copy the task and stop after reconnecting to a signed-in session", async (
   };
   let reads = 0;
   const calls = await open(page, {
-    repairs: () => (++reads === 2 ? null : { ...enabled, attempts: [ongoing] }),
+    repairs: () =>
+      ++reads === 1
+        ? enabled
+        : reads === 2
+          ? null
+          : { ...enabled, attempts: [ongoing] },
+    repairpreview: () => preview,
+    repairstart: () => ({ ...enabled, attempts: [ongoing] }),
     repairstop: () => ({
       ...enabled,
       attempts: [{ ...ongoing, state: "stopped" }],
       blocked: "The 15-minute repair window ended.",
     }),
   });
+  await button(page, "Use existing chat").click();
   await expect(dialog(page)).toContainText("Waiting for Codex");
+  expect(calls.find(([op]) => op === "repairstart")).toEqual([
+    "repairstart",
+    {
+      ...scope,
+      provider: "codex",
+      file: attempt.file,
+      proof: preview.proof,
+      launch: false,
+    },
+  ]);
   await expect(page.getByRole("region", { name: "Repair task" })).toHaveText(
     prompt,
   );
@@ -354,7 +374,7 @@ test("retry previews only the chosen file and reports worktree access before aut
   await button(page, "New attempt").click();
   await expect(dialog(page)).toContainText("Copy 1a2b1a2b");
   await expect(dialog(page)).toContainText("private copy");
-  const authorize = button(page, "Prepare task");
+  const authorize = button(page, "Start Codex session");
   await expect(authorize).toBeEnabled();
   await dialog(page).locator("summary").click();
   await expect(dialog(page)).toContainText(preview.source);
@@ -373,3 +393,63 @@ test("retry previews only the chosen file and reports worktree access before aut
   await expect(page).toHaveURL("https://viewer.test/#report/" + attempt.check);
   expect(calls.some(([op]) => op === "repairstart")).toBe(false);
 });
+
+for (const launched of [true, false]) {
+  test(
+    "session launch " +
+      (launched ? "opens a terminal" : "offers manual handoff on failure"),
+    async ({ page }) => {
+      const task = {
+        ...attempt,
+        state: "proposing",
+        prompt: "Read the synthetic checkout failure.",
+        launch: true,
+        launched,
+        reason: launched ? null : "Could not open a terminal.",
+        check: null,
+        suite: null,
+        diff: null,
+      };
+      let started = false;
+      const calls = await open(page, {
+        repairs: () => (started ? { ...enabled, attempts: [task] } : enabled),
+        repairpreview: () => preview,
+        repairstart: () => {
+          started = true;
+          return {
+            ...enabled,
+            attempts: [{ ...task, launched: false, reason: null }],
+          };
+        },
+      });
+      await button(page, "Start Codex session").click();
+      await expect(dialog(page)).toContainText("Opening Codex");
+      await expect(button(page, "Copy task")).toHaveCount(0);
+      await expect(dialog(page)).toContainText("Waiting for Codex");
+      await expect(dialog(page)).toContainText("You control the terminal");
+      if (launched) {
+        await expect(dialog(page)).toContainText(
+          "Continue in the new terminal",
+        );
+        await button(page, "Show task").click();
+      } else {
+        await expect(dialog(page)).toContainText(task.reason);
+        await expect(button(page, "Show task")).toHaveCount(0);
+      }
+      await expect(dialog(page)).toContainText(task.prompt);
+      await check(page);
+      expect(calls.filter(([op]) => op === "repairstart")).toEqual([
+        [
+          "repairstart",
+          {
+            ...scope,
+            provider: "codex",
+            file: attempt.file,
+            proof: preview.proof,
+            launch: true,
+          },
+        ],
+      ]);
+    },
+  );
+}

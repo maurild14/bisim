@@ -8,6 +8,8 @@
 
 **View example** works with the local assets alone. To make a real purchase in the synthetic store, start the [trusted checkout runtime](../quickstart.md#start-from-a-trusted-clone), choose **Open project** and keep the suggested revisions for the lost discount. Run both flows, then compare with `9944233` for the fix. **Pin for agents** saves both revisions for future client setup.
 
+**Choose folder** opens the native picker. Selecting another trusted Git project opens a separate tab and preserves this tab’s revisions and history. Cancelling leaves everything in place. Outside a Git checkout, `bisim view` offers the picker at launch. If the picker is unavailable, supply `--project PATH` before `view`.
+
 ## First visit
 
 ![The blue ASCII infinity ribbon above Bisim, Open project and View example, with the pause control in the lower right.](figures/opening.png)
@@ -24,7 +26,7 @@ On return, open the project's latest run. Select the Bisim mark to return home. 
 | V2 | Integrations | Identify client, version, mode, scope, and latest diagnostic. Connect, check, or disconnect without losing history. |
 | V3 | Run | See progress, completed cases, failures, and omissions. Cancel work. Mark stale data on disconnect and [recover by run ID](../engineering/state.md#safe-retries). |
 | V4 | Comparison | Jump to the first disagreement. Step through both versions together and inspect screen state, sanitized network data, saved order, rule, and observation time. |
-| V5 | Repair | Unavailable in this build. In P1, select a provider and scope. Inspect the context to be shared, permissions, and budget. Compare attempts and review a patch. Permission to repair never authorizes a merge. |
+| V5 | Repair | Opt in to a signed-in client. Choose a file, inspect the task, compare attempts and review the verified patch before applying it locally. |
 | V6 | Report | Inspect revisions, coverage, exceptions, results, and reproduction steps. Export a sanitized report. Open an individual case from the run report. |
 
 ## Connect an agent
@@ -33,7 +35,7 @@ On return, open the project's latest run. Select the Bisim mark to return home. 
 
 1. **Choose.** Keep each client's choices separate. Let people select the project skill and local MCP server independently. For Claude Code, default to local scope and require an explicit choice to share settings.
 2. **Review.** **Review changes** opens a preview without writing files. Show paths, changes, conflicts, and effective permissions. If both Codex options are selected, include the skill and `.codex/config.toml`. Allow Back and Cancel. Write only after confirmation.
-3. **Test.** Distinguish **Installed**, **Tools detected**, and **Test completed**. The last state requires a verified call during the [connection test](../agents/connection.md). [Managed repair](../agents/repair.md) needs separate authorization.
+3. **Test.** Distinguish **Installed**, **Tools detected**, and **Test completed**. The last state requires a verified call during the [connection test](../agents/connection.md). [Supervised repair](../agents/repair.md) needs separate authorization.
 
 ## Read a regression
 
@@ -46,6 +48,17 @@ Center V4 within **840 px**. Use two equal columns separated by **16 px**, with 
 **More options** groups rerunning in fresh environments and exporting a sanitized report. Choose **Run report** for overall coverage, omitted flows, reproduction commands and parent runs. The HTML export works offline with embedded fonts and no scripts. JSON carries the normalized record. Fresh exports of live runs require the local server to check authorization and retention.
 
 P0 playback is read-only. Scrubbing must never resubmit a purchase. A future interactive P1 mode may translate a user action into an intent and run it in two disposable environments. Stop before any ambiguous or unauthorized action.
+
+## Review a repair
+
+Repair is off by default. Use `bisim view --session codex`, `bisim view --session claude` or both flags for a trusted project. Sign in through the installed client. Your plan and client permissions apply. The client can read project context beyond the file selected in Bisim.
+
+1. Open a completed regression and choose **More options → Supervised repair**. The example stays read-only. Check the current and expected values, revisions and editable file. Expand the disclosure to inspect the failure and exact source.
+2. **Start Codex session** or **Start Claude Code session** opens a terminal in the project with the task. For a chat you already have open, choose **Use existing chat**, then **Copy task**. Paste it in the same project. If the terminal cannot open, copy the displayed task instead.
+3. Keep the viewer server running. **Stop attempt** closes submissions and stops verification. The terminal stays under your control. Closing the dialog leaves the attempt running. Reopen it from the original regression to follow progress or compare attempts.
+4. Inspect the diff, the original case and the required suite. Each run ID opens its report. **Apply patch** requires both checks to pass and a separate **Confirm apply**. This updates the matching working copy without committing or merging. If local edits conflict, **Save patch** downloads a separate file. **Discard** leaves local edits alone.
+
+The [browser tests](../../viewer/tests/repair.spec.mjs) simulate client handoff and verification with synthetic responses. They cover keyboard focus, read-only behavior, launch failure, disconnection, cancellation, conflict recovery and narrow displays. See [supervised repair](../agents/repair.md) for the execution boundary and limits.
 
 ## Mobile and accessibility
 

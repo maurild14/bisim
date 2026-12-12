@@ -105,6 +105,9 @@
   max-height: 35dvh;
   overflow: auto;
 }
+.repair fieldset .hint {
+  text-wrap: balance;
+}
 .repair .full {
   margin-top: 12px;
 }

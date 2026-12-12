@@ -16,6 +16,8 @@ import { Button, Selector } from "./ui";
 const names = { codex: "Codex", claude: "Claude Code" } as const;
 type Provider = keyof typeof names;
 type Attempt = {
+  launch?: boolean;
+  launched?: boolean;
   prompt?: string | null;
   id: string;
   provider: Provider;
@@ -98,6 +100,21 @@ function Authorize({
       clearTimeout(timer);
     };
   }, [id, flow, provider, file]);
+  function start(launch: boolean) {
+    perform(async () => {
+      if (!preview) return;
+      update(
+        await api<State>("repairstart", {
+          id,
+          flow,
+          file,
+          provider,
+          launch,
+          proof: preview.proof,
+        }),
+      );
+    });
+  }
   const candidate = run.plan.candidate!.revision;
   const revision = candidate.startsWith("worktree:")
     ? "Copy " + candidate.slice(9, 17)
@@ -162,40 +179,26 @@ function Authorize({
           : "15 min total"}{" "}
         · Your plan applies
       </p>
-      <Button
-        className="full"
-        disabled={!preview}
-        onClick={() =>
-          perform(async () => {
-            if (preview)
-              update(
-                await api<State>("repairstart", {
-                  id,
-                  flow,
-                  file,
-                  provider,
-                  proof: preview.proof,
-                }),
-              );
-          })
-        }
-      >
-        <Busy active={busy} />
-        Prepare task
-      </Button>
       <p className="hint">
+        The signed-in CLI opens in this project and can read project files.
         {candidate.startsWith("worktree:")
-          ? "Use a private copy of pending edits. "
-          : ""}
+          ? " Use a private copy of pending edits."
+          : ""}{" "}
         Applying changes requires your approval.
       </p>
+      <Button className="full" disabled={!preview} onClick={() => start(true)}>
+        <Busy active={busy} />
+        Start {names[provider]} session
+      </Button>
+      <Button variant="muted" disabled={!preview} onClick={() => start(false)}>
+        Use existing chat
+      </Button>
       <Alert text={problem || error} />
     </fieldset>
   );
 }
 
 const stages = {
-  proposing: "Requesting patch",
   checking: "Rechecking failure",
   suite: "Running required suite",
   failed: "Verification failed",
@@ -253,19 +256,20 @@ function Patch({ attempt }: { attempt: Attempt }) {
 }
 
 function SessionTask({
-  provider,
-  prompt,
+  attempt,
   stale,
   stop,
   busy,
 }: {
-  provider: Provider;
-  prompt?: string | null;
+  attempt: Attempt;
   stale: boolean;
   stop: () => void;
   busy: boolean;
 }) {
+  const { provider, prompt, launch, launched, reason } = attempt;
+  const opening = launch && !launched && !reason;
   const [message, notify] = useState("");
+  const [fallback, showTask] = useState(false);
   async function copy() {
     if (!prompt) return;
     try {
@@ -278,32 +282,64 @@ function SessionTask({
   return (
     <>
       <div className="live" role="status">
-        Waiting for {names[provider]}
+        {opening ? "Opening" : "Waiting for"} {names[provider]}
       </div>
-      <p className="hint">
-        Paste this task into a signed-in {names[provider]} chat for this
-        project.
-      </p>
-      {prompt && (
-        <pre
-          className="task"
-          tabIndex={0}
-          role="region"
-          aria-label="Repair task"
-        >
-          {prompt}
-        </pre>
+      {reason && (
+        <p role="status" className="notice">
+          {reason}
+        </p>
       )}
-      <div className="actions">
-        <Button variant="ghost" disabled={busy} onClick={stop}>
-          <Square />
-          Stop attempt
-        </Button>
-        <Button disabled={!prompt || busy || stale} onClick={copy}>
-          <Copy />
-          Copy task
-        </Button>
-      </div>
+      {opening || !prompt ? (
+        <div className="actions">
+          <Button disabled={busy} onClick={stop}>
+            <Square />
+            Stop attempt
+          </Button>
+        </div>
+      ) : launched && !fallback ? (
+        <>
+          <p className="hint">Continue in the new terminal for this project.</p>
+          <div className="actions">
+            <Button variant="ghost" onClick={() => showTask(true)}>
+              Show task
+            </Button>
+            <Button disabled={busy} onClick={stop}>
+              <Square />
+              Stop attempt
+            </Button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="hint">
+            Paste this task into a signed-in {names[provider]} chat for this
+            project.
+          </p>
+          {prompt && (
+            <pre
+              className="task"
+              tabIndex={0}
+              role="region"
+              aria-label="Repair task"
+            >
+              {prompt}
+            </pre>
+          )}
+          <div className="actions">
+            <Button variant="ghost" disabled={busy} onClick={stop}>
+              <Square />
+              Stop attempt
+            </Button>
+            <Button disabled={!prompt || busy || stale} onClick={copy}>
+              <Copy />
+              Copy task
+            </Button>
+          </div>
+        </>
+      )}
+      <p className="hint">
+        Stopping blocks submissions and checks. You control the terminal.
+      </p>
       {message && (
         <p role="status" className="hint">
           {message}
@@ -337,6 +373,7 @@ function AttemptView({
     attempt.state === "verified" &&
     !!attempt.diff &&
     !!attempt.fingerprint &&
+    !active(state.attempts.at(-1)) &&
     state.enabled &&
     state.providers.includes(attempt.provider);
   const canDiscard =
@@ -360,8 +397,7 @@ function AttemptView({
     return (
       <>
         <SessionTask
-          provider={attempt.provider}
-          prompt={attempt.prompt}
+          attempt={attempt}
           stale={stale}
           stop={() => submit("stop")}
           busy={busy}
@@ -378,6 +414,11 @@ function AttemptView({
         {stages[attempt.state]}
       </div>
       <p className="hint">{names[attempt.provider]}</p>
+      {running && (
+        <p className="hint">
+          Stopping blocks submissions and checks. You control the terminal.
+        </p>
+      )}
       {attempt.reason && <p className="notice">{attempt.reason}</p>}
       {attempt.diff ? (
         <Patch attempt={attempt} />
