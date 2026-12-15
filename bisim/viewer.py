@@ -28,8 +28,12 @@ CSP = (
 
 
 class Server(ThreadingHTTPServer):
-    def __init__(self, root: Path, *, providers=()):
-        self.review = Review(root, providers=providers)
+    def __init__(self, root: Path | None, *, providers=(), record=None):
+        if (root is None) == (record is None):
+            raise ConfigurationError("Open one project or one record.")
+        self.review = Review(root, providers=providers) if root is not None else None
+        self.record = record
+        self.rehearsal_lock = threading.Lock()
         self.folder_lock = threading.Lock()
         self.children = []
         self.session = secrets.token_urlsafe(32)
@@ -57,7 +61,8 @@ class Server(ThreadingHTTPServer):
             self.folder_lock.release()
 
     def server_close(self):
-        self.review.repairs.closed.set()
+        if self.review:
+            self.review.repairs.closed.set()
         for child in self.children:
             child.shutdown()
             child.server_close()
@@ -155,7 +160,20 @@ class Handler(BaseHTTPRequestHandler):
             return self.reject(400, "Invalid request.")
         try:
             payload = json.loads(self.rfile.read(int(length)))
-            if self.path == "/api/folder" and payload == {}:
+            if self.server.record is not None:
+                if self.path != "/api/record" or payload != {}:
+                    return self.reply(403, {"error": "Read-only session."})
+                result = self.server.record
+            elif self.path == "/api/rehearsal":
+                from .rehearsal import viewer_action
+
+                if not self.server.rehearsal_lock.acquire(blocking=False):
+                    return self.reply(409, {"error": "A rehearsal is already running."})
+                try:
+                    result = viewer_action(self.server.review.root, payload)
+                finally:
+                    self.server.rehearsal_lock.release()
+            elif self.path == "/api/folder" and payload == {}:
                 result = self.server.folder()
             else:
                 result = self.server.review.dispatch(self.path[5:], payload)
@@ -188,6 +206,24 @@ def choose_folder():
     return project_root(Path(selected)) if selected else None
 
 
+def serve_record(record):
+    """One capability, one immutable projection. No project or registry access."""
+    if not all((WEB / name).is_file() for name in ASSETS):
+        raise ConfigurationError("Build and install the viewer first.")
+    with Server(None, record=record) as server:
+        _open(server, server.link() + "record")
+
+
+def _open(server, link):
+    if not webbrowser.open(link):
+        raise ConfigurationError("No local browser available.")
+    print("Bisim is open in your browser. Press Ctrl+C to stop.", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
 def serve(root: Path, run_id=None, flow=None, *, providers=()):
     if not all((WEB / name).is_file() for name in ASSETS):
         raise ConfigurationError(
@@ -202,11 +238,5 @@ def serve(root: Path, run_id=None, flow=None, *, providers=()):
         if root is None:
             return 0
     with Server(root, providers=providers) as server:
-        if not webbrowser.open(server.link(run_id, flow)):
-            raise ConfigurationError("No local browser available.")
-        print("Bisim is open in your browser. Press Ctrl+C to stop.", flush=True)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
+        _open(server, server.link(run_id, flow))
     return 0

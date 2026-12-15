@@ -5,12 +5,11 @@ import time
 from collections.abc import Callable
 from typing import Protocol
 
+from .checkout import FLOWS
 from .comparison import check_reference, compare
 from .registry import Registry
 from .sandbox import Cancelled, Sandbox
 from .source import ConfigurationError, Snapshot
-
-FLOWS = ("wholesale", "retail")
 
 
 class Runner(Protocol):

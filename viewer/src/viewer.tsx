@@ -11,6 +11,7 @@ import { api, go, Offline, type History } from "./api";
 import { Button, IconButton } from "./ui";
 import { Agents } from "./agents";
 import { Project } from "./project";
+import { Rehearsal } from "./rehearsal";
 import { Migration } from "./migration";
 import { ProgressView } from "./progress";
 
@@ -128,7 +129,12 @@ function App() {
     return () => window.removeEventListener("hashchange", routeChanged);
   }, []);
   useEffect(() => {
-    if (route === "home" || route === "example" || route === "report/example")
+    if (
+      route === "record" ||
+      route === "home" ||
+      route === "example" ||
+      route === "report/example"
+    )
       return;
     let current = true;
     api<History>("history").then(
@@ -152,6 +158,7 @@ function App() {
       current = false;
     };
   }, [route]);
+  if (route === "record") return <Rehearsal readOnly />;
   if (route === "home")
     return (
       <>
@@ -203,7 +210,9 @@ function App() {
           </IconButton>
         </nav>
       </header>
-      {view === "migration" ? (
+      {view === "rehearsal" ? (
+        <Rehearsal />
+      ) : view === "migration" ? (
         <Migration key={id} link={id} project={index.project} />
       ) : view === "run" || view === "report" ? (
         <RunPage key={id} id={id} flow={flow} report={view === "report"} />

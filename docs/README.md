@@ -8,6 +8,12 @@ Version 0.4 makes each side's lifecycle, actions, and data readers explicit. It 
 
 **Working software** · [Run the checkout and reproduce A3 and A4](quickstart.md). The CLI, [local viewer](design/viewer.md) and optional [agent connections](agents/connection.md) run from source. The [GitHub workflow](engineering/github.md) is advisory. Product sections also describe functionality planned for later phases.
 
+## Proposed migration work
+
+**Phase 1 preview** · [Try a migration rehearsal](engineering/rehearsal.md), [inspect a project](engineering/inventory.md), [run trusted fixtures](engineering/harness.md) or [test a stdio adapter](engineering/adapter-protocol.md).
+
+[PRD 0.5](product/migration-prd.md) proposes a five-phase plan for project compatibility, flow discovery, cross-database evidence and agent-assisted application and data migrations. See the [discovery research](product/discovery-research.md), [data migration research](product/data-migration-research.md) and [proposed release tests](product/acceptance.md#migration-release-tests). These capabilities remain unqualified.
+
 ## Find a requirement
 
 | PRD section | Source of truth | Question |

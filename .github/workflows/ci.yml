@@ -26,6 +26,8 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Validate documentation and agent guides
         run: python -I scripts/context.py
+      - name: Check the source tree for private markers
+        run: python -I scripts/privacy.py
       - name: Smoke test the standalone CLI before installing optional packages
         run: |
           python -I -m pip install --no-deps .
@@ -63,6 +65,7 @@ jobs:
           BISIM_E2E: "1"
         run: |
           python -m unittest discover -s tests -p test_pilot.py -v
+          python -m unittest discover -s tests -p test_harness.py -v
           python -m unittest discover -s tests -p test_recovery.py -v
           python -m unittest discover -s tests -p test_reproduction.py -v
       - name: Verify the Flask rewrite, migration approvals and separate local queues

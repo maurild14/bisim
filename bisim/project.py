@@ -9,24 +9,30 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from . import __version__
+from .checkout import CONTRACT, DEFAULT_STORE, FLASK_STORE, STEPS
 from .coordinator import FLOWS, execute
 from .registry import Registry
 from .sandbox import Sandbox
 from .source import ConfigurationError, snapshot
 
-DEFAULT_STORE = "examples/store"
-FLASK_STORE = "examples/python-store"
-CONTRACT = "checkout/v1"
-STEPS = ["select_customer", "review", "back", "review", "save", "confirm"]
-
 
 def private_directory(root: Path, *, create: bool = True) -> Path:
+    key = hashlib.sha256(os.fsencode(os.path.normcase(root))).hexdigest()
+    return state_directory(key, [root], create=create)
+
+
+def state_directory(key: str, roots: list[Path], *, create: bool = True) -> Path:
+    """Separate namespaces share the same private-directory policy."""
+    if not key or not key.isascii() or not key.replace("-", "").isalnum():
+        raise ConfigurationError("Invalid state namespace.")
     default = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_STATE_HOME")
     base = Path(default) if default else Path.home() / ".local" / "state"
     home = Path(os.environ.get("BISIM_STATE_HOME", base / "bisim"))
-    if not home.is_absolute() or home.resolve().is_relative_to(root):
+    if not home.is_absolute() or any(
+        (home / key).resolve().is_relative_to(root) or home.resolve().is_relative_to(root)
+        for root in roots
+    ):
         raise ConfigurationError("Use a private state directory outside the project.")
-    key = hashlib.sha256(os.fsencode(os.path.normcase(root))).hexdigest()
     directory = home / key
     for path in (home, directory):
         if create:

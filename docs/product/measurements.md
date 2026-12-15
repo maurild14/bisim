@@ -20,7 +20,7 @@ All 300 timed controls passed. A warm-up comparison, twenty fault comparisons an
 | 11–20 | 34.875, 34.172, 36.156, 33.797, 35.203, 46.781, 59.563, 34.250, 34.547, 34.046 |
 | 21–30 | 34.250, 39.266, 34.719, 33.297, 32.953, 33.219, 44.281, 47.078, 34.453, 37.484 |
 
-The run used the [frozen seed plan](https://github.com/maurild14/bisim/commit/92c3a5b469634052615cecd867a428bfd2e1a550) with the [startup fix](https://github.com/maurild14/bisim/commit/143bf395edd46b67c9b29c67f7ee76e0c96a13ad). The initial startup attempt stopped before any sample. The measured run completed without discarding or retrying observations. [Threshold scoring](../../scripts/measure.py) was applied to its output.
+The run used the frozen seed plan with the startup fix. The initial startup attempt stopped before any sample. The measured run completed without discarding or retrying observations. [Threshold scoring](../../scripts/measure.py) was applied to its output.
 
 The host used Windows, Python 3.12.10 and Linux x86-64 containers. Docker had 20 logical CPUs and about 8 GiB of memory available. Each container could use two CPUs. Memory limits were 2 GiB per Next.js service and 1 GiB per observer. The [runtime](../../runtime/package.json) used Node 24.24.0, Next.js 16.5.1, Playwright Core 1.66.0 and Chromium 158.0.8127.107. Rebuilding the image may resolve a different Chromium release.
 

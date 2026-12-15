@@ -25,6 +25,7 @@ from .project import (
     save_profile,
 )
 from .registry import Registry, RegistryError
+from .rehearsal import register
 from .sandbox import Sandbox
 from .source import ConfigurationError, project_root
 from .worker import launch, listen
@@ -43,12 +44,13 @@ class Parser(argparse.ArgumentParser):
 def parser() -> Parser:
     cli = Parser(
         prog="bisim",
-        description="Compare two revisions of a supported checkout.",
+        description="Inspect projects, rehearse migrations or compare checkout revisions.",
         epilog="Add --json for one structured response. Terminal output never uses color.",
     )
     cli.add_argument("--version", action="version", version=f"bisim {__version__}")
     cli.add_argument("--project", type=Path, default=Path.cwd(), help="Git checkout to verify")
     commands = cli.add_subparsers(dest="command", required=True)
+    register(commands)
     view = commands.add_parser("view", help="Open the private project viewer in your browser")
     view.add_argument("id", nargs="?", help="Open one run directly")
     view.add_argument("--flow", choices=FLOWS, help="Select one case in the run")
@@ -233,6 +235,10 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
 
 
 def dispatch(args, machine: bool) -> tuple[dict, int]:
+    if args.command == "project":
+        from .rehearsal import dispatch as dispatch_project
+
+        return dispatch_project(args)
     root = project_root(args.project)
     if args.command == "worker":
         return listen(root, args.client), 0
@@ -330,6 +336,10 @@ def dispatch(args, machine: bool) -> tuple[dict, int]:
 def _display(report: dict) -> str:
     if "error" in report:
         return report["error"]
+    if report.get("schema_version") == 2:
+        from .rehearsal import display
+
+        return display(report)
     if "id" not in report:
         return json.dumps(report, indent=2)
     lines = [f"{report['id']}  {report['state']}"]
@@ -385,6 +395,7 @@ def _mcp(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     tokens = list(sys.argv[1:] if argv is None else argv)
     machine = "--json" in tokens
+    args = None
     try:
         args = parser().parse_args([t for t in tokens if t not in ("--json", "--no-color")])
         if args.command == "view":
@@ -407,13 +418,24 @@ def main(argv: list[str] | None = None) -> int:
             machine = False
             _require_agents()
             return _mcp(args)
+        if args.command == "project" and getattr(args, "view", False) and machine:
+            raise ConfigurationError("Choose either the viewer or JSON.")
         report, code = dispatch(args, machine)
+        if args.command == "project" and getattr(args, "view", False):
+            from .viewer import serve_record
+
+            serve_record(report)
+            return code
     except (ConfigurationError, RegistryError) as exc:
         report, code = {"error": str(exc)}, 3
     except KeyboardInterrupt:
         report, code = {"error": "Interrupted."}, 5
     except Exception:  # noqa: BLE001 - never send local tracebacks or private values to callers
         report, code = {"error": "Internal error. Check the private project state and runtime."}, 4
+    if "error" in report and (args.command == "project" if args else tokens[:1] == ["project"]):
+        from .rehearsal import failure
+
+        report = failure(report["error"], code)
     if machine:
         print(json.dumps({"schema_version": 1, **report}, allow_nan=False))
     else:

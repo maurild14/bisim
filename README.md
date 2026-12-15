@@ -10,6 +10,23 @@ wholesale · regression · Save · amount · expected USD 90 · stored USD 100
 
 ![Bisim at Save. Both checkouts show $90. The candidate stores $100.](docs/design/figures/review.png)
 
+## Try a migration rehearsal
+
+What happens when a library receives the same return twice? Compare a Python implementation with a Node.js rewrite. The faulty rewrite releases two copies. An independent HTTP example shows why two matching responses can still leave a migration unverified.
+
+From this trusted clone with Python 3.11+ and Node.js 24, run the following commands. Installation grants permission to run only the two bundled examples under your account.
+
+```sh
+python -m bisim project inspect --source .
+python -m bisim project adapter install python --confirm
+python -m bisim project adapter install node --confirm
+python -m bisim project compare --confirm
+python -m bisim project compare --case changed --confirm
+python -m bisim project compare --channel http --confirm
+```
+
+Expect exit codes **0**, **1** and **2** for the three comparisons. See the [migration walkthrough](docs/engineering/rehearsal.md) for the viewer, disposable repositories, revocation and scope. Unfamiliar projects support passive inspection only.
+
 ## Open the viewer
 
 From a trusted full clone, use an active Python 3.10+ virtual environment, Git, Node.js 24 and npm. Build the viewer before installing the verifier.
@@ -41,7 +58,7 @@ Try the fix against **both** the wholesale order and the retail control. Expect 
 python -m bisim compare --reference 4968138 --candidate 9944233
 ```
 
-[Run the complete pilot](docs/quickstart.md) · [Read the CLI contract](docs/engineering/cli.md) · [View CI runs](https://github.com/maurild14/bisim/actions/workflows/ci.yml)
+[Run the complete pilot](docs/quickstart.md) · [Read the CLI contract](docs/engineering/cli.md) · [CI workflow](.github/workflows/ci.yml)
 
 ## Migrate one flow
 

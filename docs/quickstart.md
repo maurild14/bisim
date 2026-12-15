@@ -4,10 +4,10 @@ The example store, Field Paper Supply, has a Pages Router reference, six App Rou
 
 ## Start from a trusted clone
 
-Use Python 3.10+, Git, and local Docker with Linux containers. A normal clone includes the historical commits. Source archives and single-commit checkouts lack them. The app has a 2 GiB memory limit and the observer a 1 GiB limit. Allow additional space for the engine, build, and image.
+Use Python 3.10+, Git, and local Docker with Linux containers. Set `BISIM_REPOSITORY` to the trusted repository URL. A normal clone includes the historical commits. Source archives and single-commit checkouts lack them. The app has a 2 GiB memory limit and the observer a 1 GiB limit. Allow additional space for the engine, build, and image.
 
 ```sh
-git clone https://github.com/maurild14/bisim.git
+git clone "$BISIM_REPOSITORY" bisim
 cd bisim
 docker build -t bisim-checkout:1 runtime
 python -m bisim doctor
@@ -44,7 +44,7 @@ For the failure, `result.cases[0].screenshots_match` is true. Compare the candid
 
 ## A3 and A4 results
 
-The [acceptance tests](../tests/test_pilot.py) pin the full hashes. The table records the expected and locally observed outcomes with [Pages `4968138`](https://github.com/maurild14/bisim/commit/4968138589ce6ce2147d1168fc5ed8fe22587bc8) as reference. Substitute a candidate in the comparison above to repeat a case.
+The [acceptance tests](../tests/test_pilot.py) pin the full hashes. The table records the expected and locally observed outcomes with Pages `4968138` as reference. Substitute a candidate in the comparison above to repeat a case.
 
 | Test | Candidate | Observation | Exit |
 | --- | --- | --- | ---: |

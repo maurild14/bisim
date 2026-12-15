@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import {
   ArrowRight,
+  Boxes,
   Check,
   Database,
   FolderOpen,
@@ -169,6 +170,9 @@ export function Project({
         onClick={() => go("migration")}
       >
         <GitPullRequestArrow /> Plan migration
+      </Button>
+      <Button variant="ghost" onClick={() => go("rehearsal")}>
+        <Boxes /> Inspect project
       </Button>
     </main>
   );

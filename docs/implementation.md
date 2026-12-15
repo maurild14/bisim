@@ -22,7 +22,7 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 - [x] Implement the initial [C1, C2, and C4–C7 commands](engineering/cli.md#available-commands) with [private records](engineering/state.md#current-local-storage). Keep state, verdict, and coverage separate. Captures require independent review.
 - [x] Exercise the wrong amount, duplicate, display-only patch, true fix, retail control, allowed DOM change, ambiguous locator, and both missing-reader cases in the [acceptance suite](../tests/test_pilot.py).
 
-**Exit evidence.** The [verified change](https://github.com/maurild14/bisim/commit/e7e24712f2413fda6a3fae209640b154841925d1) passed [A3 and A4](product/acceptance.md#delivery-tests) through the CLI without an AI provider. This establishes the Phase 1 behavior for the purpose-built store. External adoption still requires a human rule owner, authorized readers, and approval of the execution environment. The historical cross-language trial remains separate.
+**Exit evidence.** The verified change passed [A3 and A4](product/acceptance.md#delivery-tests) through the CLI without an AI provider. This establishes the Phase 1 behavior for the purpose-built store. External adoption still requires a human rule owner, authorized readers, and approval of the execution environment. The historical cross-language trial remains separate.
 
 ## Phase 2
 
@@ -34,7 +34,7 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 - [x] Expose the [local MCP operations](agents/mcp.md) with independent authorization, diagnostics, [protocol compatibility tests](../tests/test_protocol.py), and bounded responses. Keep the standalone CLI available.
 - [x] Complete the [first connection procedure](agents/connection.md) in [disposable client projects](../tests/test_clients.py). Verify one run per request, recovery, explicit repeat, denial, revocation, and removal.
 
-**Exit evidence.** The [A2 results](product/acceptance.md#agent-connection-results) cover both installed clients, including a [passing Linux workflow](https://github.com/maurild14/bisim/actions/runs/48934044916) and [additional revision tests](https://github.com/maurild14/bisim/commit/d494fcf4bd5925abf085ffb2caf0b2ec0dd2fd0e). Both clients also complete a [single-prompt checkout](../tests/live_dialogue.py) against the display-only patch. CI scripts the model decisions. The separate interactive check used one Codex session for both clients. Independent hosted model behavior remains unmeasured. Phase 3 adds viewer parity for A1.
+**Exit evidence.** The [A2 results](product/acceptance.md#agent-connection-results) cover both installed clients, including a passing Linux workflow and additional revision tests. Both clients also complete a [single-prompt checkout](../tests/live_dialogue.py) against the display-only patch. CI scripts the model decisions. The separate interactive check used one Codex session for both clients. Independent hosted model behavior remains unmeasured. Phase 3 adds viewer parity for A1.
 
 ## Phase 3
 
@@ -81,6 +81,10 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 - [ ] Connect a real corporate identity provider and obtain an independent isolation review before remote operation.
 
 **Exit.** Advertise only combinations with verified [compatibility evidence](product/compatibility.md#when-to-advertise-support). Keep remote operation disabled until isolation has been independently reviewed.
+
+## Proposed migration initiative
+
+The [migration PRD](product/migration-prd.md#delivery-plan) groups the expansion beyond the bundled store into five phases. It has its own [qualification tests](product/acceptance.md#migration-release-tests). The existing pilot milestones above remain the record of delivered work.
 
 ## Open decisions
 

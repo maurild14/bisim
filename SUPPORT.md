@@ -6,9 +6,9 @@ For agent connections, start with the [diagnostic states](docs/agents/connection
 
 | What you need | Where to go |
 | --- | --- |
-| A CLI bug, setup problem or question | Search [existing issues](https://github.com/maurild14/bisim/issues). If needed, open a [bug or question](https://github.com/maurild14/bisim/issues/new?template=problem.yml) with the public revision, command, exit code, and a short sanitized description. |
-| A mistake in a requirement or example | Open a [documentation issue](https://github.com/maurild14/bisim/issues/new?template=documentation.yml) and include the requirement ID. |
-| A new use case | Propose a [change](https://github.com/maurild14/bisim/issues/new?template=proposal.yml). Describe the operation, source and target stacks, and independently observable result. |
+| A CLI bug, setup problem or question | Search existing issues. If needed, open a bug or question with the public revision, command, exit code, and a short sanitized description. |
+| A mistake in a requirement or example | Open a documentation issue and include the requirement ID. |
+| A new use case | Propose a change. Describe the operation, source and target stacks, and independently observable result. |
 | A vulnerability or exposed secret | Use the [private reporting process](SECURITY.md). Keep details out of public issues. |
 
 Use English and synthetic data. Omit real customer records, full logs, local paths, credentials, and private repository links.

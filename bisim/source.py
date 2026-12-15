@@ -9,16 +9,7 @@ import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# Only these pilot adapters are supported. Never pass repository config,
-# credentials, install hooks, archives, or symlinks into a runtime.
-_SHARED = {"lib/catalog.js", "lib/checkout.js", "lib/orders.js"}
-_LAYOUTS = {
-    "pages": _SHARED | {"pages/index.js", "pages/api/orders.js"},
-    "app": _SHARED | {"app/layout.js", "app/page.js", "app/api/orders/route.js"},
-    "flask": {"checkout.py", "templates/checkout.html"},
-}
-_ALLOWED_FILES = frozenset().union(*_LAYOUTS.values())
-_LIMIT = 256 * 1024
+from .checkout import _ALLOWED_FILES, _LAYOUTS, _LIMIT, SAVE_ACTIONS, descriptor
 
 
 class ConfigurationError(Exception):
@@ -106,26 +97,10 @@ class Snapshot:
 
     @property
     def save_action(self) -> str:
-        return {"pages": "Save", "app": "Confirm purchase", "flask": "Place order"}[self.router]
+        return SAVE_ACTIONS[self.router]
 
     def descriptor(self, reader: bool) -> dict:
-        flask = self.router == "flask"
-        framework = "Flask" if flask else "Next.js"
-        start = "python3 -I -B checkout.py" if flask else "next dev --webpack"
-        return {
-            "revision": self.revision,
-            "router": self.router,
-            "sha256": self.digest,
-            "reader": "sqlite" if reader else None,
-            "actions": {"review": "Review order", "back": "Back", "save": self.save_action},
-            "lifecycle": {
-                "prepare": f"copy verified source into the isolated {framework} runtime",
-                "start": f"{start} on loopback",
-                "ready": "HTTP GET / succeeds",
-                "reset": "fresh SQLite volume",
-                "stop": "remove both containers and the volume",
-            },
-        }
+        return descriptor(self, reader)
 
 
 def snapshot(root: Path, revision: str, folder: str, *, worktree: bool = False) -> Snapshot:
