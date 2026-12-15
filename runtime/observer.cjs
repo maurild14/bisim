@@ -1,7 +1,7 @@
 // This process lives outside the store container. Only the network namespace
 // (loopback) and a read-only view of that run's data volume are shared.
 const { createHash } = require("node:crypto");
-const { readOrders } = require("./reader.cjs");
+const { readEvidence } = require("./reader.cjs");
 const { setTimeout: delay } = require("node:timers/promises");
 const { chromium } = require("playwright-core");
 
@@ -26,12 +26,8 @@ async function ready() {
 }
 
 function collectOrders(out, reader) {
-  if (reader !== "sqlite") {
-    out.issue = "missing_reader";
-    return;
-  }
   try {
-    out.orders = readOrders("/data/orders.sqlite");
+    out.orders = readEvidence(reader, "orders");
   } catch (error) {
     out.issue = error.message === "invalid_evidence" ? "invalid_evidence" : "missing_reader";
   }

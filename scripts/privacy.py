@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import io
 import os
 import re
 import subprocess
@@ -92,9 +93,68 @@ def wheel(path):
             yield info.filename, archive.read(info)
 
 
+def data_source(path, markers):
+    """Build a history-free, reproducible source kit from an explicit allowlist."""
+    files = [
+        "LICENSE",
+        "docs/engineering/data-source.md",
+        "examples/data-plan.json",
+        "bisim/__init__.py",
+        "bisim/schemas/data-plan.json",
+        "bisim/data_mapping.py",
+        "bisim/data_compare.py",
+        "bisim/data_readers.py",
+        "bisim/data_server_reader.py",
+        "bisim/data_evidence.py",
+        "bisim/data_demo.py",
+        "scripts/data_benchmark.py",
+        "tests/test_data_mapping.py",
+        "tests/test_data_compare.py",
+        "tests/test_data_readers.py",
+    ]
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w") as archive:
+        for name in sorted(files):
+            item = ROOT / name
+            if item.resolve() != item or not item.is_file() or item.stat().st_size > LIMIT:
+                raise ValueError
+            body = item.read_bytes().replace(b"\r\n", b"\n")
+            if suspect(name, body, markers):
+                raise ValueError
+            info = zipfile.ZipInfo("README.md" if name.endswith("data-source.md") else name)
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, body)
+    if path.suffix != ".zip":
+        raise ValueError
+    with path.open("xb") as output:
+        output.write(stream.getvalue())
+    print(f"Checked and packaged {len(files)} source files without Git history.")
+
+
+def check_history(markers):
+    """Report only counts. Even a masked address can identify an account."""
+    current = [git("var", name) for name in ("GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT")]
+    log = git("log", "--all", "--format=%an %ae %cn %ce %B%x00").split(b"\0")
+    hits = sum(suspect("", entry, markers) for entry in log if entry.strip())
+    configured = sum(suspect("", entry, markers) for entry in current)
+    if configured or hits:
+        raise SystemExit(
+            f"Hold publication. Review {configured} current identities and {hits} commits privately."
+        )
+    print("No configured markers in current identities or local commit metadata.")
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--wheel", type=Path)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--wheel", type=Path)
+    mode.add_argument(
+        "--history", action="store_true", help="Check local Git identities and commits"
+    )
+    mode.add_argument(
+        "--data-source", type=Path, help="Write the standalone source kit to a new ZIP"
+    )
     args = parser.parse_args()
     markers = [
         v.strip().lower().encode()
@@ -102,6 +162,10 @@ def main():
         if v.strip()
     ]
     try:
+        if args.history:
+            return check_history(markers)
+        if args.data_source:
+            return data_source(args.data_source, markers)
         count = hits = 0
         for name, data in wheel(args.wheel) if args.wheel else tree():
             count += 1

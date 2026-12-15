@@ -5,6 +5,7 @@ import { Alert, Busy } from "./parts";
 import { Button } from "./ui";
 import { Mark } from "./identity";
 import { DiscoveryDetails, type FlowRecord } from "./discovery";
+import { DataResult, type DataRecord } from "./data";
 
 type Component = {
   id: string;
@@ -201,13 +202,15 @@ function Result({ data }: { data: Plan | Run }) {
 }
 
 export function Rehearsal({ readOnly = false }: { readOnly?: boolean }) {
-  const [data, set] = useState<RecordData | FlowRecord>();
+  const [data, set] = useState<RecordData | FlowRecord | DataRecord>();
   const [selection, choose] = useState("http");
   const [failure, fail] = useState("");
   const { perform, error, busy } = useAction();
   useEffect(() => {
     let current = true;
-    api<RecordData>(readOnly ? "record" : "rehearsal").then(
+    api<RecordData | FlowRecord | DataRecord>(
+      readOnly ? "record" : "rehearsal",
+    ).then(
       (d) => {
         if (current) set(d);
       },
@@ -234,7 +237,9 @@ export function Rehearsal({ readOnly = false }: { readOnly?: boolean }) {
             <ArrowLeft /> Compare revisions
           </Button>
         )}
-        {data && "next_action" in data && data.schema.startsWith("flow-") ? (
+        {data?.schema === "data/v1" ? (
+          <DataResult record={data} />
+        ) : data && "next_action" in data && data.schema.startsWith("flow-") ? (
           <DiscoveryDetails record={data as FlowRecord} />
         ) : data?.schema === "project/v2" ? (
           <>
@@ -256,7 +261,7 @@ export function Rehearsal({ readOnly = false }: { readOnly?: boolean }) {
         ) : (
           !failure && <p role="status">Opening record</p>
         )}
-        {data && (
+        {data && data.schema !== "data/v1" && (
           <details>
             <summary>Record ID</summary>
             <code>{data.id}</code>

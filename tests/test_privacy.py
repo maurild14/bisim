@@ -35,3 +35,66 @@ class PrivacyTests(unittest.TestCase):
         self.scan("bisim/identity.png", b"invalid", 1)
         self.scan("bisim/web/notices.txt", b"synthetic@" + b"gmail.com", 1)
         self.scan("bisim/path.txt", b"C:" + b"/Users" + b"/fixture", 1)
+
+    def test_data_kit_is_reproducible_and_runs_without_git_or_installed_bisim(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def build(name, marker="synthetic-private-account"):
+                return subprocess.run(
+                    [sys.executable, "-I", "scripts/privacy.py", "--data-source", str(root / name)],
+                    env=dict(os.environ, BISIM_PRIVATE_MARKERS=marker),
+                    capture_output=True,
+                    timeout=20,
+                    check=False,
+                )
+
+            self.assertEqual(build("a.zip").returncode, 0)
+            self.assertEqual(build("b.zip").returncode, 0)
+            self.assertEqual((root / "a.zip").read_bytes(), (root / "b.zip").read_bytes())
+            self.assertNotEqual(build("blocked.zip", "data_demo.py").returncode, 0)
+            self.assertFalse((root / "blocked.zip").exists())
+            self.assertNotEqual(build("a.zip").returncode, 0)
+            with zipfile.ZipFile(root / "a.zip") as archive:
+                for entry in archive.infolist():
+                    self.assertNotIn(".git", entry.filename)
+                    self.assertFalse(entry.extra or entry.comment)
+                    self.assertEqual(entry.date_time, (1980, 1, 1, 0, 0, 0))
+                archive.extractall(root)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-I",
+                    "-S",
+                    "-c",
+                    (
+                        "import sys; sys.path.insert(0,'.'); from bisim.data_demo import demo; "
+                        "print(demo('swap')['verdict'])"
+                    ),
+                ],
+                cwd=root,
+                capture_output=True,
+                timeout=20,
+                check=False,
+            )
+            self.assertEqual(result.stdout.strip(), b"regression")
+
+    def test_history_scan_never_echoes_account_markers(self):
+        private = "synthetic-private-account"
+        result = subprocess.run(
+            [sys.executable, "-I", "scripts/privacy.py", "--history"],
+            env=dict(
+                os.environ,
+                BISIM_PRIVATE_MARKERS=private,
+                GIT_AUTHOR_NAME=private,
+                GIT_AUTHOR_EMAIL="test@example.invalid",
+                GIT_COMMITTER_NAME="Test",
+                GIT_COMMITTER_EMAIL="test@example.invalid",
+            ),
+            capture_output=True,
+            timeout=20,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn(private.encode(), result.stdout + result.stderr)
+        self.assertIn(b"Hold publication", result.stderr)

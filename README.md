@@ -38,6 +38,18 @@ python -m bisim flow reduce --role librarian --step select --step review --step 
 
 The second command reproduces a seeded bug twice. It drops the extra retry and keeps the Back step that released the wrong branch's copy. Both commands use disposable in-memory stores. [Record your own sequence](docs/engineering/discovery.md) or choose **Open project → Discover flows** in the viewer. You can also review synthetic observations from your own test harness offline.
 
+## Catch a borrower swap
+
+Two loans become five events. The totals still match after the borrowers trade places. Compare the business keys, relationship and event history with Python 3.10+ and SQLite 3.37+.
+
+```sh
+python -m bisim data demo --case control
+python -m bisim data demo --case swap
+python -m bisim data demo --case missing-cutoff
+```
+
+Expect a pass, a regression and an inconclusive result. Choose **Open project → Compare databases** to edit the mapping and inspect each partition. [Compare your own synthetic snapshots](docs/engineering/data-evidence.md) with the CLI. The [reader experiments](docs/engineering/data-readers.md) cover SQLite, PostgreSQL, MySQL and MongoDB.
+
 ## Open the viewer
 
 From a trusted full clone, use an active Python 3.10+ virtual environment, Git, Node.js 24 and npm. Build the viewer before installing the verifier.

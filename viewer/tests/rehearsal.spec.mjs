@@ -50,6 +50,171 @@ test("read-only inventory hides session and never requests project history", asy
   });
 });
 
+test("map library events, inspect a partition and keep gaps visible", async ({
+  page,
+}) => {
+  await withViewer("--data", async (link) => {
+    const requests = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/data"))
+        requests.push(request.postDataJSON());
+    });
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    async function compare(scenario, verdict) {
+      await page.getByLabel("Test case").selectOption(scenario);
+      await button("Run comparison").press("Enter");
+      await expect(
+        page.getByRole("heading", { level: 1, name: verdict }),
+      ).toBeFocused();
+    }
+    async function accessible() {
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      const { violations } = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(violations.map((v) => v.id)).toEqual([]);
+    }
+    await page.goto(link + "project");
+    await button("Compare databases").press("Enter");
+    await expect(page.getByLabel("Borrower maps to")).toHaveValue("member");
+    expect(requests).toEqual([{}]);
+    await compare("swap", "Regression");
+    await expect(
+      page.getByText(/2 loans point to different borrowers/),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("list", { name: "Difference examples" })
+        .getByRole("listitem"),
+    ).toHaveCount(2);
+    await expect(
+      page.getByRole("row", { name: "Stored records 2 5" }),
+    ).toBeVisible();
+    await page
+      .getByText(/Partition ledger/)
+      .first()
+      .press("Enter");
+    const partition = page.getByRole("combobox", { name: "Partition" });
+    await partition.selectOption("0");
+    await expect(
+      page.getByRole("table", { name: "Partition counts" }),
+    ).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 680 });
+    await accessible();
+    await button("Edit mapping").click();
+    await accessible();
+    await page.getByLabel("Borrower maps to").selectOption("alternate_member");
+    await page.getByLabel("Borrower comparison").selectOption("nfc");
+    await page
+      .getByLabel("History maps to events")
+      .selectOption("ordered:text");
+    await compare("control", "Regression");
+    expect(requests.at(-1).mapping).toMatchObject({
+      types: ["nfc", "decimal:2", "ordered:text"],
+      target: { fields: ["alternate_member", "charge", "event"] },
+    });
+    await button("Edit mapping").click();
+    await expect(page.getByLabel("Borrower maps to")).toHaveValue(
+      "alternate_member",
+    );
+    await page.getByLabel("Borrower maps to").selectOption("member");
+    await page.getByLabel("Borrower comparison").selectOption("text");
+    await page
+      .getByLabel("History maps to events")
+      .selectOption("multiset:text");
+    for (const [scenario, verdict] of [
+      ["control", "Pass"],
+      ["dropped", "Regression"],
+      ["duplicate", "Regression"],
+      ["delayed", "Pass"],
+      ["missing-reader", "Inconclusive"],
+      ["missing-cutoff", "Inconclusive"],
+      ["swap-gap", "Regression"],
+    ]) {
+      await compare(scenario, verdict);
+      if (scenario === "delayed")
+        await expect(page.getByText(/one settlement retry/)).toBeVisible();
+      if (verdict === "Inconclusive" || scenario === "swap-gap")
+        await expect(page.getByText(/Incomplete coverage/)).toBeVisible();
+      await button("Edit mapping").click();
+    }
+    for (const [shape, counts] of [
+      ["1:1", "2 2"],
+      ["N:1", "5 2"],
+    ]) {
+      await page.getByLabel("Storage layout").selectOption(shape);
+      await compare("control", "Pass");
+      await expect(
+        page.getByRole("row", { name: "Stored records " + counts }).first(),
+      ).toBeVisible();
+      await button("Edit mapping").click();
+    }
+    await page.getByText("Reuse the initial state mapping").click();
+    const download = page.waitForEvent("download");
+    await button("Download plan").click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe("data-plan.json");
+    const { readFile } = await import("node:fs/promises");
+    const plan = JSON.parse(await readFile(await file.path(), "utf8"));
+    expect(plan.stores[0].checks.before).toMatchObject({
+      cardinality: "N:1",
+      source: { table: "events" },
+    });
+    await accessible();
+  });
+});
+
+test("a read-only multiset report makes no row identity claim", async ({
+  page,
+}) => {
+  await withViewer("--record", async (link) => {
+    const requests = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST")
+        requests.push(new URL(request.url()).pathname);
+    });
+    await page.route("**/api/record", (route) =>
+      route.fulfill({
+        json: {
+          schema: "data/v1",
+          verdict: "pass",
+          complete: true,
+          reason: "equal",
+          checks: [
+            {
+              store: "store_1",
+              checkpoint: "before",
+              claim: "multiset",
+              complete: true,
+              verdict: "pass",
+              source_records: 2,
+              target_records: 2,
+              counts: {
+                source_rows: 2,
+                target_rows: 2,
+                source_duplicates: 1,
+                target_duplicates: 1,
+              },
+              examples: [],
+              ledger: [],
+            },
+          ],
+        },
+      }),
+    );
+    await page.goto(link + "record");
+    await expect(page.getByText(/Row identity is unknown/)).toBeVisible();
+    await expect(page.getByText("Distinct keys")).toHaveCount(0);
+    await expect(page.getByText("Duplicates")).toHaveCount(0);
+    await expect(page.getByRole("button")).toHaveCount(0);
+    expect(requests).toEqual(["/api/record"]);
+  });
+});
+
 test("inspect a checkout and compare independent library examples", async ({
   page,
 }) => {

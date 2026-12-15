@@ -161,7 +161,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reject(400, "Invalid request.")
         try:
             body = self.rfile.read(int(length))
-            if self.path == "/api/discovery":
+            if self.path in ("/api/discovery", "/api/data"):
                 from .inventory import _json
 
                 payload = _json(body)
@@ -171,13 +171,18 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path != "/api/record" or payload != {}:
                     return self.reply(403, {"error": "Read-only session."})
                 result = self.server.record
-            elif self.path == "/api/rehearsal":
-                from .rehearsal import viewer_action
-
+            elif self.path in ("/api/rehearsal", "/api/data"):
                 if not self.server.rehearsal_lock.acquire(blocking=False):
                     return self.reply(409, {"error": "A rehearsal is already running."})
                 try:
-                    result = viewer_action(self.server.review.root, payload)
+                    if self.path == "/api/data":
+                        from .data_demo import viewer_action
+
+                        result = viewer_action(payload)
+                    else:
+                        from .rehearsal import viewer_action
+
+                        result = viewer_action(self.server.review.root, payload)
                 finally:
                     self.server.rehearsal_lock.release()
             elif self.path == "/api/discovery":

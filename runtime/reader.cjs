@@ -35,4 +35,13 @@ function readOrders(path) {
   }
 }
 
-module.exports = { readOrders };
+// Only the trusted checkout profile can grant this capability. The browser
+// cannot choose a database, table, query or path in the observer container.
+function readEvidence(reader, projection) {
+  if (arguments.length !== 2 || reader !== "sqlite" || projection !== "orders") {
+    throw new Error("missing_reader");
+  }
+  return readOrders("/data/orders.sqlite");
+}
+
+module.exports = { readEvidence, readOrders };

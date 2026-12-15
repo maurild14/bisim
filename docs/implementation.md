@@ -1,5 +1,7 @@
 # Implementation in five phases
 
+**Migration phase 3** · [Compare synthetic snapshots](engineering/data-evidence.md) across SQLite and three tested server profiles. See [reader results and limits](engineering/data-readers.md) for X5 and X6. SQL Server still needs snapshot proof. Production migration and independent adoption remain outside these experiments.
+
 For the separate migration initiative, see the [PRD 0.5 delivery plan](product/migration-prd.md#delivery-plan). Its [second phase](engineering/discovery.md) supports passive discovery, offline observation review and guided synthetic replays. [X3 and X4](product/acceptance.md#migration-release-tests) still need external projects and operators.
 
 **Current status** · Phase 5 [per-flow migration](agents/migration.md) and [local shared execution](engineering/shared.md) are available on the bundled store. The Next.js to Flask rewrite passed the [local A8 exercise](product/acceptance.md#cross-language-results). Broader compatibility and remote operation remain under review. The [signed-in repair results](product/acceptance.md#interactive-sessions) are separate from the pending human study, clarity testing and branch enforcement.

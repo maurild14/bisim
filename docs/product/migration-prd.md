@@ -164,6 +164,8 @@ Five phases share one progression. Establish a general runtime, capture behavior
 
 ### 3 · Compare evidence across databases
 
+**Local preview** · [Run the library comparison](../engineering/data-evidence.md) or inspect the [reader experiments](../engineering/data-readers.md). Claims are limited to frozen synthetic stores. SQL Server and independent qualification remain open.
+
 **Owner** · Data engineering and verification. **Entry** · Approved operations with expected effects. Begin with independently prepared fixtures on both sides. Phase 5 adds the agent-authored transfer. Use the [engine-specific research](data-migration-research.md) as the qualification checklist.
 
 1. **P3.1** Separate the registry database from the application data plane. Replace the hardcoded [SQLite observer dependency](../../runtime/reader.cjs) with a trusted read broker. Give each reader scoped read-only capabilities and its own connection. Inventory schemas, keys, relations, defaults, triggers, views, generated values, sequences and unsupported objects. Detect drift before every run. Count records omitted by access policies as unknown.

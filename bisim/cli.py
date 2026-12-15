@@ -42,6 +42,7 @@ class Parser(argparse.ArgumentParser):
 
 
 def parser() -> Parser:
+    from .data_cli import register as register_data
     from .discovery_cli import register as register_flows
 
     cli = Parser(
@@ -54,6 +55,7 @@ def parser() -> Parser:
     commands = cli.add_subparsers(dest="command", required=True)
     register(commands)
     register_flows(commands)
+    register_data(commands)
     view = commands.add_parser("view", help="Open the private project viewer in your browser")
     view.add_argument("id", nargs="?", help="Open one run directly")
     view.add_argument("--flow", choices=FLOWS, help="Select one case in the run")
@@ -238,6 +240,10 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
 
 
 def dispatch(args, machine: bool) -> tuple[dict, int]:
+    if args.command == "data":
+        from .data_cli import dispatch as dispatch_data
+
+        return dispatch_data(args)
     if args.command == "flow":
         from .discovery_cli import dispatch as dispatch_flow
 
@@ -344,6 +350,10 @@ def _display(report: dict) -> str:
     if "error" in report:
         return report["error"]
     if report.get("schema_version") == 2:
+        if report["schema"].startswith(("data/", "data-")):
+            from .data_cli import display as display_data
+
+            return display_data(report)
         if report.get("schema", "").startswith("flow-"):
             from .discovery_cli import display as display_flow
 
@@ -429,10 +439,10 @@ def main(argv: list[str] | None = None) -> int:
             machine = False
             _require_agents()
             return _mcp(args)
-        if args.command in ("project", "flow") and getattr(args, "view", False) and machine:
+        if args.command in ("project", "flow", "data") and getattr(args, "view", False) and machine:
             raise ConfigurationError("Choose either the viewer or JSON.")
         report, code = dispatch(args, machine)
-        if args.command in ("project", "flow") and getattr(args, "view", False):
+        if args.command in ("project", "flow", "data") and getattr(args, "view", False):
             from .viewer import serve_record
 
             serve_record(report)
@@ -450,7 +460,9 @@ def main(argv: list[str] | None = None) -> int:
         while leading and (leading[0] == "--project" or leading[0].startswith("--project=")):
             del leading[: 2 if leading[0] == "--project" else 1]
     if "error" in report and (
-        args.command in ("project", "flow") if args else leading[:1] in (["project"], ["flow"])
+        args.command in ("project", "flow", "data")
+        if args
+        else leading[:1] in (["project"], ["flow"], ["data"])
     ):
         from .rehearsal import failure
 

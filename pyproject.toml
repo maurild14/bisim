@@ -12,6 +12,11 @@ license = "MIT"
 license-files = ["LICENSE"]
 
 [project.optional-dependencies]
+readers = [
+  "psycopg[binary]==3.3.10",
+  "PyMySQL[rsa]==1.2.4",
+  "pymongo==4.20.3; python_version >= '3.11'",
+]
 shared = ["cryptography==51.0.1"]
 agents = [
   "mcp-types==2.3.0",

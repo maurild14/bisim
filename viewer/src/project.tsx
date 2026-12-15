@@ -5,6 +5,7 @@ import {
   Check,
   Database,
   FolderOpen,
+  Workflow,
   GitCommitHorizontal,
   GitPullRequestArrow,
   TriangleAlert,
@@ -175,7 +176,10 @@ export function Project({
         <Boxes /> Inspect project
       </Button>
       <Button variant="ghost" onClick={() => go("discovery")}>
-        Discover flows
+        <Workflow /> Discover flows
+      </Button>
+      <Button variant="ghost" onClick={() => go("data")}>
+        <Database /> Compare databases
       </Button>
     </main>
   );

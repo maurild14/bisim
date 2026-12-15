@@ -10,6 +10,8 @@ Version 0.4 makes each side's lifecycle, actions, and data readers explicit. It 
 
 ## Proposed migration work
 
+**Phase 3 preview** · [Reconcile business records](engineering/data-evidence.md), [prepare a read-only store](engineering/data-readers.md) or [try the standalone source kit](engineering/data-source.md).
+
 **Phase 2 preview** · [Discover a flow and freeze a rule](engineering/discovery.md). Try a guided return, review an imported graph, challenge a retry invariant or score a discovery trial.
 
 **Phase 1 preview** · [Try a migration rehearsal](engineering/rehearsal.md), [inspect a project](engineering/inventory.md), [run trusted fixtures](engineering/harness.md) or [test a stdio adapter](engineering/adapter-protocol.md).

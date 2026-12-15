@@ -4,6 +4,8 @@ This policy applies to all contributions, documentation, automation, and project
 
 ## Check before publishing
 
+Run `python -I scripts/privacy.py --history` locally to check configured identities and local commit metadata, including account-linked masked emails. Set private markers as described below. A match blocks a clean result even when every working file passes. The [standalone comparison kit](docs/engineering/data-source.md) can be built with `python -I scripts/privacy.py --data-source comparison.zip`. It packages an explicit list of source files with fixed archive metadata and no Git history. Shared code and project names can still link two releases.
+
 Run `python -I scripts/privacy.py` on the working tree and `python -I scripts/privacy.py --wheel PATH` on the built package. For local checks, supply extra private substrings through the newline-separated environment variable `BISIM_PRIVATE_MARKERS`. Keep those values out of source control and CI. The checker reports counts only. It looks for common local paths, credential patterns, personal email domains and unexpected PNG metadata. It preserves two reviewed third-party copyright notices.
 
 Review the staged snapshot separately. Check Git author, committer, signing identity, remotes, hosted account, workflow output and prior history before any publication. The scanner cannot establish anonymity or remove past disclosures. This project pins historical commits for reproducibility. Publishing the same history or recognizable source can link releases across accounts.

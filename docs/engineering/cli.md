@@ -16,6 +16,8 @@ The local [CLI](../../bisim/cli.py) works without an AI account or global integr
 
 ## Available commands
 
+Use [`bisim data`](data-evidence.md) to rehearse a relationship mismatch or compare reviewed, frozen synthetic snapshots.
+
 For the migration preview, use [`bisim flow`](discovery.md) for discovery and [`bisim project`](rehearsal.md) for trusted cross-language examples. Both use v2 records.
 
 Set `--project PATH` before the command to select another compatible Git checkout. The default is the current project. Use `--help` on each command for its arguments.

@@ -13,6 +13,7 @@ import { Agents } from "./agents";
 import { Project } from "./project";
 import { Rehearsal } from "./rehearsal";
 import { Discovery } from "./discovery";
+import { DataRehearsal } from "./data";
 import { Migration } from "./migration";
 import { ProgressView } from "./progress";
 
@@ -215,6 +216,8 @@ function App() {
         <Rehearsal />
       ) : view === "discovery" ? (
         <Discovery />
+      ) : view === "data" ? (
+        <DataRehearsal />
       ) : view === "migration" ? (
         <Migration key={id} link={id} project={index.project} />
       ) : view === "run" || view === "report" ? (
