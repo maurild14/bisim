@@ -1,0 +1,39 @@
+.application .actions {
+  margin-top: 0;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.application input,
+.application textarea {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  background: var(--fill);
+  padding: 8px;
+  border: 1px solid var(--stroke);
+  border-radius: 8px;
+}
+.application form .actions,
+.application details .button {
+  margin-top: 16px;
+}
+.application details [role="status"] {
+  display: block;
+  margin-top: 8px;
+}
+.application pre {
+  color: white;
+  margin: 8px 0 0;
+  font:
+    13px/20px GeistMono,
+    monospace;
+}
+.application .lab-grid > div {
+  min-width: 0;
+}
+.application details {
+  overflow-wrap: anywhere;
+}
+.application details .lab-side {
+  margin-top: 12px;
+}

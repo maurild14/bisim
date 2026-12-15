@@ -1,5 +1,7 @@
 # Implementation in five phases
 
+**Migration phase 4** · [Delegate and verify the library operation](agents/application.md) using a restricted SQLite profile. Local CLI, MCP and browser controls cover synthetic proposals. Actual client qualification remains open.
+
 **Migration phase 3** · [Compare synthetic snapshots](engineering/data-evidence.md) across SQLite and three tested server profiles. See [reader results and limits](engineering/data-readers.md) for X5 and X6. SQL Server still needs snapshot proof. Production migration and independent adoption remain outside these experiments.
 
 For the separate migration initiative, see the [PRD 0.5 delivery plan](product/migration-prd.md#delivery-plan). Its [second phase](engineering/discovery.md) supports passive discovery, offline observation review and guided synthetic replays. [X3 and X4](product/acceptance.md#migration-release-tests) still need external projects and operators.

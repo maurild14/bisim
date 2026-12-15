@@ -42,6 +42,7 @@ class Parser(argparse.ArgumentParser):
 
 
 def parser() -> Parser:
+    from .application_cli import register as register_application
     from .data_cli import register as register_data
     from .discovery_cli import register as register_flows
 
@@ -56,6 +57,7 @@ def parser() -> Parser:
     register(commands)
     register_flows(commands)
     register_data(commands)
+    register_application(commands)
     view = commands.add_parser("view", help="Open the private project viewer in your browser")
     view.add_argument("id", nargs="?", help="Open one run directly")
     view.add_argument("--flow", choices=FLOWS, help="Select one case in the run")
@@ -240,6 +242,10 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
 
 
 def dispatch(args, machine: bool) -> tuple[dict, int]:
+    if args.command == "application":
+        from .application_cli import dispatch as application
+
+        return {"schema_version": 2, **application(args)}, 0
     if args.command == "data":
         from .data_cli import dispatch as dispatch_data
 
@@ -350,6 +356,15 @@ def _display(report: dict) -> str:
     if "error" in report:
         return report["error"]
     if report.get("schema_version") == 2:
+        if report["schema"].startswith("application-"):
+            if report["schema"] == "application-demo/v2":
+                first = report["failure"]["differences"][0]
+                return (
+                    f"Regression in {first['case']} · {first['rule']} · {', '.join(first['files'])}\n"
+                    f"Expected {first['expected']} · observed {first['observed']}\n"
+                    "Correction passed all checks. Review a new proposal in bisim view."
+                )
+            return json.dumps(report, indent=2)
         if report["schema"].startswith(("data/", "data-")):
             from .data_cli import display as display_data
 
@@ -419,6 +434,13 @@ def main(argv: list[str] | None = None) -> int:
     args = None
     try:
         args = parser().parse_args([t for t in tokens if t not in ("--json", "--no-color")])
+        if args.command == "application" and args.action == "mcp":
+            if machine:
+                raise ConfigurationError("Choose one application transport.")
+            _require_agents()
+            from .application_cli import serve_task
+
+            return serve_task(args)
         if args.command == "view":
             from .viewer import serve
 
@@ -460,9 +482,9 @@ def main(argv: list[str] | None = None) -> int:
         while leading and (leading[0] == "--project" or leading[0].startswith("--project=")):
             del leading[: 2 if leading[0] == "--project" else 1]
     if "error" in report and (
-        args.command in ("project", "flow", "data")
+        args.command in ("project", "flow", "data", "application")
         if args
-        else leading[:1] in (["project"], ["flow"], ["data"])
+        else leading[:1] in (["project"], ["flow"], ["data"], ["application"])
     ):
         from .rehearsal import failure
 

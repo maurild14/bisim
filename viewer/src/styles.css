@@ -2,6 +2,7 @@
 @import "./migration.css";
 @import "./rehearsal.css";
 @import "./data.css";
+@import "./application.css";
 @font-face {
   font-family: Geist;
   font-weight: 100 900;

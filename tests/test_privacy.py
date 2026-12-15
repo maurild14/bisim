@@ -10,6 +10,47 @@ from pathlib import Path
 
 
 class PrivacyTests(unittest.TestCase):
+    @unittest.skipUnless(Path("bisim/web/viewer.js").is_file(), "build the local viewer first")
+    def test_application_archive_is_reproducible_and_runs_without_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def build(name, marker="synthetic-private-account"):
+                return subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "scripts/privacy.py",
+                        "--application-source",
+                        str(root / name),
+                    ],
+                    env=dict(os.environ, BISIM_PRIVATE_MARKERS=marker),
+                    capture_output=True,
+                    timeout=30,
+                    check=False,
+                )
+
+            self.assertNotEqual(build("blocked.zip", "application_runtime.py").returncode, 0)
+            self.assertFalse((root / "blocked.zip").exists())
+            self.assertEqual(build("a.zip").returncode, 0)
+            self.assertEqual(build("b.zip").returncode, 0)
+            self.assertEqual((root / "a.zip").read_bytes(), (root / "b.zip").read_bytes())
+            with zipfile.ZipFile(root / "a.zip") as archive:
+                for item in archive.infolist():
+                    self.assertNotIn(".git", item.filename)
+                    self.assertFalse(item.extra or item.comment)
+                    self.assertEqual(item.date_time, (1980, 1, 1, 0, 0, 0))
+                archive.extractall(root)
+            demo = subprocess.run(
+                [sys.executable, "-S", "-m", "bisim", "application", "demo", "--json"],
+                cwd=root,
+                capture_output=True,
+                timeout=20,
+                check=False,
+            )
+            self.assertEqual(demo.returncode, 0)
+            self.assertIn(b'"state": "unreviewed"', demo.stdout)
+
     def scan(self, name, body, code):
         with tempfile.TemporaryDirectory() as directory:
             archive = Path(directory) / "example.whl"

@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 async function withViewer(mode, check) {
@@ -30,6 +31,156 @@ async function withViewer(mode, check) {
     }
   }
 }
+
+test("delegate a return, repair a hidden regression and export the reviewed tree", async ({
+  page,
+}) => {
+  await withViewer("--application", async (link) => {
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const title = (name) => page.getByRole("heading", { name, level: 1 });
+    async function accessible() {
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      const result = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(result.violations.map((v) => v.id)).toEqual([]);
+    }
+    await page.goto(link + "project");
+    await button("Delegate application").press("Enter");
+    await expect(title("Migrate library returns")).toBeFocused();
+    await button("Preview task").press("Enter");
+    await button("Edit plan").click();
+    await page.getByLabel("Attempts", { exact: true }).fill("2");
+    await button("Preview changes").press("Enter");
+    await expect(page.getByText(/Up to 2 attempts/)).toBeVisible();
+    await page.getByText("Author context", { exact: true }).press("Enter");
+    const preview = page.getByLabel("Author preview");
+    await expect(preview).toContainText("return.sql");
+    await expect(preview).not.toContainText(/holdout|challenge|session=/);
+    await page.setViewportSize({ width: 320, height: 680 });
+    await accessible();
+    await button("Approve task").press("Enter");
+    await expect(page.getByLabel("Local example")).toHaveValue("branch");
+    await button("Check example").press("Enter");
+    await expect(title("Change required")).toBeFocused();
+    await expect(
+      page.getByRole("row", { name: "Hidden branch check Regression" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("row", { name: "Read availability Pass" }),
+    ).toBeVisible();
+    await expect(button("Accept proposal")).toHaveCount(0);
+    await expect(button("Save patch")).toHaveCount(0);
+    await accessible();
+    await page.reload();
+    await expect(title("Change required")).toBeVisible();
+    expect(new URL(page.url()).hash).toBe("#application");
+    await button("Approve retry").click();
+    await expect(page.getByLabel("Local example")).toHaveValue("correct");
+    await button("Check example").press("Enter");
+    await expect(title("Review the proposal")).toBeFocused();
+    await expect(page.getByRole("row", { name: /Pass/ })).toHaveCount(5);
+    await expect(
+      page.getByLabel("return.sql", { exact: true }).first(),
+    ).toContainText(":branch");
+    await expect(button("Save patch")).toHaveCount(0);
+    await button("Accept proposal").click();
+    await expect(title("Proposal accepted")).toBeVisible();
+    await page.getByText("Verify the integrated tree").press("Enter");
+    await expect(button("Copy command")).toBeVisible();
+    await accessible();
+    const download = page.waitForEvent("download");
+    await button("Save patch").click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe("bisim.patch");
+    const patch = await readFile(await file.path(), "utf8");
+    expect(patch).toContain("return.sql");
+    expect(patch).toContain("availability.sql");
+    expect(patch).not.toMatch(/session=|[a-f0-9]{32}|[A-Z]:\\/);
+    await button("New task").click();
+    await page
+      .getByRole("combobox", { name: "Target" })
+      .selectOption("partial");
+    await button("Preview task").click();
+    await button("Approve task").click();
+    await page.getByLabel("Local example").selectOption("dependency");
+    await button("Check example").click();
+    await expect(
+      page.getByRole("row", { name: "Read availability Regression" }),
+    ).toBeVisible();
+    await button("Reject proposal").click();
+    await expect(title("Proposal rejected")).toBeVisible();
+  });
+});
+
+test("external handoffs show their disclosure and require separate launch permission", async ({
+  page,
+}) => {
+  await withViewer("--application", async (link) => {
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const actions = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/application"))
+        actions.push(request.postDataJSON().action);
+    });
+    await page.goto(link + "application");
+    for (const client of ["mcp", "codex", "claude"]) {
+      await page.getByRole("combobox", { name: "Author" }).selectOption(client);
+      await button("Preview task").click();
+      await expect(page.getByLabel("Author preview")).toBeVisible();
+      if (client === "mcp") {
+        const { scope } = JSON.parse(
+          await page.getByLabel("Author preview").textContent(),
+        );
+        await button("Edit plan").click();
+        await page.getByText("Import a CLI plan instead").click();
+        const input = page.getByRole("textbox", {
+          name: /Paste the edited output/,
+        });
+        const before = actions.length;
+        await input.fill(
+          JSON.stringify({ ...scope, files: ["private-marker.sql"] }),
+        );
+        await button("Preview imported plan").click();
+        await expect(page.getByRole("alert")).toContainText(
+          "Invalid library plan",
+        );
+        expect(actions.length).toEqual(before);
+        await input.fill(
+          JSON.stringify({
+            schema_version: 2,
+            ...scope,
+            target: "partial",
+            max_attempts: 4,
+          }),
+        );
+        await button("Preview imported plan").click();
+        await expect(
+          page.getByText(/Partial rewrite.*Up to 4 attempts/),
+        ).toBeVisible();
+      }
+      await expect(button("Copy command")).toHaveCount(0);
+      await button("Approve task").click();
+      await expect(button("Copy command")).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: /Start .* session/ }),
+      ).toHaveCount(0);
+      await expect(button("Check example")).toHaveCount(0);
+      await button("Revoke access").click();
+      await expect(
+        page.getByRole("heading", { name: "Access revoked" }),
+      ).toBeVisible();
+      await expect(button("Copy command")).toHaveCount(0);
+      await button("New task").click();
+    }
+    expect(actions).not.toContain("launch");
+    expect(new URL(page.url()).hash).toBe("#application");
+  });
+});
 
 test("read-only inventory hides session and never requests project history", async ({
   page,

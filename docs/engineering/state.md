@@ -16,6 +16,8 @@ The [project settings](../../bisim/project.py) use an absolute `BISIM_STATE_HOME
 
 ## Migration decisions
 
+The [library handoff](../agents/application.md) keeps its own bounded task history in `applications`. Its seven-day deadline starts at authorization. Preview, grant, read, submission, verification and review events use a separate thirty-day `application_audit` table. The first repair on an older checkout comparison now sets an independent seven-day proposal limit. Stored attempts predating this change use their original creation time. This leaves the parent's retention policy intact.
+
 The private `migrations` table links an approved [flow plan](../agents/migration.md) to at most one `mode=migration` run. A transaction reserves the run and its proposed contents together. Retrying the same submission reuses the check. Competing changes cannot overwrite it. The state advances from ready through checking and review to accepted or rejected. Discarding a ready plan also closes it.
 
 Reopen **Plan migration** for a pending decision. From history, open **Migration review** on an older case or report. A cancelled or interrupted run needs rejection and a new authorization. A rejected proposal loses its source and diff. An unused plan expires after seven days. Purging or expiring the linked evidence deletes the decision and proposal. Downloaded patches remain with the operator. [Shared queues](shared.md) have their own access, lease and deletion rules.

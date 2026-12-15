@@ -8,6 +8,7 @@ import {
   Workflow,
   GitCommitHorizontal,
   GitPullRequestArrow,
+  FileCode2,
   TriangleAlert,
 } from "lucide-react";
 import { api, go, useAction, type Pins, type Summary } from "./api";
@@ -171,6 +172,13 @@ export function Project({
         onClick={() => go("migration")}
       >
         <GitPullRequestArrow /> Plan migration
+      </Button>
+      <Button
+        className="plan-link"
+        variant="muted"
+        onClick={() => go("application")}
+      >
+        <FileCode2 /> Delegate application
       </Button>
       <Button variant="ghost" onClick={() => go("rehearsal")}>
         <Boxes /> Inspect project

@@ -7,6 +7,7 @@ import secrets
 import threading
 from pathlib import Path
 
+from .application import Applications
 from .connections import CLIENTS, configure
 from .coordinator import FLOWS
 from .diagnostics import diagnose
@@ -65,6 +66,7 @@ class Review:
         self.root = root
         self.directory = private_directory(root)
         self.registry = Registry(self.directory)
+        self.applications = Applications(root, self.registry, providers)
         self.migrations = Migrations(root, self.registry)
         self.repairs = Repairs(root, self.registry, providers=providers)
         self.key = secrets.token_bytes()
@@ -72,6 +74,8 @@ class Review:
 
     def dispatch(self, op: str, data: dict):
         expect(isinstance(data, dict))
+        if op == "application":
+            return self.applications.dispatch(data)
         if op.startswith("migration"):
             return self.migrations.dispatch(op, data)
         if op.startswith("repair"):

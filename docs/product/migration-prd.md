@@ -179,6 +179,8 @@ Five phases share one progression. Establish a general runtime, capture behavior
 
 ### 4 · Delegate the application migration
 
+**Local preview** · [Try the library handoff](../agents/application.md) from an empty or partial SQLite target. The author can propose two constrained statements. The reviewer checks actual committed effects and exports a patch. Arbitrary frameworks and live provider qualification remain open.
+
 **Owner** · Agent integration and application engineering. **Entry** · Reviewed rules, test fixtures and qualified readers for the relevant operations.
 
 1. **P4.1** Ask for the desired runtime, framework, supported versions, constraints, retained components and allowable changes. Build a dependency graph spanning services, contracts, schema prerequisites, jobs and flows. Collapse cycles into a joint task or introduce a reviewed compatibility bridge. Keep a working source until all consumers of a changed contract have passed.

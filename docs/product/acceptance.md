@@ -135,6 +135,8 @@ Report successful fixes, failures, errors incorrectly accepted as correct, minut
 
 ## Migration release tests
 
+**X7 and X8 local exercise** · [Application delegation](../agents/application.md) covers the blank and partial SQLite profile. The [integration suite](../../tests/test_application.py) checks receipts, replays, stale evidence, legacy retention and permission boundaries. [Browser tests](../../viewer/tests/rehearsal.spec.mjs) exercise review and download. The two native launches are simulated. Keep per-client qualification open until separately observed.
+
 **Phase 3 local results** · The [SQLite exercise](../engineering/data-evidence.md#reproduce-the-scale-exercise) and [server experiments](../engineering/data-readers.md#measured-server-runs) cover synthetic X5 and X6 cases. The results apply only to the listed profiles, mappings and directions. SQL Server, broader topologies and independent release qualification remain open.
 
 **Proposed for [PRD 0.5](migration-prd.md).** The [X1 metadata exercise](../engineering/inventory.md#synthetic-x1-exercise) and [X2 rehearsal](../engineering/rehearsal.md#qualification) cover synthetic fixtures. The [discovery exercise](../engineering/discovery.md#qualification) covers local X4 controls and provides an X3 scoring procedure. External adoption, independent isolation review and X3–X12 remain open. Preserve A1–A8 and all existing pilot limits.

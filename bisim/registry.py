@@ -67,6 +67,29 @@ CREATE TABLE IF NOT EXISTS repairs (
     attempts TEXT NOT NULL,
     PRIMARY KEY(run_id, flow)
 );
+CREATE TABLE IF NOT EXISTS repair_retention (
+    run_id TEXT NOT NULL,
+    flow TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    PRIMARY KEY(run_id, flow),
+    FOREIGN KEY(run_id, flow) REFERENCES repairs(run_id, flow) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS repair_age ON repair_retention(created_at);
+CREATE TABLE IF NOT EXISTS applications (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT UNIQUE NOT NULL,
+    created_at REAL NOT NULL,
+    payload TEXT NOT NULL,
+    digest TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS application_age ON applications(created_at);
+CREATE TABLE IF NOT EXISTS application_audit (
+    task TEXT NOT NULL, at REAL NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
+    destination TEXT NOT NULL, outcome TEXT NOT NULL, grant_hash TEXT NOT NULL,
+    inputs TEXT NOT NULL, engine TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS application_events ON application_audit(task, at);
+CREATE INDEX IF NOT EXISTS application_audit_age ON application_audit(at);
 CREATE TRIGGER IF NOT EXISTS remove_proposals AFTER UPDATE OF state ON runs
 WHEN NEW.state = 'purged'
 BEGIN
@@ -167,6 +190,14 @@ def _record(db, now, run_id, actor, action):
 
 
 def _retire(db: sqlite3.Connection, now: float) -> None:
+    db.execute("DELETE FROM applications WHERE created_at <= ?", (now - EVIDENCE_TTL,))
+    db.execute("DELETE FROM application_audit WHERE at <= ?", (now - METADATA_TTL,))
+    # A new proposal can belong to a legacy comparison with no automatic expiry.
+    db.execute(
+        """DELETE FROM repairs WHERE (run_id,flow) IN
+           (SELECT run_id,flow FROM repair_retention WHERE created_at <= ?)""",
+        (now - EVIDENCE_TTL,),
+    )
     # Plans that never reached a run have no linked evidence deadline.
     db.execute(
         "DELETE FROM migrations WHERE run_id IS NULL AND created_at <= ?", (now - EVIDENCE_TTL,)
@@ -266,7 +297,28 @@ class Registry:
                 raise RegistryError("Restrict registry access to the current user.")
             with closing(sqlite3.connect(self.path)) as db:
                 db.executescript(_SCHEMA)
-        except (sqlite3.Error, OSError):
+                # Backfill pre-policy proposals once, without changing legacy run retention.
+                with db:
+                    for run_id, flow, payload in db.execute(
+                        """SELECT r.run_id,r.flow,r.attempts FROM repairs r
+                           LEFT JOIN repair_retention p USING(run_id,flow)
+                           WHERE p.run_id IS NULL"""
+                    ).fetchall():
+                        entries = json.loads(payload)
+                        created = entries[0].get("created", 0) if entries else 0
+                        db.execute(
+                            "INSERT OR IGNORE INTO repair_retention VALUES(?,?,?)",
+                            (run_id, flow, created),
+                        )
+        except (
+            sqlite3.Error,
+            OSError,
+            ValueError,
+            TypeError,
+            IndexError,
+            KeyError,
+            AttributeError,
+        ):
             raise RegistryError("Cannot open the private registry.") from None
 
     @contextmanager
@@ -404,7 +456,15 @@ class Registry:
             yield row, attempts, now, audit, lambda key: _get(db, key)
             changed = json.dumps(attempts, separators=(",", ":"), allow_nan=False)
             if changed != original:
-                db.execute("INSERT OR REPLACE INTO repairs VALUES(?,?,?)", (run_id, flow, changed))
+                db.execute(
+                    """INSERT INTO repairs VALUES(?,?,?) ON CONFLICT(run_id,flow)
+                       DO UPDATE SET attempts=excluded.attempts""",
+                    (run_id, flow, changed),
+                )
+                db.execute(
+                    "INSERT OR IGNORE INTO repair_retention VALUES(?,?,?)",
+                    (run_id, flow, now),
+                )
 
     @staticmethod
     def _require_owner(db, run_id: str, owner: str) -> None:

@@ -232,7 +232,13 @@ def proposal_config(root, run, flow, attempt):
 
 
 def launch_session(
-    root: Path, provider: str, prompt: str, *, proposal=None, permission=nullcontext
+    root: Path,
+    provider: str,
+    prompt: str,
+    *,
+    proposal=None,
+    permission=nullcontext,
+    application=None,
 ) -> None:
     """Hand one server-generated task to a visible client. The user controls its lifetime."""
     if provider not in ("codex", "claude") or not prompt.strip() or prompt.lstrip().startswith("-"):
@@ -243,6 +249,12 @@ def launch_session(
         if not binary:
             raise ConfigurationError("Install the selected client outside the project.")
         env = {key: value for key, value in os.environ.items() if key.upper() in _ENV}
+        if application:
+            directory, namespace = application
+            if not re.fullmatch(r"[a-f0-9]{64}", namespace) or any(directory.iterdir()):
+                raise ConfigurationError("Expected an empty application workspace.")
+            root = directory.resolve(strict=True)
+            env["BISIM_APPLICATION_NAMESPACE"] = namespace
         if _WINDOWS and env.get("TERM") == "dumb":
             # The interactive console has its own capabilities, unlike a piped viewer.
             del env["TERM"]

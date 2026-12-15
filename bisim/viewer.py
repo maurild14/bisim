@@ -64,6 +64,7 @@ class Server(ThreadingHTTPServer):
     def server_close(self):
         if self.review:
             self.review.repairs.closed.set()
+            self.review.applications.close()
         for child in self.children:
             child.shutdown()
             child.server_close()
@@ -161,7 +162,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reject(400, "Invalid request.")
         try:
             body = self.rfile.read(int(length))
-            if self.path in ("/api/discovery", "/api/data"):
+            if self.path in ("/api/discovery", "/api/data", "/api/application"):
                 from .inventory import _json
 
                 payload = _json(body)

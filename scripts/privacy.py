@@ -112,16 +112,67 @@ def data_source(path, markers):
         "tests/test_data_compare.py",
         "tests/test_data_readers.py",
     ]
+    source_archive(path, markers, files, "docs/engineering/data-source.md")
+
+
+def application_source(path, markers):
+    """Package only reviewed code, viewer resources and synthetic tests."""
+    modules = """
+    __init__ __main__ adapters application application_cli application_plan application_runtime
+    application_store bridge checkout cli comparison connections coordinator data_cli data_compare
+    data_demo data_evidence data_mapping data_readers data_server_reader diagnostics disclosure
+    discovery discovery_cli discovery_import discovery_observations discovery_reference discovery_study
+    evaluator harness installation inventory migration project proposal_tools protocol registry
+    rehearsal repair repair_patch reproduction review sandbox session shared shared_queue shared_runner
+    source viewer worker
+    """
+    components = """
+    agents.tsx api.ts application.css application.tsx compare.tsx data.css data.tsx discovery.tsx
+    flow.ts history.tsx home.tsx identity.tsx migration.css migration.tsx model.ts parts.tsx
+    progress.tsx project.tsx rehearsal.css rehearsal.tsx repair.css repair.tsx report.tsx save.ts
+    styles.css ui.tsx viewer.tsx
+    """
+    files = [
+        "LICENSE",
+        "pyproject.toml",
+        "docs/agents/application.md",
+        "tests/test_application.py",
+        "tests/test_application_plan.py",
+        "tests/test_application_runtime.py",
+        *(f"bisim/{name}.py" for name in modules.split()),
+        *(f"viewer/src/{name}" for name in components.split()),
+        "viewer/build.mjs",
+        "viewer/tsconfig.json",
+        "viewer/package.json",
+        "viewer/package-lock.json",
+        "viewer/LICENSE.shadcn",
+        "viewer/LICENSE.arc",
+        "bisim/schemas/application-bundle.json",
+        "bisim/schemas/application-spec.json",
+        "bisim/web/index.html",
+        "bisim/web/styles.css",
+        "bisim/web/viewer.js",
+        "bisim/web/notices.txt",
+    ]
+    source_archive(path, markers, files, "docs/agents/application.md")
+
+
+def source_archive(path, markers, files, guide):
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w") as archive:
         for name in sorted(files):
             item = ROOT / name
-            if item.resolve() != item or not item.is_file() or item.stat().st_size > LIMIT:
+            if (
+                item.resolve() != item
+                or not item.is_file()
+                or item.stat().st_nlink != 1
+                or item.stat().st_size > LIMIT
+            ):
                 raise ValueError
             body = item.read_bytes().replace(b"\r\n", b"\n")
             if suspect(name, body, markers):
                 raise ValueError
-            info = zipfile.ZipInfo("README.md" if name.endswith("data-source.md") else name)
+            info = zipfile.ZipInfo("README.md" if name == guide else name)
             info.create_system = 3
             info.external_attr = 0o100644 << 16
             archive.writestr(info, body)
@@ -155,6 +206,9 @@ def main():
     mode.add_argument(
         "--data-source", type=Path, help="Write the standalone source kit to a new ZIP"
     )
+    mode.add_argument(
+        "--application-source", type=Path, help="Package the library migration and built viewer"
+    )
     args = parser.parse_args()
     markers = [
         v.strip().lower().encode()
@@ -166,6 +220,8 @@ def main():
             return check_history(markers)
         if args.data_source:
             return data_source(args.data_source, markers)
+        if args.application_source:
+            return application_source(args.application_source, markers)
         count = hits = 0
         for name, data in wheel(args.wheel) if args.wheel else tree():
             count += 1

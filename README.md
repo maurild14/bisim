@@ -10,6 +10,16 @@ wholesale · regression · Save · amount · expected USD 90 · stored USD 100
 
 ![Bisim at Save. Both checkouts show $90. The candidate stores $100.](docs/design/figures/review.png)
 
+## Catch a migration that returns the wrong copy
+
+A library migrates its return operation to SQLite. Both branches have the same copy number. The proposed rewrite updates exactly one row, but it releases the wrong branch's loan.
+
+```sh
+python -m bisim application demo
+```
+
+With Python 3.10+ and SQLite 3.37+, reproduce the failure and its correction without a model. [Delegate the operation](docs/agents/application.md) from the viewer to review a two-file change, retry a failed control and export the verified patch. Only the bundled synthetic SQL profile is supported.
+
 ## Try a migration rehearsal
 
 What happens when a library receives the same return twice? Compare a Python implementation with a Node.js rewrite. The faulty rewrite releases two copies. An independent HTTP example shows why two matching responses can still leave a migration unverified.
