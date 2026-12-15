@@ -4,6 +4,7 @@ import { api, go, useAction } from "./api";
 import { Alert, Busy } from "./parts";
 import { Button } from "./ui";
 import { Mark } from "./identity";
+import { DiscoveryDetails, type FlowRecord } from "./discovery";
 
 type Component = {
   id: string;
@@ -200,7 +201,7 @@ function Result({ data }: { data: Plan | Run }) {
 }
 
 export function Rehearsal({ readOnly = false }: { readOnly?: boolean }) {
-  const [data, set] = useState<RecordData>();
+  const [data, set] = useState<RecordData | FlowRecord>();
   const [selection, choose] = useState("http");
   const [failure, fail] = useState("");
   const { perform, error, busy } = useAction();
@@ -233,7 +234,9 @@ export function Rehearsal({ readOnly = false }: { readOnly?: boolean }) {
             <ArrowLeft /> Compare revisions
           </Button>
         )}
-        {data?.schema === "project/v2" ? (
+        {data && "next_action" in data && data.schema.startsWith("flow-") ? (
+          <DiscoveryDetails record={data as FlowRecord} />
+        ) : data?.schema === "project/v2" ? (
           <>
             <p className="lab-meta">
               <LockKeyhole /> Passive inspection
@@ -248,7 +251,7 @@ export function Rehearsal({ readOnly = false }: { readOnly?: boolean }) {
               {data.target && <Components name="Target" side={data.target} />}
             </div>
           </>
-        ) : data ? (
+        ) : data?.schema === "run/v2" || data?.schema === "plan/v2" ? (
           <Result data={data} />
         ) : (
           !failure && <p role="status">Opening record</p>

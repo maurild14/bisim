@@ -42,6 +42,8 @@ class Parser(argparse.ArgumentParser):
 
 
 def parser() -> Parser:
+    from .discovery_cli import register as register_flows
+
     cli = Parser(
         prog="bisim",
         description="Inspect projects, rehearse migrations or compare checkout revisions.",
@@ -51,6 +53,7 @@ def parser() -> Parser:
     cli.add_argument("--project", type=Path, default=Path.cwd(), help="Git checkout to verify")
     commands = cli.add_subparsers(dest="command", required=True)
     register(commands)
+    register_flows(commands)
     view = commands.add_parser("view", help="Open the private project viewer in your browser")
     view.add_argument("id", nargs="?", help="Open one run directly")
     view.add_argument("--flow", choices=FLOWS, help="Select one case in the run")
@@ -235,6 +238,10 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
 
 
 def dispatch(args, machine: bool) -> tuple[dict, int]:
+    if args.command == "flow":
+        from .discovery_cli import dispatch as dispatch_flow
+
+        return dispatch_flow(args)
     if args.command == "project":
         from .rehearsal import dispatch as dispatch_project
 
@@ -337,6 +344,10 @@ def _display(report: dict) -> str:
     if "error" in report:
         return report["error"]
     if report.get("schema_version") == 2:
+        if report.get("schema", "").startswith("flow-"):
+            from .discovery_cli import display as display_flow
+
+            return display_flow(report)
         from .rehearsal import display
 
         return display(report)
@@ -418,10 +429,10 @@ def main(argv: list[str] | None = None) -> int:
             machine = False
             _require_agents()
             return _mcp(args)
-        if args.command == "project" and getattr(args, "view", False) and machine:
+        if args.command in ("project", "flow") and getattr(args, "view", False) and machine:
             raise ConfigurationError("Choose either the viewer or JSON.")
         report, code = dispatch(args, machine)
-        if args.command == "project" and getattr(args, "view", False):
+        if args.command in ("project", "flow") and getattr(args, "view", False):
             from .viewer import serve_record
 
             serve_record(report)
@@ -432,7 +443,15 @@ def main(argv: list[str] | None = None) -> int:
         report, code = {"error": "Interrupted."}, 5
     except Exception:  # noqa: BLE001 - never send local tracebacks or private values to callers
         report, code = {"error": "Internal error. Check the private project state and runtime."}, 4
-    if "error" in report and (args.command == "project" if args else tokens[:1] == ["project"]):
+    # Parsing can fail before argparse returns a namespace. Preserve the v2
+    # error contract even when the caller supplied global options first.
+    if "error" in report and args is None:
+        leading = [t for t in tokens if t not in ("--json", "--no-color")]
+        while leading and (leading[0] == "--project" or leading[0].startswith("--project=")):
+            del leading[: 2 if leading[0] == "--project" else 1]
+    if "error" in report and (
+        args.command in ("project", "flow") if args else leading[:1] in (["project"], ["flow"])
+    ):
         from .rehearsal import failure
 
         report = failure(report["error"], code)

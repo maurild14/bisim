@@ -34,6 +34,7 @@ class Server(ThreadingHTTPServer):
         self.review = Review(root, providers=providers) if root is not None else None
         self.record = record
         self.rehearsal_lock = threading.Lock()
+        self.discovery_session = None
         self.folder_lock = threading.Lock()
         self.children = []
         self.session = secrets.token_urlsafe(32)
@@ -159,7 +160,13 @@ class Handler(BaseHTTPRequestHandler):
         ):
             return self.reject(400, "Invalid request.")
         try:
-            payload = json.loads(self.rfile.read(int(length)))
+            body = self.rfile.read(int(length))
+            if self.path == "/api/discovery":
+                from .inventory import _json
+
+                payload = _json(body)
+            else:
+                payload = json.loads(body)
             if self.server.record is not None:
                 if self.path != "/api/record" or payload != {}:
                     return self.reply(403, {"error": "Read-only session."})
@@ -171,6 +178,17 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(409, {"error": "A rehearsal is already running."})
                 try:
                     result = viewer_action(self.server.review.root, payload)
+                finally:
+                    self.server.rehearsal_lock.release()
+            elif self.path == "/api/discovery":
+                if not self.server.rehearsal_lock.acquire(blocking=False):
+                    return self.reply(409, {"error": "Another local rehearsal is running."})
+                try:
+                    from .discovery import ViewerSession
+
+                    if self.server.discovery_session is None:
+                        self.server.discovery_session = ViewerSession(self.server.review.root)
+                    result = self.server.discovery_session.dispatch(payload)
                 finally:
                     self.server.rehearsal_lock.release()
             elif self.path == "/api/folder" and payload == {}:

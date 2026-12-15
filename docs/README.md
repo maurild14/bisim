@@ -10,6 +10,8 @@ Version 0.4 makes each side's lifecycle, actions, and data readers explicit. It 
 
 ## Proposed migration work
 
+**Phase 2 preview** · [Discover a flow and freeze a rule](engineering/discovery.md). Try a guided return, review an imported graph, challenge a retry invariant or score a discovery trial.
+
 **Phase 1 preview** · [Try a migration rehearsal](engineering/rehearsal.md), [inspect a project](engineering/inventory.md), [run trusted fixtures](engineering/harness.md) or [test a stdio adapter](engineering/adapter-protocol.md).
 
 [PRD 0.5](product/migration-prd.md) proposes a five-phase plan for project compatibility, flow discovery, cross-database evidence and agent-assisted application and data migrations. See the [discovery research](product/discovery-research.md), [data migration research](product/data-migration-research.md) and [proposed release tests](product/acceptance.md#migration-release-tests). These capabilities remain unqualified.

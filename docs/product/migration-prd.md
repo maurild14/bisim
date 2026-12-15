@@ -150,6 +150,8 @@ Five phases share one progression. Establish a general runtime, capture behavior
 
 ### 2 · Discover the operations that matter
 
+**Local preview** · [Run the discovery exercise](../engineering/discovery.md). Active replay is limited to the bundled reference. External projects can supply synthetic observations for offline review. The exit tests remain open.
+
 **Owner** · Developer tools, product and QA. **Entry** · Pinned components, safe reset and a driver from phase 1. Use the [discovery evidence](discovery-research.md) to keep inferred rules reviewable.
 
 1. **P2.1** Gather routes, API descriptions, tests, schema relationships and scheduled tasks. Import a bounded subset of OpenAPI and Arazzo workflows. Capture provenance per edge. Approve mappings when two old services collapse into one new service or one intent requires multiple target actions.

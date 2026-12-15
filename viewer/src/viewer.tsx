@@ -12,6 +12,7 @@ import { Button, IconButton } from "./ui";
 import { Agents } from "./agents";
 import { Project } from "./project";
 import { Rehearsal } from "./rehearsal";
+import { Discovery } from "./discovery";
 import { Migration } from "./migration";
 import { ProgressView } from "./progress";
 
@@ -212,6 +213,8 @@ function App() {
       </header>
       {view === "rehearsal" ? (
         <Rehearsal />
+      ) : view === "discovery" ? (
+        <Discovery />
       ) : view === "migration" ? (
         <Migration key={id} link={id} project={index.project} />
       ) : view === "run" || view === "report" ? (

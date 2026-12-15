@@ -27,6 +27,17 @@ python -m bisim project compare --channel http --confirm
 
 Expect exit codes **0**, **1** and **2** for the three comparisons. See the [migration walkthrough](docs/engineering/rehearsal.md) for the viewer, disposable repositories, revocation and scope. Unfamiliar projects support passive inspection only.
 
+## Discover a rule before rewriting
+
+Does each request release a copy, or does each **loan** release one copy? A single successful return fits both rules. Retry and concurrent requests separate them.
+
+```sh
+python -m bisim flow explore --write-budget 18 --confirm
+python -m bisim flow reduce --role librarian --step select --step review --step back --step review --step return --step retry --write-budget 32 --confirm
+```
+
+The second command reproduces a seeded bug twice. It drops the extra retry and keeps the Back step that released the wrong branch's copy. Both commands use disposable in-memory stores. [Record your own sequence](docs/engineering/discovery.md) or choose **Open project → Discover flows** in the viewer. You can also review synthetic observations from your own test harness offline.
+
 ## Open the viewer
 
 From a trusted full clone, use an active Python 3.10+ virtual environment, Git, Node.js 24 and npm. Build the viewer before installing the verifier.

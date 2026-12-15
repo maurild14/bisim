@@ -135,7 +135,7 @@ Report successful fixes, failures, errors incorrectly accepted as correct, minut
 
 ## Migration release tests
 
-**Proposed for [PRD 0.5](migration-prd.md).** The [X1 metadata exercise](../engineering/inventory.md#synthetic-x1-exercise) and [X2 rehearsal](../engineering/rehearsal.md#qualification) cover synthetic fixtures. External adoption, independent isolation review and X3–X12 remain open. Preserve A1–A8 and all existing pilot limits.
+**Proposed for [PRD 0.5](migration-prd.md).** The [X1 metadata exercise](../engineering/inventory.md#synthetic-x1-exercise) and [X2 rehearsal](../engineering/rehearsal.md#qualification) cover synthetic fixtures. The [discovery exercise](../engineering/discovery.md#qualification) covers local X4 controls and provides an X3 scoring procedure. External adoption, independent isolation review and X3–X12 remain open. Preserve A1–A8 and all existing pilot limits.
 
 | ID | Phase | Proposed test and passing condition |
 | --- | --- | --- |

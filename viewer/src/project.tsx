@@ -174,6 +174,9 @@ export function Project({
       <Button variant="ghost" onClick={() => go("rehearsal")}>
         <Boxes /> Inspect project
       </Button>
+      <Button variant="ghost" onClick={() => go("discovery")}>
+        Discover flows
+      </Button>
     </main>
   );
 }

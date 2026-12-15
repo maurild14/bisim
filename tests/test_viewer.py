@@ -66,6 +66,7 @@ class ViewerTests(unittest.TestCase):
                 "history",
                 "start",
                 "folder",
+                "discovery",
                 "repairstart",
                 "repairapply",
                 "migrationpreview",
@@ -84,6 +85,45 @@ class ViewerTests(unittest.TestCase):
         self.request("history", code=403)
         chooser.assert_not_called()
         self.assertEqual(self.reg.list_runs(), [])
+
+    def test_discovery_grants_are_explicit_and_scoped(self):
+        self.request("discovery", {"operation": "inspect", "source": "private-marker"}, 400)
+        self.request("discovery", {"operation": "explore", "write_budget": 32}, 400)
+        self.request(
+            "discovery",
+            {
+                "operation": "freeze",
+                "confirm": True,
+                "rule": "one_release_per_loan",
+                "id": "a" * 64,
+            },
+            422,
+        )
+
+    def test_discovery_handoff_requires_current_session_approval(self):
+        explore = {
+            "operation": "explore",
+            "confirm": True,
+            "write_budget": 18,
+            "recording_id": None,
+            "criticality": {"retry": 3},
+        }
+        result = self.request("discovery", explore)
+        freeze = {
+            "operation": "freeze",
+            "confirm": True,
+            "id": result["id"],
+            "rule": "one_release_per_loan",
+        }
+        contract = self.request("discovery", freeze)
+        handoff = {"operation": "handoff", "id": contract["id"]}
+        payload = self.request("discovery", handoff)
+        self.assertEqual(len(payload["examples"]), 8)
+        self.assertNotIn("challenge", json.dumps(payload))
+        self.request("discovery", dict(handoff, id=result["id"]), 422)
+        self.request("discovery", dict(explore, write_budget=0))
+        self.request("discovery", freeze, 422)
+        self.request("discovery", handoff, 422)
 
     def test_no_directory_or_cross_project_access(self):
         other = Review(self.base / "second")

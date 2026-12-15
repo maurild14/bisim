@@ -120,3 +120,63 @@
     width: 100%;
   }
 }
+
+.lab pre {
+  max-height: 26rem;
+  overflow: auto;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.flow-discovery label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.flow-discovery h1 {
+  scroll-margin-top: 110px;
+}
+.flow-discovery select,
+.flow-discovery input {
+  min-width: 0;
+  max-width: 100%;
+}
+.flow-discovery .button {
+  height: auto;
+  min-height: 40px;
+  padding-block: 8px;
+}
+.flow-discovery .lab-side,
+.flow-discovery details {
+  min-width: 0;
+}
+.flow-history {
+  padding-left: 20px;
+}
+.flow-history li + li {
+  margin-top: 10px;
+}
+.flow-history strong {
+  color: white;
+  font-weight: 500;
+}
+.flow-discovery input {
+  border: 1px solid var(--stroke);
+  border-radius: 8px;
+  background: var(--fill);
+  padding: 8px;
+}
+.flow-discovery input:focus-visible {
+  border-color: var(--accent);
+}
+.flow-edits {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
+}
+.flow-edits label {
+  flex: 1 1 190px;
+}
