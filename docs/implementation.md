@@ -1,5 +1,7 @@
 # Implementation in five phases
 
+**Migration phase 5** · [Rehearse a library transfer](engineering/transfer.md) using independent projections and recovery checks. The [incremental experiment](engineering/transfer-incremental.md) cannot authorize a migration. External adoption, independent qualification and X11 remain open.
+
 **Migration phase 4** · [Delegate and verify the library operation](agents/application.md) using a restricted SQLite profile. Local CLI, MCP and browser controls cover synthetic proposals. Actual client qualification remains open.
 
 **Migration phase 3** · [Compare synthetic snapshots](engineering/data-evidence.md) across SQLite and three tested server profiles. See [reader results and limits](engineering/data-readers.md) for X5 and X6. SQL Server still needs snapshot proof. Production migration and independent adoption remain outside these experiments.

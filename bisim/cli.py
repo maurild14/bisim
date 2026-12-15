@@ -45,6 +45,7 @@ def parser() -> Parser:
     from .application_cli import register as register_application
     from .data_cli import register as register_data
     from .discovery_cli import register as register_flows
+    from .transfer_cli import register as register_transfer
 
     cli = Parser(
         prog="bisim",
@@ -58,6 +59,7 @@ def parser() -> Parser:
     register_flows(commands)
     register_data(commands)
     register_application(commands)
+    register_transfer(commands)
     view = commands.add_parser("view", help="Open the private project viewer in your browser")
     view.add_argument("id", nargs="?", help="Open one run directly")
     view.add_argument("--flow", choices=FLOWS, help="Select one case in the run")
@@ -242,6 +244,11 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
 
 
 def dispatch(args, machine: bool) -> tuple[dict, int]:
+    if args.command == "transfer":
+        from .transfer_cli import dispatch as transfer
+
+        record, code = transfer(args)
+        return {"schema_version": 2, **record}, code
     if args.command == "application":
         from .application_cli import dispatch as application
 
@@ -356,6 +363,10 @@ def _display(report: dict) -> str:
     if "error" in report:
         return report["error"]
     if report.get("schema_version") == 2:
+        if report["schema"].startswith("transfer-"):
+            from .transfer_cli import display as display_transfer
+
+            return display_transfer(report)
         if report["schema"].startswith("application-"):
             if report["schema"] == "application-demo/v2":
                 first = report["failure"]["differences"][0]
@@ -434,11 +445,14 @@ def main(argv: list[str] | None = None) -> int:
     args = None
     try:
         args = parser().parse_args([t for t in tokens if t not in ("--json", "--no-color")])
-        if args.command == "application" and args.action == "mcp":
+        if args.command in ("application", "transfer") and args.action == "mcp":
             if machine:
-                raise ConfigurationError("Choose one application transport.")
+                raise ConfigurationError("Choose one author transport.")
             _require_agents()
-            from .application_cli import serve_task
+            if args.command == "transfer":
+                from .transfer_cli import serve_task
+            else:
+                from .application_cli import serve_task
 
             return serve_task(args)
         if args.command == "view":
@@ -482,9 +496,9 @@ def main(argv: list[str] | None = None) -> int:
         while leading and (leading[0] == "--project" or leading[0].startswith("--project=")):
             del leading[: 2 if leading[0] == "--project" else 1]
     if "error" in report and (
-        args.command in ("project", "flow", "data", "application")
+        args.command in ("project", "flow", "data", "application", "transfer")
         if args
-        else leading[:1] in (["project"], ["flow"], ["data"], ["application"])
+        else leading[:1] in (["project"], ["flow"], ["data"], ["application"], ["transfer"])
     ):
         from .rehearsal import failure
 

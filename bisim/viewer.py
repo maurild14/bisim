@@ -162,7 +162,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reject(400, "Invalid request.")
         try:
             body = self.rfile.read(int(length))
-            if self.path in ("/api/discovery", "/api/data", "/api/application"):
+            if self.path in ("/api/discovery", "/api/data", "/api/application", "/api/transfer"):
                 from .inventory import _json
 
                 payload = _json(body)

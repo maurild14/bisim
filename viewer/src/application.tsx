@@ -1,13 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import {
-  ArrowLeft,
-  ArrowRight,
-  Copy,
-  Download,
-  ShieldCheck,
-} from "lucide-react";
+import { ArrowLeft, ArrowRight, Download, ShieldCheck } from "lucide-react";
 import { api, go, useAction } from "./api";
-import { Alert, Busy } from "./parts";
+import { Alert, Busy, PrivateCommand } from "./parts";
 import { Button } from "./ui";
 import { savePatch } from "./repair";
 
@@ -279,29 +273,6 @@ function Proposal({ attempt, plan }: { attempt: Attempt; plan: Plan }) {
           <pre tabIndex={0}>{JSON.stringify(result, null, 2)}</pre>
         </details>
       </section>
-    </>
-  );
-}
-
-function PrivateCommand({ command, busy }: { command: string; busy: boolean }) {
-  const [copied, setCopied] = useState("");
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(command);
-      setCopied("Command copied");
-    } catch {
-      setCopied("Select the command below and copy it.");
-    }
-  }
-  return (
-    <>
-      <Button variant="outline" disabled={busy} onClick={copy}>
-        <Copy /> Copy command
-      </Button>
-      <span role="status">{copied}</span>
-      {copied && copied !== "Command copied" && (
-        <pre tabIndex={0}>{command}</pre>
-      )}
     </>
   );
 }

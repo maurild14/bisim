@@ -10,6 +10,17 @@ wholesale · regression · Save · amount · expected USD 90 · stored USD 100
 
 ![Bisim at Save. Both checkouts show $90. The candidate stores $100.](docs/design/figures/review.png)
 
+## Catch a data migration that balances but loses ownership
+
+Four loans go in and four come out. The north branch now lists the south branch's borrower. Reproduce the mismatch, correct the mapping and disconnect the writer immediately after commit.
+
+```sh
+python -m bisim transfer demo
+python -m bisim transfer demo --recovery gap
+```
+
+The first rehearsal verifies the correction and recovers two later writes. The second must hold. [Rehearse a transfer](docs/engineering/transfer.md) with Python 3.10+ and synthetic SQLite data, or try the disposable PostgreSQL profiles. No provider or customer database is required.
+
 ## Catch a migration that returns the wrong copy
 
 A library migrates its return operation to SQLite. Both branches have the same copy number. The proposed rewrite updates exactly one row, but it releases the wrong branch's loan.

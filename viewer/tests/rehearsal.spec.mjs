@@ -32,6 +32,137 @@ async function withViewer(mode, check) {
   }
 }
 
+test("rehearse a transfer, correct a borrower swap and export only the reviewed kit", async ({
+  page,
+}) => {
+  await withViewer("--transfer", async (link) => {
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const title = (name) => page.getByRole("heading", { name, level: 1 });
+    const actions = [];
+    page.on("request", (request) => {
+      if (request.url().endsWith("/api/transfer"))
+        actions.push(request.postDataJSON().action);
+    });
+    async function accessible() {
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      const result = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+        .analyze();
+      expect(result.violations.map((v) => v.id)).toEqual([]);
+    }
+    await page.goto(link + "project");
+    await button("Rehearse transfer").press("Enter");
+    await expect(title("Rehearse a transfer")).toBeFocused();
+    await page.getByLabel("Max write pause (ms)").fill("55000");
+    await button("Preview plan").press("Enter");
+    await expect(title("Review the plan")).toBeFocused();
+    await expect(page.getByText("55000 ms", { exact: true })).toBeVisible();
+    await page.getByText("Author context", { exact: true }).press("Enter");
+    await expect(page.getByLabel("Author preview")).toContainText("loans");
+    await expect(page.getByLabel("Author preview")).not.toContainText(
+      /S-33|session=|holdout/,
+    );
+    await page.setViewportSize({ width: 320, height: 680 });
+    await accessible();
+    await button("Approve task").click();
+    await expect(page.getByLabel("Local example")).toHaveValue("swap");
+    await page.getByText("Private CLI or MCP handoff").press("Enter");
+    await expect(button("Copy command")).toBeVisible();
+    await button("Submit example").click();
+    await expect(title("Review the transfer")).toBeFocused();
+    await expect(page.getByLabel("Submitted bundle")).toContainText("swap");
+    await expect(button("Copy command")).toHaveCount(0);
+    expect(actions).not.toContain("run");
+    await page.reload();
+    await expect(title("Review the transfer")).toBeVisible();
+    await button("Run rehearsal").press("Enter");
+    await expect(title("Hold · Change required")).toBeFocused();
+    const first = page.getByRole("region", { name: "First difference" });
+    await expect(first).toContainText("north/17");
+    await expect(first).toContainText("S-08");
+    await expect(first).toContainText("S-32");
+    await expect(button("Accept rehearsal")).toHaveCount(0);
+    await expect(button("Save transfer kit")).toHaveCount(0);
+    await accessible();
+    await button("Approve retry").click();
+    await expect(page.getByLabel("Local example")).toHaveValue("correct");
+    await button("Submit example").click();
+    await button("Run rehearsal").click();
+    await expect(title("Review the rehearsal")).toBeFocused();
+    await expect(page.getByText("4 of 4 loans reconciled")).toBeVisible();
+    await expect(page.getByText(/Resumed · Write pause/)).toBeVisible();
+    await expect(
+      page
+        .getByRole("table", { name: "Required checks" })
+        .getByRole("row", { name: /Pass/ }),
+    ).toHaveCount(5);
+    await expect(
+      page
+        .getByRole("table", { name: "Recovery results" })
+        .getByRole("row", { name: /Pass/ }),
+    ).toHaveCount(2);
+    await expect(button("Save transfer kit")).toHaveCount(0);
+    await accessible();
+    await button("Accept rehearsal").press("Enter");
+    await expect(title("Rehearsal accepted")).toBeVisible();
+    await page.reload();
+    expect(new URL(page.url()).hash).toBe("#transfer");
+    const download = page.waitForEvent("download");
+    await button("Save transfer kit").click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe("bisim-transfer.json");
+    const data = await readFile(await file.path(), "utf8");
+    expect(JSON.parse(data).digest).toMatch(/^[a-f0-9]{64}$/);
+    expect(data).toContain("return.sql");
+    expect(data).not.toMatch(
+      /session=|[a-z]:\\|"(command|grant|token|password)"/i,
+    );
+    expect(actions.filter((action) => action === "run")).toHaveLength(2);
+  });
+});
+
+test("a missing recovery record blocks a data-only transfer and the reviewer can revoke it", async ({
+  page,
+}) => {
+  await withViewer("--transfer", async (link) => {
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    await page.goto(link + "transfer");
+    await page.getByLabel("Scope").selectOption("data");
+    await page.getByLabel("After new writes").selectOption("gap");
+    await button("Preview plan").click();
+    await button("Approve task").click();
+    await page.getByLabel("Local example").selectOption("correct");
+    await button("Submit example").click();
+    await button("Run rehearsal").click();
+    await expect(
+      page.getByRole("heading", { name: "Hold · Rehearsal blocked" }),
+    ).toBeVisible();
+    await expect(
+      page.getByText("The recovery log is incomplete."),
+    ).toBeVisible();
+    await expect(
+      page.getByText("Application behavior remains unverified."),
+    ).toBeVisible();
+    await expect(button("Accept rehearsal")).toHaveCount(0);
+    await expect(button("Approve retry")).toHaveCount(0);
+    await expect(button("Save transfer kit")).toHaveCount(0);
+    await button("Revoke access").click();
+    await expect(
+      page.getByRole("heading", { name: "Access revoked" }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByRole("heading", { name: "Access revoked" }),
+    ).toBeVisible();
+    await button("New transfer").click();
+    await expect(button("Preview plan")).toBeVisible();
+  });
+});
+
 test("delegate a return, repair a hidden regression and export the reviewed tree", async ({
   page,
 }) => {

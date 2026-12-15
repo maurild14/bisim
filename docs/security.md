@@ -45,6 +45,12 @@ Treat replacement code as untrusted. Review the full patch and both results. An 
 
 The [local shared API](engineering/shared.md) authorizes each operation, isolates project queues and encrypts plans and reports with organization keys supplied by the operator. Queue metadata and audit records remain visible to the account. Only a trusted runner may collect observations. The coordinator evaluates them, but cannot establish their authenticity against a dishonest runner. Use separate infrastructure and a verified identity provider before considering untrusted users. Remote execution is disabled pending independent review.
 
+## Transfer rehearsals
+
+The [library transfer](engineering/transfer.md) accepts only a reviewed synthetic grammar. Author tokens permit reading the previewed context and submitting one proposal. They cannot start a writer, change a reader, accept a result or export a kit. Keep tokens, logs and the local registry private. A local reviewer authorizes each execution. PostgreSQL experiments require a trusted local engine and preloaded images. The CLI requires explicit confirmation for container startup. The viewer names the target before a run or recheck.
+
+The transfer kit contains synthetic evidence, a fixed reviewer role, digests and timings. Anyone can recompute an unsigned digest. Replay on a trusted verifier and make an independent decision. For a source distribution, build the viewer and run `python -I scripts/privacy.py --transfer-source bisim-transfer.zip` with private markers configured locally. The allowlist excludes Git history, private settings and local evidence. Review the archive separately from the account and metadata used to publish it.
+
 ## Required pilot controls
 
 | Risk | Control | Acceptance test |

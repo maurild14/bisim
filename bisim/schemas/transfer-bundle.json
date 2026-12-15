@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Offline library transfer proposal",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema","base","ddl","transform","branch","backfill","validation","recovery","application"],
+  "properties": {
+    "schema": {"const": "transfer-bundle/v2"},
+    "base": {"type":"string", "pattern":"^[a-f0-9]{64}$", "minLength":64, "maxLength":64},
+    "ddl": {
+      "description": "Exactly the four reviewed statements, in template order.",
+      "type":"array", "minItems":4, "maxItems":4, "items":{"type":"string","maxLength":512}
+    },
+    "transform": {"const":"library/v1"},
+    "branch": {"enum":["preserve","swap"]},
+    "backfill": {"const":["branches","loans","history"]},
+    "validation": {"const":{"branch":"north","local":17,"borrower":"S-08"}},
+    "recovery": {"enum":["reverse","forward","unavailable","gap"]},
+    "application": {
+      "type":"object", "additionalProperties":false,
+      "properties": {
+        "return.sql":{"type":"string","maxLength":256},
+        "availability.sql":{"type":"string","maxLength":256}
+      },
+      "dependentRequired":{"return.sql":["availability.sql"],"availability.sql":["return.sql"]}
+    }
+  }
+}

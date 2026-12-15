@@ -90,6 +90,19 @@ CREATE TABLE IF NOT EXISTS application_audit (
 );
 CREATE INDEX IF NOT EXISTS application_events ON application_audit(task, at);
 CREATE INDEX IF NOT EXISTS application_audit_age ON application_audit(at);
+CREATE TABLE IF NOT EXISTS transfers (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT UNIQUE NOT NULL,
+    created_at REAL NOT NULL,
+    payload TEXT NOT NULL,
+    digest TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS transfer_age ON transfers(created_at);
+CREATE TABLE IF NOT EXISTS transfer_audit (
+    task TEXT NOT NULL, at REAL NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
+    authorization TEXT NOT NULL, proposal TEXT, engine TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS transfer_audit_age ON transfer_audit(at);
 CREATE TRIGGER IF NOT EXISTS remove_proposals AFTER UPDATE OF state ON runs
 WHEN NEW.state = 'purged'
 BEGIN
@@ -190,6 +203,8 @@ def _record(db, now, run_id, actor, action):
 
 
 def _retire(db: sqlite3.Connection, now: float) -> None:
+    db.execute("DELETE FROM transfers WHERE created_at <= ?", (now - EVIDENCE_TTL,))
+    db.execute("DELETE FROM transfer_audit WHERE at <= ?", (now - METADATA_TTL,))
     db.execute("DELETE FROM applications WHERE created_at <= ?", (now - EVIDENCE_TTL,))
     db.execute("DELETE FROM application_audit WHERE at <= ?", (now - METADATA_TTL,))
     # A new proposal can belong to a legacy comparison with no automatic expiry.

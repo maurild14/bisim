@@ -1,10 +1,39 @@
 // Adapted from shadcn/ui (MIT). Keep dialogs mounted only while in use.
-import { useRef, type ComponentProps, type ReactNode } from "react";
+import { useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { Dialog, Checkbox, Separator, Progress } from "radix-ui";
-import { Check, X } from "lucide-react";
+import { Check, Copy, X } from "lucide-react";
 import { ThinkingOrb } from "thinking-orbs";
 import { Button } from "./ui";
 import { useDelay, useMotion } from "./api";
+
+export function PrivateCommand({
+  command,
+  busy,
+}: {
+  command: string;
+  busy: boolean;
+}) {
+  const [copied, setCopied] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopied("Command copied");
+    } catch {
+      setCopied("Select the command below and copy it.");
+    }
+  }
+  return (
+    <>
+      <Button variant="outline" disabled={busy} onClick={copy}>
+        <Copy /> Copy command
+      </Button>
+      <span role="status">{copied}</span>
+      {copied && copied !== "Command copied" && (
+        <pre tabIndex={0}>{command}</pre>
+      )}
+    </>
+  );
+}
 export function Modal({
   title,
   close,

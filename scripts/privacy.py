@@ -115,7 +115,7 @@ def data_source(path, markers):
     source_archive(path, markers, files, "docs/engineering/data-source.md")
 
 
-def application_source(path, markers):
+def application_source(path, markers, *, transfer=False):
     """Package only reviewed code, viewer resources and synthetic tests."""
     modules = """
     __init__ __main__ adapters application application_cli application_plan application_runtime
@@ -124,13 +124,14 @@ def application_source(path, markers):
     discovery discovery_cli discovery_import discovery_observations discovery_reference discovery_study
     evaluator harness installation inventory migration project proposal_tools protocol registry
     rehearsal repair repair_patch reproduction review sandbox session shared shared_queue shared_runner
-    source viewer worker
+    source viewer worker transfer transfer_cli transfer_incremental transfer_offline
+    transfer_plan transfer_postgres transfer_verify
     """
     components = """
     agents.tsx api.ts application.css application.tsx compare.tsx data.css data.tsx discovery.tsx
     flow.ts history.tsx home.tsx identity.tsx migration.css migration.tsx model.ts parts.tsx
     progress.tsx project.tsx rehearsal.css rehearsal.tsx repair.css repair.tsx report.tsx save.ts
-    styles.css ui.tsx viewer.tsx
+    styles.css transfer.tsx ui.tsx viewer.tsx
     """
     files = [
         "LICENSE",
@@ -149,12 +150,26 @@ def application_source(path, markers):
         "viewer/LICENSE.arc",
         "bisim/schemas/application-bundle.json",
         "bisim/schemas/application-spec.json",
+        "bisim/schemas/transfer-bundle.json",
         "bisim/web/index.html",
         "bisim/web/styles.css",
         "bisim/web/viewer.js",
         "bisim/web/notices.txt",
     ]
-    source_archive(path, markers, files, "docs/agents/application.md")
+    guide = "docs/agents/application.md"
+    if transfer:
+        guide = "docs/engineering/transfer.md"
+        files.extend(
+            [
+                guide,
+                "docs/engineering/transfer-incremental.md",
+                "tests/test_transfer.py",
+                "tests/test_transfer_offline.py",
+                "tests/test_transfer_incremental.py",
+                "tests/test_transfer_study.py",
+            ]
+        )
+    source_archive(path, markers, files, guide)
 
 
 def source_archive(path, markers, files, guide):
@@ -209,6 +224,11 @@ def main():
     mode.add_argument(
         "--application-source", type=Path, help="Package the library migration and built viewer"
     )
+    mode.add_argument(
+        "--transfer-source",
+        type=Path,
+        help="Package the synthetic transfer lab without Git history",
+    )
     args = parser.parse_args()
     markers = [
         v.strip().lower().encode()
@@ -222,6 +242,8 @@ def main():
             return data_source(args.data_source, markers)
         if args.application_source:
             return application_source(args.application_source, markers)
+        if args.transfer_source:
+            return application_source(args.transfer_source, markers, transfer=True)
         count = hits = 0
         for name, data in wheel(args.wheel) if args.wheel else tree():
             count += 1

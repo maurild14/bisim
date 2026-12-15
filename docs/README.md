@@ -10,6 +10,8 @@ Version 0.4 makes each side's lifecycle, actions, and data readers explicit. It 
 
 ## Proposed migration work
 
+**Phase 5 preview** · [Rehearse a data transfer and recovery](engineering/transfer.md) or [test PostgreSQL 18 replay](engineering/transfer-incremental.md) with synthetic data.
+
 **Phase 4 preview** · [Delegate a library return](agents/application.md), review a failed branch control and verify an exported patch.
 
 **Phase 3 preview** · [Reconcile business records](engineering/data-evidence.md), [prepare a read-only store](engineering/data-readers.md) or [try the standalone source kit](engineering/data-source.md).

@@ -37,3 +37,20 @@
 .application details .lab-side {
   margin-top: 12px;
 }
+.transfer .data-rules {
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+}
+.transfer > p {
+  background: rgb(0 0 0 / 85%);
+}
+.transfer table {
+  overflow-wrap: anywhere;
+}
+.transfer td {
+  padding-left: 12px;
+}
+.transfer .lab-side h2::first-letter,
+.transfer th::first-letter,
+.transfer p[role="status"]::first-letter {
+  text-transform: uppercase;
+}

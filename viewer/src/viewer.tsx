@@ -15,6 +15,7 @@ import { Rehearsal } from "./rehearsal";
 import { Discovery } from "./discovery";
 import { DataRehearsal } from "./data";
 import { Application } from "./application";
+import { Transfer } from "./transfer";
 import { Migration } from "./migration";
 import { ProgressView } from "./progress";
 
@@ -221,6 +222,8 @@ function App() {
         <DataRehearsal />
       ) : view === "application" ? (
         <Application />
+      ) : view === "transfer" ? (
+        <Transfer />
       ) : view === "migration" ? (
         <Migration key={id} link={id} project={index.project} />
       ) : view === "run" || view === "report" ? (

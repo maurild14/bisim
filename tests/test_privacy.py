@@ -11,6 +11,42 @@ from pathlib import Path
 
 class PrivacyTests(unittest.TestCase):
     @unittest.skipUnless(Path("bisim/web/viewer.js").is_file(), "build the local viewer first")
+    def test_transfer_source_is_reproducible_and_standalone(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("first.zip", "second.zip"):
+                result = subprocess.run(
+                    [
+                        sys.executable,
+                        "-I",
+                        "scripts/privacy.py",
+                        "--transfer-source",
+                        str(root / name),
+                    ],
+                    capture_output=True,
+                    timeout=30,
+                    check=False,
+                )
+                self.assertEqual(result.returncode, 0)
+            self.assertEqual((root / "first.zip").read_bytes(), (root / "second.zip").read_bytes())
+            with zipfile.ZipFile(root / "first.zip") as archive:
+                for entry in archive.infolist():
+                    self.assertNotIn(".git", entry.filename)
+                    self.assertFalse(entry.extra or entry.comment)
+                    self.assertEqual(entry.date_time, (1980, 1, 1, 0, 0, 0))
+                archive.extractall(root)
+            demo = subprocess.run(
+                [sys.executable, "-S", "-m", "bisim", "transfer", "demo", "--json"],
+                cwd=root,
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+            self.assertEqual(demo.returncode, 0)
+            self.assertIn(b'"borrower_unchanged"', demo.stdout)
+            self.assertNotIn(os.fsencode(directory), demo.stdout)
+
+    @unittest.skipUnless(Path("bisim/web/viewer.js").is_file(), "build the local viewer first")
     def test_application_archive_is_reproducible_and_runs_without_history(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

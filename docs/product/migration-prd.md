@@ -195,6 +195,8 @@ Five phases share one progression. Establish a general runtime, capture behavior
 
 ### 5 · Delegate the data migration and rehearse recovery
 
+**Local preview** · [Rehearse a synthetic library transfer](../engineering/transfer.md) or run the [isolated incremental experiment](../engineering/transfer-incremental.md). Evidence applies to the tested fixture and exact profiles only. Independent release qualification remains open.
+
 **Owner** · Data engineering, agent integration and an independent operator. **Entry** · Qualified readers, an isolated target generation, a representative approved dataset and a named decision maker. A database-only job uses the same agent and evidence controls.
 
 1. **P5.1** Inventory objects and consumers. Require one disposition for every table, collection, procedure, view, sequence, identity, trigger, constraint, index, job, grant, large object and dependent integration. Options are preserve, rewrite, replace with an application effect, retire with approval, or blocked. Record an explicit loss budget, a maximum write pause, recovery time and acceptable data loss. Use zero lost required operations by default.

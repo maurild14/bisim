@@ -18,6 +18,7 @@ from .registry import Registry
 from .repair import Repairs
 from .sandbox import Sandbox
 from .source import ConfigurationError
+from .transfer import Transfers
 from .worker import launch
 
 RUN_ID = r"[a-f0-9]{32}"
@@ -67,6 +68,7 @@ class Review:
         self.directory = private_directory(root)
         self.registry = Registry(self.directory)
         self.applications = Applications(root, self.registry, providers)
+        self.transfers = Transfers(self.registry)
         self.migrations = Migrations(root, self.registry)
         self.repairs = Repairs(root, self.registry, providers=providers)
         self.key = secrets.token_bytes()
@@ -76,6 +78,8 @@ class Review:
         expect(isinstance(data, dict))
         if op == "application":
             return self.applications.dispatch(data)
+        if op == "transfer":
+            return self.transfers.dispatch(data)
         if op.startswith("migration"):
             return self.migrations.dispatch(op, data)
         if op.startswith("repair"):
