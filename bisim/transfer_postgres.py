@@ -1,4 +1,4 @@
-"""Disposable PostgreSQL 17. Two local psql pipes, no ports or network interfaces."""
+"""Disposable PostgreSQL 17. Local psql pipes, no ports or network interfaces."""
 
 import json
 import os
@@ -50,9 +50,20 @@ def _lines(stream, output):
 class _Session:
     """Only fixed coordinator statements enter this protocol. No project SQL or scripts."""
 
-    def __init__(self, args, role):
+    def __init__(self, args, role, database="postgres"):
         self.proc = subprocess.Popen(
-            ["docker", *args, "psql", "-XqAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres"],
+            [
+                "docker",
+                *args,
+                "psql",
+                "-XqAt",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-U",
+                "postgres",
+                "-d",
+                database,
+            ],
             cwd=os.path.dirname(__file__),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
@@ -105,90 +116,177 @@ def _bind(sql, params):
     )
 
 
+# Compare server-normalized definitions against an independently created contract.
+# No OIDs enter the comparison. Work is the only schema for reviewed objects.
+_CATALOG = (
+    """SELECT nspname,nspowner::regrole,nspacl FROM pg_namespace
+       WHERE nspname NOT LIKE 'pg_%' ORDER BY 1""",
+    """SELECT defaclrole::regrole,defaclobjtype,defaclacl FROM pg_default_acl ORDER BY 1,2""",
+    """SELECT relname,relkind,relowner::regrole,relpersistence,relacl,relrowsecurity,
+              relforcerowsecurity,relreplident,reloptions
+       FROM pg_class WHERE relnamespace='work'::regnamespace ORDER BY 1""",
+    """SELECT c.relname,a.attnum,attname,format_type(atttypid,atttypmod),attnotnull,
+              attidentity,attgenerated,attcollation::regcollation,attacl,
+              pg_get_expr(d.adbin,d.adrelid)
+       FROM pg_class c JOIN pg_attribute a ON a.attrelid=c.oid
+       LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum
+       WHERE c.relnamespace='work'::regnamespace AND a.attnum>0 AND c.relkind='r'
+       ORDER BY 1,2""",
+    """SELECT conrelid::regclass::text, conname, convalidated, pg_get_constraintdef(oid)
+       FROM pg_constraint WHERE connamespace='work'::regnamespace ORDER BY 1,2""",
+    """SELECT pg_get_indexdef(indexrelid),indisvalid,indisready,indislive
+       FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid
+       WHERE c.relnamespace='work'::regnamespace ORDER BY 1""",
+    """SELECT seqrelid::regclass::text,seqtypid::regtype,seqstart,seqincrement,seqmax,
+              seqmin,seqcache,seqcycle,pg_get_serial_sequence(d.refobjid::regclass::text,a.attname)
+       FROM pg_sequence s JOIN pg_class c ON s.seqrelid=c.oid
+       JOIN pg_depend d ON d.classid='pg_class'::regclass AND d.objid=c.oid AND d.deptype='i'
+       JOIN pg_attribute a ON a.attrelid=d.refobjid AND a.attnum=d.refobjsubid
+       WHERE c.relnamespace='work'::regnamespace ORDER BY 1""",
+    """SELECT tgrelid::regclass::text,tgtype,tgenabled,tgfoid::regproc::text,
+              CASE WHEN NOT tgisinternal THEN pg_get_triggerdef(t.oid) END
+       FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+       WHERE c.relnamespace='work'::regnamespace ORDER BY 1,2,3,4,5""",
+    """SELECT count(*) FROM pg_class WHERE relnamespace='public'::regnamespace
+       UNION ALL SELECT count(*) FROM pg_proc WHERE pronamespace='work'::regnamespace
+       UNION ALL SELECT count(*) FROM pg_type WHERE typnamespace='work'::regnamespace
+       UNION ALL SELECT count(*) FROM pg_collation WHERE collnamespace='work'::regnamespace
+       UNION ALL SELECT count(*) FROM pg_policy
+       UNION ALL SELECT count(*) FROM pg_rewrite WHERE ev_class IN
+           (SELECT oid FROM pg_class WHERE relnamespace='work'::regnamespace)
+       UNION ALL SELECT count(*) FROM pg_event_trigger
+       UNION ALL SELECT count(*) FROM pg_largeobject_metadata
+       UNION ALL SELECT count(*) FROM pg_extension""",
+)
+
+
 class _Server:
-    """Share one writer between sequential trials. Every clone has a distinct schema."""
+    """Admin creates disposable databases. Never pass it loader statements."""
 
     def __init__(self, args):
         self.args = args
-        self.writer = None
-        self.reader = _Session(args, "observer")
-        self.active = None
+        self.admin = _Session(args, "postgres")
+        self.contracts = {}
 
-    def reconnect(self):
-        if self.writer:
-            self.writer.close()
-        self.active = None
-        self.writer = _Session(self.args, "loader")
-
-    def database(self):
-        if self.active:
-            raise ValueError("uncommitted_write")
+    def database(self, base=None):
+        template = "template0"
+        if base is not None:
+            if not base.fenced or base.server is not self:
+                raise ValueError("unverified_generation")
+            base.disconnect()
+            template = base.name
         name = "trial_" + secrets.token_hex(8)
-        self.writer.call(f"CREATE SCHEMA {name}; GRANT USAGE ON SCHEMA {name} TO observer")
-        return _Database(self, name)
+        self.admin.call(f"CREATE DATABASE {name} OWNER loader TEMPLATE {template}")
+        db = _Database(self, name)
+        try:
+            if base is None:
+                db.reconnect()
+                db.writer.call(
+                    "CREATE SCHEMA work; GRANT USAGE ON SCHEMA work TO observer;"
+                    "ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO observer;"
+                    "ALTER DEFAULT PRIVILEGES GRANT SELECT ON SEQUENCES TO observer"
+                )
+            elif db.catalog() != base.catalog():
+                raise ValueError("unverified_generation")
+            return db
+        except BaseException:
+            db.close()
+            raise
+
+    def contract(self, statements):
+        key = tuple(statements)
+        if key not in self.contracts:
+            witness = self.database()
+            try:
+                for statement in key:
+                    witness.execute(statement)
+                witness.commit()
+                self.contracts[key] = witness.catalog()
+            finally:
+                witness.close()
+        return self.contracts[key]
 
     def close(self):
-        self.reader.close()
-        if self.writer:
-            self.writer.close()
+        self.admin.close()
 
 
 class _Database:
     def __init__(self, server, name):
-        self.server, self.name, self.fenced = server, name, False
+        self.server, self.name = server, name
+        self.fenced = self.active = False
+        self.reader = self.writer = None
+
+    def catalog(self):
+        return [self.observe(query) for query in _CATALOG]
+
+    def verify(self, statements, identities):
+        if self.active or self.catalog() != self.server.contract(statements):
+            raise ValueError("unverified_generation")
+        result = []
+        for table in identities:
+            if not re.fullmatch("[a-z][a-z0-9_]{0,39}", table):
+                raise ValueError("invalid_identity")
+            value, used = self.observe(f"SELECT last_value,is_called FROM {table}_id_seq")[0]
+            maximum = self.observe(f'SELECT MAX(id) FROM "{table}"')[0][0]
+            # Rolled-back chunks can legitimately leave gaps in an identity sequence.
+            if value + int(used) <= (maximum or 0):
+                raise ValueError("unverified_generation")
+            result.append((value, used))
+        return result
 
     def execute(self, sql, params=()):
-        if self.fenced or self.server.active not in (None, self):
+        if self.fenced:
             raise ValueError("writer_unavailable")
-        if not self.server.active:
-            self.server.writer.call(f"BEGIN; SET LOCAL search_path TO {self.name}")
-            self.server.active = self
-        return self.server.writer.call(_bind(sql, params))
+        if self.writer is None:
+            self.reconnect()
+        if not self.active:
+            self.writer.call("BEGIN; SET LOCAL search_path TO work")
+            self.active = True
+        return self.writer.call(_bind(sql, params))
 
     def observe(self, sql, params=()):
         statement = _bind(sql, params)
-        return self.server.reader.call(
-            f"SET search_path TO {self.name}; SELECT row_to_json(t) FROM ({statement}) t"
-        ).rows
+        if self.reader is None:
+            self.reader = _Session(self.server.args, "observer", self.name)
+            self.reader.call("SET search_path TO work; SET default_transaction_read_only TO on")
+        return self.reader.call(f"SELECT row_to_json(t) FROM ({statement}) t").rows
 
     def commit(self):
-        if self.server.active is self:
-            self.server.writer.call("COMMIT")
-            self.server.active = None
+        if self.active:
+            self.writer.call("COMMIT")
+            self.active = False
 
     def rollback(self):
-        if self.server.active is self:
-            self.server.writer.call("ROLLBACK")
-            self.server.active = None
+        if self.active:
+            self.writer.call("ROLLBACK")
+            self.active = False
 
     def reconnect(self):
-        self.server.reconnect()
-
-    def restore_from(self, base):
-        if not base.fenced or base.server is not self.server:
-            raise ValueError("unverified_generation")
-        self.execute(f"INSERT INTO branches SELECT * FROM {base.name}.branches")
-        for table in ("loans", "history"):
-            self.execute(
-                f"INSERT INTO {table} OVERRIDING SYSTEM VALUE SELECT * FROM {base.name}.{table}"
-            )
-            # Rollback can consume sequence values even when its rows disappear.
-            self.execute(
-                f"SELECT setval('{table}_id_seq', last_value, is_called) "
-                f"FROM {base.name}.{table}_id_seq"
-            )
-        self.commit()
+        if self.writer:
+            self.writer.close()
+        self.active = False
+        self.writer = _Session(self.server.args, "loader", self.name)
 
     def fence(self):
-        if self.server.active is self:
+        if self.active:
             raise ValueError("uncommitted_write")
         self.fenced = True
 
     def reopen(self):
         self.fenced = False
 
+    def disconnect(self):
+        if self.reader:
+            self.reader.close()
+            self.reader = None
+        if self.writer:
+            self.writer.close()
+            self.writer = None
+        self.active = False
+
     def close(self):
-        self.rollback()
+        self.disconnect()
+        self.server.admin.call(f"DROP DATABASE {self.name}")
 
 
 @contextmanager
@@ -229,13 +327,10 @@ def server():
                 "-U",
                 "postgres",
                 "-c",
-                "CREATE ROLE loader; CREATE ROLE observer;"
-                "GRANT CREATE ON DATABASE postgres TO loader;"
-                "ALTER DEFAULT PRIVILEGES FOR ROLE loader GRANT SELECT ON TABLES TO observer",
+                "CREATE ROLE loader; CREATE ROLE observer;",
             )
             runner = _Server(args)
             stack.callback(runner.close)
-            runner.reconnect()
             yield runner
     except (ConfigurationError, OSError, subprocess.SubprocessError, queue.Empty, psycopg.Error):
         raise ValueError("offline_unavailable") from None

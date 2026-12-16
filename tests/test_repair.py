@@ -327,6 +327,32 @@ class RepairTests(Project):
             self.apply(item)
         self.assertEqual(self.file.read_bytes(), b"pending")
 
+    def test_recompute_evidence_instead_of_trusting_cached_pass(self):
+        item = self.run_attempt()
+        child = self.registry.get(item["suite"])
+        child["result"]["cases"][0]["evidence"]["candidate"]["orders"][0]["amount"] += 1
+        with self.registry._transaction() as (db, _):
+            db.execute(
+                "UPDATE runs SET result=? WHERE id=?", (json.dumps(child["result"]), child["id"])
+            )
+        with self.assertRaises(ConfigurationError):
+            self.apply(item)
+        self.assertEqual(self.file.read_bytes(), self.before)
+
+    def test_editor_save_after_final_snapshot_survives_application(self):
+        from bisim.repair_patch import snapshot
+
+        def racing_snapshot(*args, **kwargs):
+            result = snapshot(*args, **kwargs)
+            if probe.call_count == 2:
+                self.file.write_bytes(b"concurrent save")
+            return result
+
+        item = self.run_attempt()
+        with patch("bisim.repair_patch.snapshot", side_effect=racing_snapshot) as probe:
+            self.assertEqual(self.apply(item)["state"], "conflict")
+        self.assertEqual(self.file.read_bytes(), b"concurrent save")
+
     def test_purged_child_invalidates_review(self):
         item = self.run_attempt()
         self.registry.purge(item["suite"])

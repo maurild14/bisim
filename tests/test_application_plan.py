@@ -131,15 +131,23 @@ class ApplicationPlan(unittest.TestCase):
         ):
             with self.assertRaisesRegex(ValueError, "outside_file_grant"):
                 planner.apply(plan, {**proposal, "changes": [{**first, "path": path}]})
-        restricted = planner.build({**planner.template(), "files": ["return.sql"]})
-        with self.assertRaisesRegex(ValueError, "outside_file_grant"):
-            planner.apply(restricted, proposal)
+        # A grant that omits a required change cannot reach acceptance, even on a partial base.
+        for target in ("partial", "blank"):
+            for name in runtime.FILES:
+                with self.assertRaisesRegex(ValueError, "invalid_file_grant"):
+                    planner.build({**planner.template(target), "files": [name]})
 
     def test_budget_counts_all_changed_bytes(self):
         candidate = runtime.recipe("correct")
         size = sum(len(content.encode()) for content in candidate.values())
         enough = planner.build({**planner.template(), "max_bytes": size})
-        small = planner.build({**planner.template(), "max_bytes": size - 1})
-        self.assertNotEqual(enough["tasks"][1]["inputs"], small["tasks"][1]["inputs"])
+        with self.assertRaisesRegex(ValueError, "invalid_budget"):
+            planner.build({**planner.template(), "max_bytes": size - 1})
+        self.assertEqual(planner.apply(enough, planner.bundle(enough, candidate)), candidate)
+        # A longer, grammatical proposal still cannot exceed the approved cap.
+        longer = dict(candidate)
+        longer["return.sql"] = longer["return.sql"].replace(
+            "SET released = 1", "SET released = released + 1"
+        )
         with self.assertRaisesRegex(ValueError, "invalid_application_content"):
-            planner.apply(small, planner.bundle(enough, candidate))
+            planner.bundle(enough, longer)

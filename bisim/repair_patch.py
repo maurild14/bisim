@@ -7,7 +7,7 @@ import stat
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import mkdtemp
 
 from .project import DEFAULT_STORE
 from .source import ConfigurationError, Snapshot, freeze, snapshot
@@ -98,18 +98,62 @@ def apply_patch(root: Path, base: Snapshot, name: str, patch: Patch) -> bool:
     try:
         if not matches():
             return False
-        mode = stat.S_IMODE(target.stat().st_mode) & 0o777
-        # Stage outside the store so the final whole-store fingerprint is exact.
-        with NamedTemporaryFile(dir=root, prefix=".bisim-", delete=False) as temp:
-            staged = Path(temp.name)
+        info = target.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            return False
+        mode = stat.S_IMODE(info.st_mode) & 0o777
+        # Claim the editor's actual version, not the version seen by the
+        # earlier snapshot. A concurrent creation always wins publication.
+        work = Path(mkdtemp(dir=root, prefix=".bisim-recovery-"))
+        staged, original = work / "proposed", work / "original"
+
+        def install(path):
+            if os.name == "nt":
+                # Unlike POSIX rename, Windows fails if an editor saved first.
+                path.rename(target)
+            else:
+                os.link(path, target, follow_symlinks=False)
+                path.unlink()
+
+        def unchanged():
+            old = original.lstat()
+            return (
+                os.path.samestat(old, info)
+                and old.st_mode == info.st_mode
+                and old.st_nlink == 1
+                and old.st_size == info.st_size
+                and old.st_mtime_ns == info.st_mtime_ns
+                and original.read_bytes() == base.files()[name]
+            )
+
         try:
             staged.write_bytes(data)
             os.chmod(staged, mode)
+            if os.name != "nt":
+                # Refuse before moving the original on filesystems without hard links.
+                os.link(staged, original)
+                original.unlink()
             if not matches() or staged.read_bytes() != data:
                 return False
-            staged.replace(target)
-            return True
+            target.rename(original)
+            published = False
+            try:
+                if not unchanged():
+                    return False
+                install(staged)
+                published = True
+                if not unchanged():
+                    return False
+                original.unlink()
+                return True
+            finally:
+                if not published:
+                    # Never clobber another save during rollback. If the name
+                    # was taken, retain both versions for manual recovery.
+                    install(original)
         finally:
             staged.unlink(missing_ok=True)
+            if not os.path.lexists(original):
+                work.rmdir()
     except (ConfigurationError, OSError):
         return False

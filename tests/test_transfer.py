@@ -21,6 +21,15 @@ from bisim.source import ConfigurationError
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_incremental_exit_status_distinguishes_regression_from_missing_evidence(self):
+        from argparse import Namespace
+
+        from bisim.transfer_cli import dispatch
+
+        for code, verdict in enumerate(("pass", "regression", "inconclusive")):
+            with patch("bisim.transfer_incremental.run", return_value={"verdict": verdict}):
+                self.assertEqual(dispatch(Namespace(action="incremental", case="clean"))[1], code)
+
     def check(self, kind="correct", **options):
         plan = plans.build(**options)
         return verify.verify(plan, plans.recipe(plan, kind))
@@ -270,6 +279,12 @@ class TransferTests(unittest.TestCase):
         self.assertRaises(ConfigurationError, transfer.submit, self.reg, self.token, bundle)
 
     def test_expiry_audit_and_input_drift(self):
+        transfer.read(self.reg, self.token)
+        with self.reg._transaction() as (db, _):
+            row = db.execute(
+                "SELECT destination, outcome FROM transfer_audit WHERE action='read'"
+            ).fetchone()
+            self.assertEqual(tuple(row), ("author", "allowed"))
         with patch.object(plans, "engine", return_value="0" * 64):
             self.assertRaises(ConfigurationError, transfer.read, self.reg, self.token)
         with self.reg._transaction() as (db, now):

@@ -1,0 +1,248 @@
+{
+  "$defs": {
+    "Environment": {
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "default": [],
+          "items": {
+            "items": {
+              "maxLength": 65536,
+              "type": "string"
+            },
+            "maxItems": 128,
+            "type": "array"
+          },
+          "maxItems": 16,
+          "title": "Build",
+          "type": "array"
+        },
+        "env": {
+          "additionalProperties": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "default": {},
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Env",
+          "type": "object"
+        },
+        "image": {
+          "maxLength": 65536,
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Image",
+          "type": "string"
+        },
+        "invoke": {
+          "default": [],
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "title": "Invoke",
+          "type": "array"
+        },
+        "locks": {
+          "additionalProperties": {
+            "maxLength": 65536,
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "default": {},
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Locks",
+          "type": "object"
+        },
+        "readers": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Reader"
+          },
+          "maxItems": 4,
+          "title": "Readers",
+          "type": "array"
+        },
+        "ready": {
+          "default": "",
+          "maxLength": 65536,
+          "title": "Ready",
+          "type": "string"
+        },
+        "root": {
+          "default": ".",
+          "maxLength": 65536,
+          "title": "Root",
+          "type": "string"
+        },
+        "seed": {
+          "default": [],
+          "items": {
+            "items": {
+              "maxLength": 65536,
+              "type": "string"
+            },
+            "maxItems": 128,
+            "type": "array"
+          },
+          "maxItems": 16,
+          "title": "Seed",
+          "type": "array"
+        },
+        "start": {
+          "default": [],
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "title": "Start",
+          "type": "array"
+        }
+      },
+      "required": [
+        "image"
+      ],
+      "title": "Environment",
+      "type": "object"
+    },
+    "Reader": {
+      "additionalProperties": false,
+      "properties": {
+        "booleans": {
+          "items": {
+            "maxLength": 65536,
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Booleans",
+          "type": "array"
+        },
+        "columns": {
+          "items": {
+            "maxLength": 65536,
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "title": "Columns",
+          "type": "array"
+        },
+        "file": {
+          "maxLength": 65536,
+          "title": "File",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "identity": {
+          "items": {
+            "maxLength": 65536,
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Identity",
+          "type": "array"
+        },
+        "kind": {
+          "const": "sqlite",
+          "title": "Kind",
+          "type": "string"
+        },
+        "order": {
+          "items": {
+            "maxLength": 65536,
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Order",
+          "type": "array"
+        },
+        "table": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Table",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "file",
+        "table",
+        "columns",
+        "order"
+      ],
+      "title": "Reader",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "isolation": {
+      "const": "runsc",
+      "title": "Isolation",
+      "type": "string"
+    },
+    "observer": {
+      "anyOf": [
+        {
+          "maxLength": 65536,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Observer"
+    },
+    "platform": {
+      "const": "linux",
+      "title": "Platform",
+      "type": "string"
+    },
+    "profile": {
+      "$ref": "#/$defs/Environment"
+    },
+    "release": {
+      "maxLength": 65536,
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Release",
+      "type": "string"
+    },
+    "reset": {
+      "const": "fresh",
+      "title": "Reset",
+      "type": "string"
+    },
+    "schema": {
+      "const": "environment/v1",
+      "title": "Schema",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "release",
+    "observer",
+    "profile",
+    "platform",
+    "isolation",
+    "reset"
+  ],
+  "title": "Runtime",
+  "type": "object"
+}

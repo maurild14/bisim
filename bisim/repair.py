@@ -11,8 +11,9 @@ from importlib.util import find_spec
 from pathlib import Path
 
 from . import __version__
+from .comparison import compare
 from .connections import CLIENTS
-from .coordinator import FLOWS, execute
+from .coordinator import FLOWS, _summary, execute
 from .disclosure import public_report
 from .project import DEFAULT_STORE, make_plan, restore
 from .registry import Registry, RegistryError
@@ -65,8 +66,27 @@ def _limit(attempts, now):
     return None
 
 
-def _failure(row, flow):
+def _rechecked(row):
+    """Verify the stored decision against the actual observations at review time."""
     report = public_report(row)
+    try:
+        plan = report["plan"]
+        original = report["result"]
+        cases = [compare(case["flow"], **case["evidence"]) for case in original["cases"]]
+        expected = _summary(cases, plan)
+        _require(
+            plan["engine"] == __version__
+            and [case["flow"] for case in cases] == plan["flows"]
+            and json.dumps(expected, sort_keys=True) == json.dumps(original, sort_keys=True),
+            "The verification evidence changed. Compare again.",
+        )
+    except (TypeError, KeyError, ValueError, AttributeError):
+        raise ConfigurationError("The verification evidence changed. Compare again.") from None
+    return report
+
+
+def _failure(row, flow):
+    report = _rechecked(row)
     plan = report["plan"]
     _require(
         row["state"] == "finished"
@@ -89,7 +109,9 @@ def _failure(row, flow):
 
 
 def _passed(row, flows):
-    result = public_report(row)["result"] or {}
+    if row["state"] != "finished" or row["exit_code"] != 0:
+        return False
+    result = _rechecked(row)["result"] or {}
     return (
         row["state"] == "finished"
         and row["exit_code"] == 0
@@ -342,6 +364,7 @@ class Repairs:
                 and a["content"]
                 and not any(x["state"] in _ACTIVE for x in attempts)
             )
+            _failure(row, scope[1])
             try:
                 stores, _ = restore(self.root, row["plan"])
             except ConfigurationError:

@@ -1,5 +1,15 @@
 # Implementation in five phases
 
+**Compare and Migrate · Engineering preview** · [PRD 0.6](product/repository-migration-prd.md) defines five cumulative deliveries. See [installation and usage](engineering/repositories.md) and [the G01–G15 scorecard](product/repository-results.md). Existing pilot results remain scoped to their tested profiles.
+
+| Delivery | Current evidence | Open work |
+| --- | --- | --- |
+| 1 · Intake and correctness | Six pinned upstream inventories, passive local copies and historical regression controls | Large-tree resumption and environment-specific controls |
+| 2 · Compare | Scoped review, worker protocol, capability refusal and replay | Qualified execution of the CLI and HTTP pairs |
+| 3 · Business behavior | Discovery, typed checkpoints, gap handling and prefix reduction | Real browser, independent state and downstream controls |
+| 4 · Migrate | Manual and scoped author interfaces, provisional trees and delivery checks | Authenticated trials and clean standalone rewrites |
+| 5 · Transfer and qualification | Offline SQLite and PostgreSQL data controls | Combined application trial, unseen portfolio and independent studies |
+
 **Migration phase 5** · [Rehearse a library transfer](engineering/transfer.md) using independent projections and recovery checks. The [incremental experiment](engineering/transfer-incremental.md) cannot authorize a migration. External adoption, independent qualification and X11 remain open.
 
 **Migration phase 4** · [Delegate and verify the library operation](agents/application.md) using a restricted SQLite profile. Local CLI, MCP and browser controls cover synthetic proposals. Actual client qualification remains open.

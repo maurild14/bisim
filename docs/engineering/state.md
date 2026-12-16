@@ -20,7 +20,9 @@ The [library handoff](../agents/application.md) keeps its own bounded task histo
 
 The private `migrations` table links an approved [flow plan](../agents/migration.md) to at most one `mode=migration` run. A transaction reserves the run and its proposed contents together. Retrying the same submission reuses the check. Competing changes cannot overwrite it. The state advances from ready through checking and review to accepted or rejected. Discarding a ready plan also closes it.
 
-Reopen **Plan migration** for a pending decision. From history, open **Migration review** on an older case or report. A cancelled or interrupted run needs rejection and a new authorization. A rejected proposal loses its source and diff. An unused plan expires after seven days. Purging or expiring the linked evidence deletes the decision and proposal. Downloaded patches remain with the operator. [Shared queues](shared.md) have their own access, lease and deletion rules.
+Reopen **Plan migration** for a pending decision. From history, open **Migration review** on an older case or report. A cancelled or interrupted run needs rejection and a new authorization. A rejected proposal loses its source and diff. Each plan expires seven days after creation, even if verification happened later. Purging or expiring the linked evidence also deletes the decision and proposal. Downloaded patches remain with the operator. [Shared queues](shared.md) have their own access, lease and deletion rules.
+
+The local project, discovery and data review directories remove seven-day-old evidence files and challenge seeds on the next access to that namespace. Adapter registrations remain separate. Transfer audit entries record destination and outcome for thirty days. An older entry keeps `unknown` for fields that were never captured.
 
 ## Repair attempts
 

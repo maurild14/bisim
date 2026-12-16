@@ -28,9 +28,10 @@ CSP = (
 
 
 class Server(ThreadingHTTPServer):
-    def __init__(self, root: Path | None, *, providers=(), record=None):
-        if (root is None) == (record is None):
+    def __init__(self, root: Path | None, *, providers=(), record=None, repository=None):
+        if sum(x is not None for x in (root, record, repository)) != 1:
             raise ConfigurationError("Open one project or one record.")
+        self.repository = repository
         self.review = Review(root, providers=providers) if root is not None else None
         self.record = record
         self.rehearsal_lock = threading.Lock()
@@ -149,19 +150,28 @@ class Handler(BaseHTTPRequestHandler):
             or not secrets.compare_digest(token, self.server.session)
             or time.monotonic() >= self.server.deadline
         ):
-            return self.reject(403, "Session unavailable. Reopen with bisim view.")
+            command = "bisim repo view" if self.server.repository else "bisim view"
+            return self.reject(403, f"Session unavailable. Reopen with {command}.")
         length = headers.get("Content-Length", "")
+        repository = self.server.repository
+        maximum = 2**20 if repository and self.path == "/api/repo" else 8192
         if (
             not re.fullmatch(r"/api/[a-z]+", self.path)
             or headers.get_all("Content-Type") != ["application/json"]
             or headers.get_all("Content-Length") != [length]
             or "Transfer-Encoding" in headers
-            or not re.fullmatch("[0-9]{1,5}", length)
-            or int(length) > 8192
+            or not re.fullmatch("[0-9]{1,7}", length)
+            or int(length) > maximum
         ):
             return self.reject(400, "Invalid request.")
         try:
             body = self.rfile.read(int(length))
+            if repository is not None:
+                if self.path != "/api/repo":
+                    return self.reply(403, {"error": "Repository session only."})
+                from .inventory import _json
+
+                return self.reply(200, repository.request(_json(body)))
             if self.path in ("/api/discovery", "/api/data", "/api/application", "/api/transfer"):
                 from .inventory import _json
 
@@ -210,7 +220,7 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, result)
 
 
-def choose_folder():
+def choose_folder(*, repository=False):
     try:
         import tkinter
         from tkinter.filedialog import askdirectory
@@ -219,7 +229,9 @@ def choose_folder():
         try:
             window.withdraw()
             selected = askdirectory(
-                parent=window, title="Choose a trusted Git project", mustexist=True
+                parent=window,
+                title="Choose a local folder" if repository else "Choose a trusted Git project",
+                mustexist=True,
             )
         finally:
             window.destroy()
@@ -227,7 +239,9 @@ def choose_folder():
         raise ConfigurationError(
             "Folder chooser unavailable. Use bisim --project PATH view."
         ) from None
-    return project_root(Path(selected)) if selected else None
+    if not selected:
+        return None
+    return Path(selected) if repository else project_root(Path(selected))
 
 
 def serve_record(record):

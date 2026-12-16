@@ -55,6 +55,7 @@ def parser() -> Parser:
     cli.add_argument("--version", action="version", version=f"bisim {__version__}")
     cli.add_argument("--project", type=Path, default=Path.cwd(), help="Git checkout to verify")
     commands = cli.add_subparsers(dest="command", required=True)
+    commands.add_parser("repo", help="Compare or migrate independent repositories")
     register(commands)
     register_flows(commands)
     register_data(commands)
@@ -442,6 +443,11 @@ def _mcp(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     tokens = list(sys.argv[1:] if argv is None else argv)
     machine = "--json" in tokens
+    clean = [t for t in tokens if t not in ("--json", "--no-color")]
+    if clean[:1] == ["repo"]:
+        from .repo_cli import main as repo_main
+
+        return repo_main(clean[1:], machine)
     args = None
     try:
         args = parser().parse_args([t for t in tokens if t not in ("--json", "--no-color")])

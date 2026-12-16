@@ -33,6 +33,27 @@ class ReaderTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path)) as db:
             db.executescript(script)
 
+    def test_explicit_postgres_timestamp_precision_keeps_zone_semantics(self):
+        from unittest.mock import MagicMock
+
+        from bisim.data_server_reader import PostgresSnapshot
+
+        db = MagicMock()
+        db.info.server_version = 170001
+        db.cursor.return_value.__enter__.return_value.__iter__.return_value = [
+            ("r", "times", False, False, name, datatype, False, "", False)
+            for name, datatype in (
+                ("a", "timestamp(3) with time zone"),
+                ("b", "timestamp(0) without time zone"),
+                ("bad", "timestamp(9) with time zone"),
+            )
+        ]
+        reader = PostgresSnapshot(db, "test")
+        with patch.object(reader, "_scan", return_value=[{"a": 1, "b": 2}]):
+            self.assertEqual(list(reader.rows("times", ["a", "b"])), [{"a": 1, "b": 2}])
+            with self.assertRaises(ReaderError):
+                list(reader.rows("times", ["bad"]))
+
     def test_inspect_and_project_only_stored_facts(self):
         before = self.path.read_bytes()
         with open_reader("sqlite", self.path) as reader:

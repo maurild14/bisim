@@ -228,6 +228,8 @@ class DiscoveryTests(unittest.TestCase):
         control = observe(2, 1, [0])
         holdout = observe(1, 2, [1, 1])
         args = ("pin", "--slot", 1, "--retry", retry, "--control", control, "--holdout")
+        self.call(*args, observe(3, 1, [1, 1]), "--confirm", code=3)
+        self.call(*args[:6], observe(1, 3, [0]), "--holdout", holdout, "--confirm", code=3)
         draft = self.call(*args, holdout)
         self.assertEqual(draft["state"], "draft")
         self.call("show", draft["id"], code=3)

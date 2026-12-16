@@ -166,8 +166,15 @@ def _exchange(command, scratch, payload, deadline, cancel):
         reader = threading.Thread(target=read)
         reader.start()
         try:
-            with process.stdin:
-                process.stdin.write(payload)
+            delivered = False
+            try:
+                with process.stdin:
+                    process.stdin.write(payload)
+                delivered = True
+            except BrokenPipeError:
+                # An early exit can close stdin while its oversized reply is still in flight.
+                # Drain the bounded reader and classify the protocol violation first.
+                pass
             while reader.is_alive() or process.poll() is None:
                 _check(deadline, cancel)
                 if len(data) > _LIMIT:
@@ -177,7 +184,9 @@ def _exchange(command, scratch, payload, deadline, cancel):
                 else:
                     time.sleep(0.01)
             _check(deadline, cancel)
-            if process.returncode:
+            if len(data) > _LIMIT:
+                raise AdapterError("adapter_protocol")
+            if not delivered or process.returncode:
                 raise AdapterError("adapter_failed")
             return bytes(data)
         finally:

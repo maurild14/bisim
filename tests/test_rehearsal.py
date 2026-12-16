@@ -116,6 +116,15 @@ class MigrationTests(unittest.TestCase):
         self.assertEqual(record["schema_version"], 2)
         return record
 
+    def test_legacy_inventory_expires_on_read_and_can_be_recollected(self):
+        record = self.call("inspect", *self.pair, "--save")
+        [file] = self.home.rglob("*.json")
+        os.utime(file, (1, 1))
+        self.call("show", record["id"], code=3)
+        self.assertFalse(file.exists())
+        self.assertEqual(record, self.call("inspect", *self.pair, "--save"))
+        self.assertEqual(record, self.call("show", record["id"]))
+
     def test_passive_and_idempotent_no_state_in_either_tree(self):
         with patch("subprocess.Popen", side_effect=AssertionError):
             record = self.call("inspect", *self.pair)

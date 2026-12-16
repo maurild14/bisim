@@ -213,10 +213,8 @@ def _retire(db: sqlite3.Connection, now: float) -> None:
            (SELECT run_id,flow FROM repair_retention WHERE created_at <= ?)""",
         (now - EVIDENCE_TTL,),
     )
-    # Plans that never reached a run have no linked evidence deadline.
-    db.execute(
-        "DELETE FROM migrations WHERE run_id IS NULL AND created_at <= ?", (now - EVIDENCE_TTL,)
-    )
+    # A later verification cannot renew an older proposal or the reverse.
+    db.execute("DELETE FROM migrations WHERE created_at <= ?", (now - EVIDENCE_TTL,))
     # Legacy records predate the automatic policy and were promised manual
     # retention. Only records registered under the new policy opt in.
     db.execute(
@@ -314,6 +312,13 @@ class Registry:
                 db.executescript(_SCHEMA)
                 # Backfill pre-policy proposals once, without changing legacy run retention.
                 with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    columns = {row[1] for row in db.execute("PRAGMA table_info(transfer_audit)")}
+                    for column in ("destination", "outcome"):
+                        if column not in columns:
+                            db.execute(
+                                f"ALTER TABLE transfer_audit ADD COLUMN {column} TEXT NOT NULL DEFAULT 'unknown'"
+                            )
                     for run_id, flow, payload in db.execute(
                         """SELECT r.run_id,r.flow,r.attempts FROM repairs r
                            LEFT JOIN repair_retention p USING(run_id,flow)
@@ -463,9 +468,17 @@ class Registry:
             attempts = json.loads(original)
 
             def audit(action, provider, actor="viewer"):
+                target = {
+                    "repair_applied": "worktree",
+                    "repair_conflict": "worktree",
+                    "task_read": provider,
+                    "session_opened": provider,
+                    "launch_failed": provider,
+                }.get(action, "private")
+                outcome = "blocked" if action in ("repair_conflict", "launch_failed") else "allowed"
                 db.execute(
                     "INSERT INTO audit VALUES (?,?,?,?,?,?,?)",
-                    (run_id, now, actor, action, provider, "recorded", __version__),
+                    (run_id, now, actor, action, target, outcome, __version__),
                 )
 
             yield row, attempts, now, audit, lambda key: _get(db, key)
@@ -700,6 +713,14 @@ class Registry:
                 exit_code = 5
             else:
                 state = "error" if exit_code in (3, 4) else "finished"
+                # Preserve worker cleanup and error state separately from
+                # the confirmed violation in a previously completed case.
+                if (
+                    state == "error"
+                    and result.get("verdict") == "regression"
+                    and result.get("first_difference")
+                ):
+                    exit_code = 1
                 encoded = _encode(result)
             db.execute(
                 """UPDATE runs SET state = ?, stage = ?, cancel_requested = ?, result = ?,

@@ -154,11 +154,16 @@ def _store(store, pair, pins, partitions, cutoff, multiple):
                 return gaps("missing_cutoff")
             if cutoff is not None and not all(_settled(r, cutoff) for r in readers):
                 return gaps("unsettled")
-            return {
-                step: _check(readers, store["checks"][step], partitions)
-                for step in STEPS
-                if step in store["checks"]
-            }
+            results = gaps("missing_reader")
+            for step in STEPS:
+                if step in results:
+                    try:
+                        results[step] = _check(readers, store["checks"][step], partitions)
+                    except data_readers.ReaderError:
+                        # No retry on an uncertain snapshot. The completed
+                        # checkpoints retain their own facts and verdict.
+                        break
+            return results
     except data_readers.ReaderError:
         return gaps("missing_reader")
 

@@ -28,6 +28,10 @@ _INSERT = {
     "loans": "INSERT INTO loans(branch,local,borrower,released) VALUES (?,?,?,?)",
     "history": "INSERT INTO history(branch,local,event) VALUES (?,?,?)",
 }
+_CHECKPOINTS = (
+    "CREATE TABLE generation (seal TEXT NOT NULL PRIMARY KEY)",
+    "CREATE TABLE progress (ordinal INTEGER PRIMARY KEY, seal TEXT NOT NULL)",
+)
 
 
 def ddl(target):
@@ -157,8 +161,8 @@ def _backfill(db, target, records, pin, interruption):
     *tables, index = ddl(target)
     for statement in tables:
         db.execute(statement)
-    db.execute("CREATE TABLE generation (seal TEXT NOT NULL PRIMARY KEY)")
-    db.execute("CREATE TABLE progress (ordinal INTEGER PRIMARY KEY, seal TEXT NOT NULL)")
+    for statement in _CHECKPOINTS:
+        db.execute(statement)
     db.execute("INSERT INTO generation VALUES (?)", (fingerprint(pin),))
     db.commit()
     parts = list(_parts(records, pin["mapping"]))
@@ -194,7 +198,7 @@ def _probe(db):
     db.execute(_INSERT["history"], ("south", 91, "created"))
     db.commit()
     _check(db.observe("SELECT id FROM loans WHERE local = 91")[0][0] > previous)
-    _check(db.observe("SELECT id FROM history WHERE local = 91") == [(1,)])
+    _check(db.observe("SELECT id FROM history WHERE local = 91")[0][0] > len(before["history"]))
     _check(len(before["loans"]) + 1 == len(_rows(db)["loans"]))
 
 
@@ -212,15 +216,18 @@ class _Run:
         if side not in ("R", "T", "M"):
             raise ValueError("invalid_side")
         postgres = self.server if side != "R" else None
-        with closing(postgres.database() if postgres else _SQLite(self.root)) as db:
+        template = self.migrated if side == "M" and postgres else None
+        if template:
+            contract = [*ddl("postgres"), *_CHECKPOINTS]
+            identities = ("loans", "history")
+            sequences = template.verify(contract, identities)
+        with closing(postgres.database(template) if postgres else _SQLite(self.root)) as db:
             if side == "T":
                 _seed(db, "postgres" if postgres else "sqlite")
             else:
                 base = self.snapshot if side == "R" else self.migrated
                 if postgres:
-                    for statement in ddl("postgres"):
-                        db.execute(statement)
-                    db.restore_from(base)
+                    _check(db.verify(contract, identities) == sequences)
                 else:
                     base.reader.backup(db.writer)
                 _check(_rows(db) == _rows(base))

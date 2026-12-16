@@ -129,7 +129,7 @@ def dispatch(args):
             from .transfer_incremental import run
 
             report = run(args.case)
-            return report, 0 if report["verdict"] == "pass" else 2
+            return report, {"pass": 0, "regression": 1, "inconclusive": 2}[report["verdict"]]
         if action == "read":
             return transfer.read(_registry(args), args.token), 0
         if action == "submit":

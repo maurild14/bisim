@@ -4,11 +4,13 @@ import hashlib
 import json
 import re
 import secrets
+import time
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from . import adapters, evaluator, harness, inventory
 from .project import state_directory
+from .registry import EVIDENCE_TTL
 from .source import ConfigurationError
 
 CHANNELS = ("command", "file", "image", "http", "browser")
@@ -73,7 +75,20 @@ def directory(*projects):
         for path in projects
         if path and not path.startswith(("image:", "endpoint:"))
     ]
-    return state_directory("migration-v2", roots)
+    return retire_evidence(state_directory("migration-v2", roots))
+
+
+def retire_evidence(root):
+    """Remove only verifier-owned evidence names, never an adapter or user file."""
+    now = time.time()
+    for path in root.iterdir():
+        if not re.fullmatch(r"(?:[a-f0-9]{64}\.json|challenge-[a-f0-9]{64}\.seed)", path.name):
+            continue
+        if path.is_symlink() or not path.is_file():
+            continue
+        if now - path.stat().st_mtime >= EVIDENCE_TTL:
+            path.unlink(missing_ok=True)
+    return root
 
 
 def failure(message, code):
@@ -156,7 +171,13 @@ def load(root, key):
     if not re.fullmatch("[a-f0-9]{64}", key):
         raise ValueError
     path = root / (key + ".json")
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > LIMIT:
+    if (
+        path.is_symlink()
+        or not path.is_file()
+        or path.stat().st_size > LIMIT
+        or path.stat().st_nlink != 1
+        or not 0 <= time.time() - path.stat().st_mtime < EVIDENCE_TTL
+    ):
         raise ValueError
     raw = path.read_bytes()
     record = json.loads(raw.decode("utf-8"))

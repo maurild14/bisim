@@ -1,0 +1,41 @@
+name: Reviewed repository qualification
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qualification:
+    if: github.ref == 'refs/heads/main'
+    environment: repository-qualification
+    runs-on: [self-hosted, linux, bisim-disposable]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check the prepared offline verifier
+        run: |
+          python -I -m pip install --no-index --no-build-isolation --no-deps .
+          python -I -m pip check
+      - name: Exercise synthetic readers, interruption, replay and study controls
+        env:
+          BISIM_READER_E2E: "1"
+          BISIM_TRANSFER_E2E: "1"
+          BISIM_INCREMENTAL_E2E: "1"
+          BISIM_TRANSFER_STUDY: "1"
+        run: |
+          for suite in data_readers_live transfer_offline repo_transfer transfer_incremental transfer_study; do
+            python -m unittest discover -s tests -p "test_$suite.py"
+          done
+      - name: Require a separate operator pack on the single-use worker
+        run: |
+          test -f "$BISIM_REVIEWED_PACK"
+          status=0
+          for trial in C1 C2 C3 M1 M2; do
+            bisim repo qualify --import "$BISIM_REVIEWED_PACK" --case "$trial" --confirm --json || status=1
+          done
+          exit "$status"

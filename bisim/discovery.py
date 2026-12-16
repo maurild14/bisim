@@ -42,7 +42,7 @@ def _directory(scope, source=None):
     roots = [project]
     if source is not None:
         roots.append(Path(source).resolve())
-    return state_directory("flows-v2-" + local_key, roots)
+    return rehearsal.retire_evidence(state_directory("flows-v2-" + local_key, roots))
 
 
 def _engine():
@@ -74,8 +74,6 @@ def _save(root, record):
     if path.exists() and (path.resolve() != path or path.stat().st_nlink != 1):
         raise ValueError
     rehearsal.save(root, record)
-    if time.time() - path.stat().st_mtime >= EVIDENCE_TTL:
-        path.touch()
 
 
 @_boundary
@@ -146,7 +144,7 @@ def _read(scope, key):
     path = _directory(scope) / (key + ".json")
     if path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1:
         raise ValueError
-    if time.time() - path.stat().st_mtime >= EVIDENCE_TTL:
+    if not 0 <= time.time() - path.stat().st_mtime < EVIDENCE_TTL:
         raise ConfigurationError("This discovery record expired. Collect fresh evidence.")
     with path.open("rb") as stream:
         raw = stream.read(rehearsal.LIMIT + 1)
@@ -268,6 +266,7 @@ def _challenge_seed(root, contract, *, create):
         path.resolve() != path
         or not path.is_file()
         or path.stat().st_size != 32
+        or not 0 <= time.time() - path.stat().st_mtime < EVIDENCE_TTL
         or path.stat().st_nlink != 1
     ):
         raise ValueError

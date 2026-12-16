@@ -159,7 +159,10 @@ def retry_scope(retry, control, holdout, slot):
     expected = repeat(baseline)
     alternative = value(counter[-1])
     if (
-        context(baseline[-1]) == context(counter[-1])
+        baseline[-1]["actor"] == counter[-1]["actor"]
+        or baseline[-1]["branch"] != counter[-1]["branch"]
+        or baseline[-1]["branch"] == hidden[-1]["branch"]
+        or baseline[-1]["actor"] != hidden[-1]["actor"]
         or type(expected) is not type(alternative)
         or alternative == expected
         or type(repeat(hidden)) is not type(expected)

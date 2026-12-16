@@ -287,6 +287,49 @@ class ApplicationTests(unittest.TestCase):
             self.assertTrue(all("error" in row for row in denied))
             self.assertFalse(self.action("status")["attempts"])
 
+    def test_launch_reservation_precedes_process_and_survives_restart(self):
+        self.start(client="codex")
+        other = app.Applications(self.root, Registry(self.reg.path.parent), ("codex",))
+        self.addCleanup(other.close)
+        started, release = Event(), Event()
+
+        def pause(*args, **kwargs):
+            started.set()
+            self.assertTrue(release.wait(5))
+            with kwargs["permission"]():
+                self.fail("revoked before process launch")
+
+        with patch("bisim.session.launch_session", side_effect=pause) as launcher:
+            with ThreadPoolExecutor(1) as pool:
+                first = pool.submit(self.action, "launch", id=self.key)
+                try:
+                    self.assertTrue(started.wait(5))
+                    self.assertFalse(other.dispatch({"action": "status"})["can_launch"])
+                    with self.assertRaises(ConfigurationError):
+                        other.dispatch({"action": "launch", "id": self.key})
+                    self.action("revoke", id=self.key)
+                finally:
+                    release.set()
+                self.assertRaises(ConfigurationError, first.result)
+            launcher.assert_called_once()
+        self.start(client="codex")
+        with patch("bisim.session.launch_session", side_effect=SystemExit):
+            self.assertRaises(SystemExit, self.action, "launch", id=self.key)
+        resumed = other.dispatch({"action": "status"})
+        self.assertFalse(resumed["can_launch"])
+        self.assertEqual(resumed["reason"], "launch_uncertain")
+        self.assertRaises(ConfigurationError, other.dispatch, {"action": "launch", "id": self.key})
+
+    @unittest.skipUnless(os.name == "posix", "POSIX executable modes")
+    def test_executable_sql_cannot_be_rechecked_as_data_only(self):
+        path = self.folder / "export"
+        path.mkdir()
+        for name, content in runtime.recipe("correct").items():
+            (path / name).write_bytes(content.encode())
+        self.assertEqual(app.read_tree(path), runtime.recipe("correct"))
+        (path / name).chmod(0o755)
+        self.assertRaises(ConfigurationError, app.read_tree, path)
+
     def test_native_launch_requires_opt_in_and_uses_empty_directory(self):
         for client in ("codex", "claude"):
             self.start(client=client)

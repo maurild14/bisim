@@ -236,28 +236,34 @@ def compare(source, target, *, partitions=100, relationships=(), unique=True):
             db.commit()
             report["metrics"]["spill_bytes"] = db.execute("PRAGMA page_count").fetchone()[0] * 4096
             for part in report["ledger"]:
-                _compare_partition(db, part, report["examples"], relationships, unique, deadline)
+                # Publish counts, hash and examples together at a partition boundary.
+                pending = part.copy()
+                examples = report["examples"].copy()
+                _compare_partition(db, pending, examples, relationships, unique, deadline)
+                part.update(pending)
+                report["examples"] = examples
                 for counter in COUNTERS:
                     report["counts"][counter] += part[counter]
+    except _BudgetExceeded:
+        report["reason"] = "budget_exceeded"
+    except sqlite3.Error as exc:
+        exhausted = getattr(exc, "sqlite_errorcode", None) == getattr(sqlite3, "SQLITE_FULL", 13)
+        report["reason"] = "budget_exceeded" if exhausted else "storage_error"
+    else:
         counts = report["counts"]
-        violation = any(counts[k] for k in ("missing", "additional", "fields", "relationships"))
-        if unique and (counts["source_duplicates"] or counts["target_duplicates"]):
-            violation = True
         if source_done and target_done:
             if counts["invalid_source"] or counts["invalid_target"]:
                 report["reason"] = "invalid_values"
             elif not counts["source_rows"] and not counts["target_rows"]:
                 report["reason"] = "empty"
             else:
-                report["complete"] = True
-                report["reason"] = "difference" if violation else "equal"
-                report["verdict"] = "pass"
-        if violation:
-            report["verdict"] = "regression"
-    except _BudgetExceeded:
-        report = gap("budget_exceeded", partitions)
-    except sqlite3.Error as exc:
-        exhausted = getattr(exc, "sqlite_errorcode", None) == getattr(sqlite3, "SQLITE_FULL", 13)
-        report = gap("budget_exceeded" if exhausted else "storage_error", partitions)
+                report.update(complete=True, reason="equal", verdict="pass")
+    violations = ("missing", "additional", "fields", "relationships")
+    if unique:
+        violations += ("source_duplicates", "target_duplicates")
+    if any(report["counts"][k] for k in violations):
+        report["verdict"] = "regression"
+        if report["complete"]:
+            report["reason"] = "difference"
     report["metrics"]["duration_ms"] = round((monotonic() - start) * 1000)
     return report

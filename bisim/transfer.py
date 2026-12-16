@@ -17,8 +17,24 @@ _LOADED = plans.engine()
 
 def _audit(db, now, task, action, actor="reviewer"):
     attempts = task["attempts"]
+    destination = {
+        "read": "author",
+        "run_requested": task["plan"]["target"],
+        "accept_requested": task["plan"]["target"],
+        "export_requested": task["plan"]["target"],
+        "export": "kit",
+    }.get(action, "private")
+    outcome = {
+        "repeated": "blocked",
+        "recheck_failed": "blocked",
+        "budget_expired": "expired",
+        "interrupted": "interrupted",
+        "verified": task["reason"],
+    }.get(action, "allowed")
     db.execute(
-        "INSERT INTO transfer_audit VALUES (?,?,?,?,?,?,?)",
+        """INSERT INTO transfer_audit
+            (task,at,actor,action,authorization,proposal,engine,destination,outcome)
+            VALUES (?,?,?,?,?,?,?,?,?)""",
         (
             task["id"],
             now,
@@ -27,6 +43,8 @@ def _audit(db, now, task, action, actor="reviewer"):
             fingerprint([task["grant"], task["plan"]["base"]]),
             attempts[-1]["digest"] if attempts else None,
             task["plan"]["engine"],
+            destination,
+            outcome,
         ),
     )
 

@@ -133,10 +133,21 @@ class ReaderLiveTests(unittest.TestCase):
             db.execute("CREATE TABLE loans (id int PRIMARY KEY, fee numeric(8,2), payload bytea)")
             db.execute("INSERT INTO loans VALUES(1, 1.20, decode('00ff','hex'))")
             db.execute("CREATE TABLE denied (id int)")
+            db.execute(
+                "CREATE TABLE times (a timestamp(3) with time zone, b timestamp(0) without time zone)"
+            )
+            db.execute(
+                "INSERT INTO times VALUES ('2025-04-01 14:30:10.123+00','2025-04-01 14:30:10')"
+            )
             db.execute("ALTER TABLE denied ENABLE ROW LEVEL SECURITY")
             db.execute("CREATE VIEW computed AS SELECT * FROM loans")
             db.execute("GRANT SELECT ON ALL TABLES IN SCHEMA public TO observer")
             self.assert_sql("postgres", db)
+            with open_reader("postgres", LOCATION) as reader:
+                [stamp] = list(reader.rows("times", ["a", "b"]))
+                self.assertEqual(stamp["a"].microsecond, 123000)
+                self.assertIsNotNone(stamp["a"].tzinfo)
+                self.assertIsNone(stamp["b"].tzinfo)
             with open_reader("postgres", LOCATION) as reader, self.assertRaises(ReaderError):
                 list(reader.rows("denied", ["id"]))
             db.execute("REVOKE SELECT ON loans FROM observer")

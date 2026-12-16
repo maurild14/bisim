@@ -16,6 +16,18 @@ def record(key, *fields):
 
 
 class ReconciliationTests(unittest.TestCase):
+    def test_second_partition_timeout_preserves_only_completed_proof(self):
+        left = [(b"\0", (b"a",)), (b"\1", (b"z",))]
+        for value, verdict, count in ((b"b", "regression", 1), (b"a", "inconclusive", 0)):
+            # Start, four input rows, then one clock sample per distinct projection.
+            ticks = [0] * (6 + count) + [999, 999]
+            with patch.object(data_compare, "monotonic", side_effect=ticks):
+                result = compare(left, [(b"\0", (value,)), left[1]], partitions=2)
+            self.assertFalse(result["complete"])
+            self.assertEqual(result["verdict"], verdict)
+            self.assertEqual(result["counts"]["fields"], count)
+            self.assertEqual([e["field"] for e in result["examples"]], [0] * count)
+
     def test_same_totals_changed_relations_children_and_multiplicity(self):
         left = [
             record("north-1", "private-a", "x"),

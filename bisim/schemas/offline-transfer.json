@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "target",
+    "tables",
+    "chunk",
+    "interrupt",
+    "recovery",
+    "edits",
+    "budget_ms"
+  ],
+  "properties": {
+    "schema": {
+      "const": "offline-transfer/v1"
+    },
+    "target": {
+      "enum": [
+        "sqlite",
+        "postgres"
+      ]
+    },
+    "tables": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": {
+        "$ref": "#/$defs/table"
+      }
+    },
+    "chunk": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 32
+    },
+    "interrupt": {
+      "enum": [
+        "none",
+        "before",
+        "after"
+      ]
+    },
+    "recovery": {
+      "enum": [
+        "forward",
+        "reverse",
+        "gap"
+      ]
+    },
+    "edits": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "$ref": "#/$defs/edit"
+      }
+    },
+    "budget_ms": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 300000
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^(?!pg_|sqlite_)[a-z][a-z0-9_]{0,29}$"
+    },
+    "binding": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "minProperties": 2,
+      "maxProperties": 10,
+      "additionalProperties": {
+        "$ref": "#/$defs/identifier"
+      }
+    },
+    "keyValue": {
+      "oneOf": [
+        {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^[^\\u0000-\\u001f\\\\]*$"
+        },
+        {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      ]
+    },
+    "table": {
+      "type": "object",
+      "required": [
+        "source",
+        "target",
+        "columns",
+        "projection",
+        "mapping",
+        "key",
+        "references"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/identifier"
+        },
+        "target": {
+          "$ref": "#/$defs/identifier",
+          "not": {
+            "enum": [
+              "progress",
+              "ledger"
+            ]
+          }
+        },
+        "columns": {
+          "type": "object",
+          "minProperties": 2,
+          "maxProperties": 10,
+          "propertyNames": {
+            "$ref": "#/$defs/identifier",
+            "not": {
+              "const": "id"
+            }
+          },
+          "additionalProperties": {
+            "enum": [
+              "boolean",
+              "text",
+              "integer"
+            ]
+          }
+        },
+        "projection": {
+          "$ref": "#/$defs/binding"
+        },
+        "mapping": {
+          "$ref": "#/$defs/binding"
+        },
+        "key": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/identifier"
+          }
+        },
+        "references": {
+          "type": "object",
+          "maxProperties": 9,
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/identifier"
+          }
+        }
+      }
+    },
+    "edit": {
+      "type": "object",
+      "required": [
+        "table",
+        "key",
+        "column",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "table": {
+          "$ref": "#/$defs/identifier"
+        },
+        "key": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "$ref": "#/$defs/keyValue"
+          }
+        },
+        "column": {
+          "$ref": "#/$defs/identifier"
+        },
+        "value": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/keyValue"
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

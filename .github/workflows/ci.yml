@@ -34,7 +34,7 @@ jobs:
           cd "$RUNNER_TEMP"
           bisim --help
       - name: Install agent and local shared execution support
-        run: python -I -m pip install ".[agents,shared]"
+        run: python -I -m pip install ".[agents,shared,repo]"
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Check lint and formatting
@@ -94,7 +94,7 @@ jobs:
         run: |
           npm ci --prefix viewer --ignore-scripts --no-fund --no-audit
           npm run build --prefix viewer
-          python -I -m pip install ".[agents]"
+          python -I -m pip install ".[agents,repo]"
           cd viewer
           node_modules/.bin/playwright install --with-deps --only-shell chromium
       - name: Test keyboard, responsive layout, project setup and offline export

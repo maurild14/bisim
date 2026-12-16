@@ -239,6 +239,7 @@ def launch_session(
     proposal=None,
     permission=nullcontext,
     application=None,
+    repository_task=None,
 ) -> None:
     """Hand one server-generated task to a visible client. The user controls its lifetime."""
     if provider not in ("codex", "claude") or not prompt.strip() or prompt.lstrip().startswith("-"):
@@ -249,6 +250,10 @@ def launch_session(
         if not binary:
             raise ConfigurationError("Install the selected client outside the project.")
         env = {key: value for key, value in os.environ.items() if key.upper() in _ENV}
+        if repository_task:
+            if not re.fullmatch("[0-9a-f]{32}", repository_task) or any(root.iterdir()):
+                raise ConfigurationError("Expected an empty repository author workspace.")
+            env["BISIM_REPO_TASK"] = repository_task
         if application:
             directory, namespace = application
             if not re.fullmatch(r"[a-f0-9]{64}", namespace) or any(directory.iterdir()):

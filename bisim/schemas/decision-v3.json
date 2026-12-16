@@ -1,0 +1,276 @@
+{
+  "$defs": {
+    "Coverage": {
+      "additionalProperties": false,
+      "properties": {
+        "complete": {
+          "title": "Complete",
+          "type": "boolean"
+        },
+        "exclusions": {
+          "additionalProperties": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Exclusions",
+          "type": "object"
+        },
+        "gaps": {
+          "items": {
+            "additionalProperties": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "propertyNames": {
+              "maxLength": 65536
+            },
+            "type": "object"
+          },
+          "title": "Gaps",
+          "type": "array"
+        },
+        "inventory_gaps": {
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "title": "Inventory Gaps",
+          "type": "array"
+        },
+        "selected": {
+          "items": {
+            "maxLength": 65536,
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "type": "string"
+          },
+          "title": "Selected",
+          "type": "array"
+        },
+        "unverified": {
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "title": "Unverified",
+          "type": "array"
+        }
+      },
+      "required": [
+        "complete",
+        "gaps",
+        "selected",
+        "unverified",
+        "inventory_gaps",
+        "exclusions"
+      ],
+      "title": "Coverage",
+      "type": "object"
+    },
+    "JsonValue": {}
+  },
+  "additionalProperties": false,
+  "properties": {
+    "case": {
+      "anyOf": [
+        {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Case"
+    },
+    "checks": {
+      "items": {
+        "additionalProperties": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "propertyNames": {
+          "maxLength": 65536
+        },
+        "type": "object"
+      },
+      "title": "Checks",
+      "type": "array"
+    },
+    "coverage": {
+      "$ref": "#/$defs/Coverage"
+    },
+    "delivery": {
+      "anyOf": [
+        {
+          "maxLength": 65536,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Delivery"
+    },
+    "digest": {
+      "maxLength": 65536,
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Digest",
+      "type": "string"
+    },
+    "evidence": {
+      "maxLength": 65536,
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Evidence",
+      "type": "string"
+    },
+    "first_difference": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "First Difference"
+    },
+    "id": {
+      "maxLength": 65536,
+      "title": "Id",
+      "type": "string"
+    },
+    "next": {
+      "maxLength": 65536,
+      "title": "Next",
+      "type": "string"
+    },
+    "parent": {
+      "anyOf": [
+        {
+          "maxLength": 65536,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Parent"
+    },
+    "pins": {
+      "additionalProperties": {
+        "maxLength": 65536,
+        "pattern": "^[a-f0-9]{64}$",
+        "type": "string"
+      },
+      "propertyNames": {
+        "enum": [
+          "source",
+          "target"
+        ]
+      },
+      "title": "Pins",
+      "type": "object"
+    },
+    "project_verified": {
+      "title": "Project Verified",
+      "type": "boolean"
+    },
+    "reason": {
+      "maxLength": 65536,
+      "title": "Reason",
+      "type": "string"
+    },
+    "reduction": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Reduction"
+    },
+    "schema": {
+      "const": "decision/v3",
+      "title": "Schema",
+      "type": "string"
+    },
+    "scope": {
+      "maxLength": 65536,
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Scope",
+      "type": "string"
+    },
+    "state": {
+      "const": "review",
+      "title": "State",
+      "type": "string"
+    },
+    "verdict": {
+      "enum": [
+        "pass",
+        "regression",
+        "inconclusive"
+      ],
+      "title": "Verdict",
+      "type": "string"
+    },
+    "violations": {
+      "items": {
+        "additionalProperties": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "propertyNames": {
+          "maxLength": 65536
+        },
+        "type": "object"
+      },
+      "title": "Violations",
+      "type": "array"
+    },
+    "workspace": {
+      "maxLength": 65536,
+      "title": "Workspace",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "id",
+    "workspace",
+    "state",
+    "verdict",
+    "reason",
+    "scope",
+    "pins",
+    "project_verified",
+    "parent",
+    "case",
+    "delivery",
+    "reduction",
+    "evidence",
+    "digest",
+    "next",
+    "first_difference",
+    "violations",
+    "checks",
+    "coverage"
+  ],
+  "title": "Decision",
+  "type": "object"
+}

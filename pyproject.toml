@@ -12,6 +12,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 
 [project.optional-dependencies]
+repo = ["pydantic==2.14.4", "PyYAML==6.0.3"]
 readers = [
   "psycopg[binary]==3.3.10",
   "PyMySQL[rsa]==1.2.4",

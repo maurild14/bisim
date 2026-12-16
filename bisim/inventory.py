@@ -184,6 +184,10 @@ def _snapshot(root, scope):
                 if stat.S_ISDIR(info.st_mode):
                     child = (*parts, name)
                     if _selected(child, scope):
+                        # Git trees omit gitlinks. Do not descend into a
+                        # checked-out submodule or another nested repository.
+                        if os.path.lexists(os.path.join(entry.path, ".git")):
+                            continue
                         if len(child) > MAX_DEPTH:
                             raise ValueError
                         pending.append(child)
@@ -227,7 +231,7 @@ def _object_store(root):
     return objects
 
 
-def _batch(directory, objects, ids, kind, budget):
+def _batch(directory, objects, ids, kind, budget, *, max_blob=FILE_BYTES):
     """Read a breadth-first level, preflighting type and total size before inflation."""
     env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT") if k in os.environ}
     env.update(
@@ -275,7 +279,7 @@ def _batch(directory, objects, ids, kind, budget):
         if oid != actual or typ != kind or not size.isdigit():
             raise ValueError
         size = int(size)
-        if kind == b"blob" and size > FILE_BYTES:
+        if kind == b"blob" and size > max_blob:
             raise ValueError
         sizes.append(size)
     if sum(sizes) > budget:

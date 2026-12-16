@@ -135,6 +135,65 @@ class OfflineTests(unittest.TestCase):
     @unittest.skipUnless(
         os.getenv("BISIM_TRANSFER_E2E") == "1", "Requires Docker and PostgreSQL 17"
     )
+    def test_postgres_schema_drift_blocks_before_writes(self):
+        load = offline._backfill
+        for mutation in (
+            "ALTER TABLE loans ADD CONSTRAINT silent CHECK (released = 0)",
+            "DROP INDEX loans_borrower",
+            "ALTER TABLE loans ALTER COLUMN borrower SET DEFAULT 'S-08'",
+            "GRANT INSERT ON loans TO observer",
+            "ALTER SEQUENCE loans_id_seq RESTART WITH 1",
+            "CREATE VIEW unreviewed AS SELECT * FROM history",
+        ):
+
+            def drift(db, *args, mutation=mutation):
+                proof = load(db, *args)
+                db.execute(mutation)
+                db.commit()
+                return proof
+
+            plan = transfer_plan.build(target="postgres")
+            with (
+                self.subTest(mutation=mutation),
+                patch.object(offline, "_backfill", drift),
+                patch.object(offline, "_probe", wraps=offline._probe) as probe,
+            ):
+                report = transfer_verify.verify(plan, transfer_plan.recipe(plan))
+                self.assertEqual(report["recommendation"], "hold")
+                self.assertEqual(report["checks"], [])
+                probe.assert_not_called()
+
+    @unittest.skipUnless(
+        os.getenv("BISIM_TRANSFER_E2E") == "1", "Requires Docker and PostgreSQL 17"
+    )
+    def test_postgres_history_and_actual_clone(self):
+        from contextlib import closing
+
+        with transfer_postgres.server() as server, closing(server.database()) as base:
+            records = {
+                "branches": [("north",), ("south",)],
+                "loans": LOANS,
+                "history": [("north", 17, "created"), ("south", 17, "created")],
+            }
+            pin = {"mapping": "preserve"}
+            offline._backfill(base, "postgres", records, pin, "before")
+            base.fence()
+            run = offline._Run(None, server, None, None, base, {})
+            with run.clone("M") as db:
+                self.assertEqual(
+                    db.observe("SELECT * FROM progress"), base.observe("SELECT * FROM progress")
+                )
+                self.assertEqual(
+                    db.observe("SELECT * FROM history"), base.observe("SELECT * FROM history")
+                )
+                db.execute("INSERT INTO history(branch,local,event) VALUES ('north',17,'returned')")
+                db.commit()
+                self.assertEqual(db.observe("SELECT MAX(id) FROM history"), [(3,)])
+                self.assertEqual(base.observe("SELECT MAX(id) FROM history"), [(2,)])
+
+    @unittest.skipUnless(
+        os.getenv("BISIM_TRANSFER_E2E") == "1", "Requires Docker and PostgreSQL 17"
+    )
     def test_postgres_full_rehearsals(self):
         for mode, expected in (("none", None), ("before", 1), ("after", 2)):
             with self.subTest(mode=mode):

@@ -18,6 +18,7 @@ import { Application } from "./application";
 import { Transfer } from "./transfer";
 import { Migration } from "./migration";
 import { ProgressView } from "./progress";
+import { Repository } from "./repository";
 
 type Reading = { run: Run; events: { sequence: number; stage: string }[] };
 function RunPage({
@@ -101,6 +102,7 @@ function Unavailable({ error }: { error: string }) {
 function App() {
   const { animate, control } = useBackgroundMotion();
   const [route, setRoute] = useState(location.hash.slice(1));
+  const [repositorySession] = useState(() => route.split("/")[0] === "repo");
   const [index, save] = useState<History>();
   const [agent, connect] = useState(false);
   const [search, show] = useState(false);
@@ -134,6 +136,7 @@ function App() {
   }, []);
   useEffect(() => {
     if (
+      route.split("/")[0] === "repo" ||
       route === "record" ||
       route === "home" ||
       route === "example" ||
@@ -162,6 +165,14 @@ function App() {
       current = false;
     };
   }, [route]);
+  if (route.split("/")[0] === "repo")
+    return (
+      <>
+        <Contours animate={animate} />
+        {control}
+        <Repository key={route} route={route} />
+      </>
+    );
   if (route === "record") return <Rehearsal readOnly />;
   if (route === "home")
     return (
@@ -178,7 +189,10 @@ function App() {
     return (
       <>
         <header>
-          <button className="brand" onClick={() => go("home")}>
+          <button
+            className="brand"
+            onClick={() => go(repositorySession ? "repo/new" : "home")}
+          >
             <Mark />
             Bisim
           </button>

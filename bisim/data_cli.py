@@ -10,9 +10,8 @@ from .data_evidence import reconcile, review
 from .data_readers import ReaderError
 from .inventory import _json
 from .project import state_directory
+from .registry import EVIDENCE_TTL
 from .source import ConfigurationError
-
-TTL = 7 * 86400
 
 
 def register(commands):
@@ -56,16 +55,7 @@ def _read(path, limit):
 def _external(args):
     plan = _read(args.plan, 131072)
     locations = list(zip(args.source, args.target, strict=True))
-    root = state_directory("data-reviews-v1", [args.project.resolve()])
-    now = time.time()
-    for path in root.glob("*.json"):
-        if (
-            re.fullmatch("[a-f0-9]{64}", path.stem)
-            and not path.is_symlink()
-            and path.is_file()
-            and now - path.stat().st_mtime >= TTL
-        ):
-            path.unlink(missing_ok=True)
+    root = rehearsal.retire_evidence(state_directory("data-reviews-v1", [args.project.resolve()]))
     if args.action == "review":
         receipt = review(plan, locations)
         rehearsal.save(root, receipt)
@@ -85,7 +75,7 @@ def _external(args):
         raise ValueError
     path = root / (args.id + ".json")
     receipt = _read(path, 8192)
-    if receipt["id"] != args.id or not 0 <= now - path.stat().st_mtime < TTL:
+    if receipt["id"] != args.id or not 0 <= time.time() - path.stat().st_mtime < EVIDENCE_TTL:
         raise ValueError
     return reconcile(plan, locations, receipt)
 

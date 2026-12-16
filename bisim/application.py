@@ -111,11 +111,15 @@ def read_tree(folder):
             item.name in runtime.FILES
             and item.resolve() == item
             and stat.S_ISREG(info.st_mode)
+            and not info.st_mode & 0o7111
             and info.st_nlink == 1
             and info.st_size <= 256
         )
         with item.open("rb") as stream:
+            if not os.path.samestat(info, os.fstat(stream.fileno())):
+                raise ConfigurationError(_CHANGED)
             tree[item.name] = stream.read(257).decode("ascii")
+            require(os.fstat(stream.fileno()).st_mode == info.st_mode, _CHANGED)
     runtime.validate(tree)
     return tree
 
@@ -430,7 +434,17 @@ class Applications:
                     and task["client"] in ("codex", "claude")
                     and not task["launched"]
                 )
-                audit(db, now, task, "launch_requested", destination=task["client"])
+                # Reserve before starting anything. A crash leaves an uncertain
+                # launch for manual reconciliation, never an automatic retry.
+                task.update(launched=True, reason="launch_uncertain")
+                audit(
+                    db,
+                    now,
+                    task,
+                    "launch_requested",
+                    destination=task["client"],
+                    outcome="reserved",
+                )
         if op == "sample":
             submit(self.registry, task["grant"], proposal)
         else:
@@ -463,6 +477,6 @@ class Applications:
             application=(directory, self.registry.path.parent.name),
         )
         with transaction(self.registry, task["id"]) as (db, now, current):
-            if current["grant"] == token:
-                current["launched"] = True
+            if current == task:
+                current["reason"] = "launched"
                 audit(db, now, current, "launched", destination=task["client"])

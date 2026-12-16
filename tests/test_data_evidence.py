@@ -131,6 +131,28 @@ class Evidence(unittest.TestCase):
             self.assertNotIn(marker, json.dumps(report))
         return report
 
+    def test_later_reader_outage_preserves_the_completed_checkpoint(self):
+        from bisim import data_evidence
+
+        self.fixture()
+        self.scope["stores"][0]["checks"].update(delta=self.mapping, after=self.mapping)
+        original = data_evidence._check
+
+        def read(*args):
+            if mock.call_count == 2:
+                raise data_evidence.data_readers.ReaderError("private-marker")
+            return original(*args)
+
+        for ordered, code in ((False, 2), (True, 1)):
+            if ordered:
+                self.mapping["types"][2] = "ordered:text"
+            receipt = self.pin()
+            with patch.object(data_evidence, "_check", side_effect=read) as mock:
+                report = self.compare(receipt, code)
+            self.assertFalse(report["complete"])
+            self.assertEqual(report["checks"][0]["verdict"], "regression" if ordered else "pass")
+            self.assertEqual(report["checks"][1]["reason"], "missing_reader")
+
     def test_external_review_pins_the_schema_and_mapping(self):
         self.fixture()
         receipt = self.pin()

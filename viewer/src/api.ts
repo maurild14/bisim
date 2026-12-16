@@ -19,7 +19,10 @@ export async function api<T>(op: string, data: unknown = {}): Promise<T> {
       body: JSON.stringify(data),
       cache: "no-store",
       // The native picker can stay open until the user makes a choice.
-      signal: op === "folder" ? undefined : AbortSignal.timeout(55000),
+      signal:
+        op === "folder" || op === "repo"
+          ? undefined
+          : AbortSignal.timeout(55000),
     });
   } catch {
     throw new Offline("Connection lost");

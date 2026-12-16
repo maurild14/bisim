@@ -100,6 +100,13 @@ def _validate(spec):
             raise ValueError("invalid_file_grant")
     if not spec["files"] or not set(spec["deletes"]) <= tree.keys() & set(spec["files"]):
         raise ValueError("invalid_file_grant")
+    # In this finite grammar the shortest conforming pair must be reachable
+    # from the approved base. Count only statements that require a change.
+    required = {k: v for k, v in runtime.recipe("correct").items() if tree.get(k) != v}
+    if not required.keys() <= set(spec["files"]):
+        raise ValueError("invalid_file_grant")
+    if sum(len(sql.encode("ascii")) for sql in required.values()) > spec["max_bytes"]:
+        raise ValueError("invalid_budget")
 
 
 def _tasks(spec, base, inputs):

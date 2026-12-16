@@ -1,6 +1,7 @@
 """Optional drivers for isolated loopback servers holding frozen synthetic data."""
 
 import os
+import re
 from contextlib import closing, contextmanager
 
 from .data_readers import MAX_ROW, ReaderError, Snapshot
@@ -76,7 +77,9 @@ class PostgresSnapshot(Snapshot):
                 self.add(entry)
                 if kind != "r" or policies or partition or entry[-1] or generated:
                     continue
-                if datatype and datatype.split("(")[0] in {
+                # format_type inserts precision before the zone qualifier.
+                base = re.sub(r"^timestamp\([0-6]\) ", "timestamp ", datatype or "")
+                if base in {
                     "text",
                     "character varying",
                     "smallint",
@@ -88,7 +91,7 @@ class PostgresSnapshot(Snapshot):
                     "date",
                     "timestamp with time zone",
                     "timestamp without time zone",
-                }:
+                } or re.fullmatch(r"(?:character varying|numeric)\(\d+(?:,-?\d+)?\)", base):
                     self._tables.setdefault(name, set()).add(field)
                     if datatype in {"integer", "smallint", "bigint"}:
                         self._integers.add((name, field))

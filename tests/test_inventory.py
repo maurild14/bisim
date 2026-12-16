@@ -219,6 +219,22 @@ class InventoryTests(unittest.TestCase):
             .strip()
         )
 
+    def test_initialized_submodule_is_not_a_component_in_either_mode(self):
+        self.git("init", "-q")
+        self.write({"go.mod": "module host"})
+        self.git("add", "go.mod")
+        self.git("commit", "-qm", "Host")
+        commit = self.git("rev-parse", "HEAD")
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{commit},child")
+        self.git("commit", "-qm", "Gitlink")
+        pin = self.git("rev-parse", "HEAD")
+        self.write({"child/.git": "gitdir: ../.git/modules/child", "child/Gemfile": "gem 'rails'"})
+        for revision in (pin, None):
+            graph = inspect(self.root, revision)
+            self.assertEqual([item["ecosystem"] for item in graph["components"]], ["go"])
+            with self.assertRaises(ValueError):
+                inspect(self.root, revision, "child")
+
     def test_pinned_git_ignores_checkout_and_config(self):
         git = self.git
         git("init", "-q")

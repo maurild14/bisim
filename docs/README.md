@@ -8,7 +8,13 @@ Version 0.4 makes each side's lifecycle, actions, and data readers explicit. It 
 
 **Working software** · [Run the checkout and reproduce A3 and A4](quickstart.md). The CLI, [local viewer](design/viewer.md) and optional [agent connections](agents/connection.md) run from source. The [GitHub workflow](engineering/github.md) is advisory. Product sections also describe functionality planned for later phases.
 
-## Proposed migration work
+## Repository migration
+
+[Install and use Compare and Migrate](engineering/repositories.md) · [Inspect the G01–G15 results](product/repository-results.md)
+
+For local repository rehearsals, [configure a reviewed Linux worker](engineering/repository-driver.md) and [check an offline SQLite transfer](engineering/repo-transfer.md).
+
+**Implementation brief** · [PRD 0.6 · Compare and Migrate](product/repository-migration-prd.md) defines the five phases and their external qualification criteria.
 
 **Phase 5 preview** · [Rehearse a data transfer and recovery](engineering/transfer.md) or [test PostgreSQL 18 replay](engineering/transfer-incremental.md) with synthetic data.
 

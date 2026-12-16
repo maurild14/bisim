@@ -1,5 +1,9 @@
 # Bisim
 
+**Compare and Migrate preview** · Open two independent repositories or plan a rewrite from a blank or partial target with [the repository CLI and viewer](docs/engineering/repositories.md). [Qualification results](docs/product/repository-results.md) distinguish passive intake from verified behavior.
+
+## Examples
+
 Two checkouts show **USD 90**. One saves **USD 100**.
 
 Bisim runs the same purchase on two Git revisions, reads the orders from SQLite, and reports the first confirmed difference. The local CLI works without an AI account.
