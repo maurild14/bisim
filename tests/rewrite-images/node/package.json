@@ -1,0 +1,10 @@
+{
+  "name": "bisim-offline-deps",
+  "private": true,
+  "version": "0.0.1",
+  "dependencies": {
+    "get-stdin": "^9.0.0",
+    "meow": "^10.1.2",
+    "pretty-bytes": "^6.0.0"
+  }
+}

@@ -160,6 +160,9 @@ def _observations(records, roles, receipts, context, gaps):
             and type(rec.get("artifact")) is str
             and rec["artifact"]
         ):
+            for reason in rec.get("gaps", []) if type(rec.get("gaps")) is list else []:
+                if isinstance(reason, str) and re.fullmatch("[a-z_]{1,64}", reason):
+                    gaps.append({**context, "side": role, "reason": reason})
             gaps.append({**context, "side": role, "reason": "no_independent_generation"})
             continue
         if type(rec.get("facts")) is not dict or type(rec.get("gaps")) is not list:
@@ -267,14 +270,22 @@ def _assess(rows, roles, controls, checks, gaps, violations, proofs):
         elif at != "commit" and missing:
             credible = False
         credible = credible and not inconsistent
-        if at != "before" and stable and credible and "T" in actual and not matched:
+        for candidate in ("T", "M"):
+            if (
+                at == "before"
+                or not stable
+                or not credible
+                or candidate not in actual
+                or equal(actual[candidate], expected)
+            ):
+                continue
             violations.append(
                 {
                     **where,
-                    "side": "T",
+                    "side": candidate,
                     "expected": _display(expected),
-                    "observed": _display(actual["T"]),
-                    "location": where["path"] + locate(expected, actual["T"]),
+                    "observed": _display(actual[candidate]),
+                    "location": where["path"] + locate(expected, actual[candidate]),
                     "basis": "observed",
                     "cause": "unknown",
                     "receipts": proofs,
@@ -290,9 +301,11 @@ def _assess(rows, roles, controls, checks, gaps, violations, proofs):
         )
 
 
-def evaluate(plan, results, *, capture=False, only=None):
+def evaluate(plan, results, *, capture=False, only=None, combined=False):
     violations, gaps, checks = [], [], []
     roles = ("R1", "R2") if capture else ("R1", "R2", "T")
+    if combined and not capture:
+        roles = (*roles, "M")
     selected = []
     work = []
     receipts = Counter()
@@ -334,6 +347,60 @@ def evaluate(plan, results, *, capture=False, only=None):
             if type(records[role].get(key)) is str
         ]
         observations.append((rows, proofs))
+        if combined and not capture:
+            for role in ("T", "M"):
+                history = records.get(role, {}).get("journal") or {}
+                steps = history.get("steps", [])
+                if len(steps) != len(case["steps"]) + 1 or steps[0]:
+                    gaps.append(
+                        {
+                            "operation": op["id"],
+                            "case": case["id"],
+                            "side": role,
+                            "reason": "journal_unavailable",
+                        }
+                    )
+                    continue
+                for step, changes in zip(case["steps"], steps[1:], strict=True):
+                    expected = step.get("changes")
+                    where = {
+                        "operation": op["id"],
+                        "case": case["id"],
+                        "side": role,
+                        "step": step["id"],
+                        "at": "commit",
+                        "rule": "change_history",
+                        "entity": case["entity"],
+                        "actor": case["actor"],
+                        "path": "/changes",
+                    }
+                    if expected is None:
+                        gaps.append({**where, "reason": "change_contract_required"})
+                        continue
+                    events = [f"{table}.{event}" for _, table, event in changes]
+                    checks.append(
+                        {
+                            **where,
+                            "matched": events == expected,
+                            "raw": {role: events},
+                            "projection": {role: events},
+                        }
+                    )
+                    if events != expected:
+                        if len(proofs) == 8 and not any(v.get("case") == case["id"] for v in gaps):
+                            violations.append(
+                                {
+                                    **where,
+                                    "expected": expected,
+                                    "observed": events,
+                                    "basis": "observed",
+                                    "cause": "unknown",
+                                    "receipts": proofs,
+                                    "location": "/changes",
+                                }
+                            )
+                        else:
+                            gaps.append({**where, "reason": "unverified_change_history"})
         if (
             case.get("kind") == "control"
             and len(gaps) == start

@@ -290,7 +290,7 @@ class _Database:
 
 
 @contextmanager
-def server():
+def server(*, job=None):
     try:
         import psycopg
     except ImportError:
@@ -304,8 +304,13 @@ def server():
             raise ValueError("offline_unavailable")
         host = ("--host", endpoint)
         with ExitStack() as stack:
+            flags = []
+            if job is not None:
+                if not re.fullmatch("[0-9a-f]{32}", job):
+                    raise ValueError("invalid_job")
+                flags = ["--label", "org.bisim.database=" + job, "--name", "bisim-pg-" + job]
             cid = _docker(
-                *host, "run", "-d", "--rm", *_FLAGS, IMAGE, "-c", "statement_timeout=5000"
+                *host, "run", "-d", "--rm", *_FLAGS, *flags, IMAGE, "-c", "statement_timeout=5000"
             )
             if not re.fullmatch("[0-9a-f]{64}", cid):
                 raise ValueError("offline_unavailable")

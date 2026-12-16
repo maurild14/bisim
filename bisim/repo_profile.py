@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from .repo_discover import discover
 from .repo_intake import safe_path
+from .repo_planning import assigned_hints, order_tasks
 from .repo_store import digest, require
 
 Name = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_.-]{0,63}$")]
@@ -30,8 +31,8 @@ class Record(BaseModel):
 
 class Reader(Record):
     id: Name
-    kind: Literal["sqlite"]
-    file: str
+    kind: Literal["sqlite", "postgres"]
+    file: str = ""
     table: Name
     columns: list[Name] = Field(min_length=1, max_length=64)
     order: list[Name] = Field(min_length=1, max_length=8)
@@ -76,6 +77,10 @@ class Step(Record):
     source: Binding
     target: Binding
     capture: dict[Name, str] = {}
+    changes: (
+        list[Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,29}\.(INSERT|UPDATE|DELETE)$")]]
+        | None
+    ) = Field(default=None, max_length=60)
 
 
 class Rule(Record):
@@ -141,7 +146,7 @@ def engine():
 
 
 def template(ws):
-    def side(info):
+    def side(info, role):
         entries = [c for c in info.get("components", []) if c.get("entrypoint")]
         invoke = []
         if len(entries) == 1:
@@ -150,16 +155,16 @@ def template(ws):
             if command:
                 invoke = [command, entry["entrypoint"]]
         return {
-            "image": "",
+            "image": os.environ.get(f"BISIM_{role}_IMAGE", ""),
             "invoke": invoke,
             "locks": {f["path"]: f["sha256"] for f in info.get("files", []) if f["role"] == "lock"},
         }
 
     return {
         "schema": "runner-profile/v1",
-        "release": "",
-        "source": side(ws["inputs"]["source"]),
-        "target": side(ws["inputs"].get("target", {})),
+        "release": os.environ.get("BISIM_REPO_RELEASE", ""),
+        "source": side(ws["inputs"]["source"], "SOURCE"),
+        "target": side(ws["inputs"].get("target", {}), "TARGET"),
     }
 
 
@@ -187,7 +192,15 @@ def validate_profile(data):
                 and (not reader.identity or len(set(reader.identity)) == len(reader.identity) >= 2),
                 "invalid_projection",
             )
-        for path in (*env.locks, *(r.file for r in env.readers)):
+        if any(r.kind == "postgres" for r in env.readers):
+            require(
+                env is profile.target
+                and env.start
+                and not env.seed
+                and all(r.kind == "postgres" and not r.file for r in env.readers),
+                "postgres_requires_transfer",
+            )
+        for path in (*env.locks, *(r.file for r in env.readers if r.kind == "sqlite")):
             safe_path(path)
     return profile.export()
 
@@ -195,7 +208,10 @@ def validate_profile(data):
 def ordered(items):
     graph = {x.id: x.requires for x in items}
     require(
-        len(graph) == len(items) and all(set(deps) <= graph.keys() for deps in graph.values()),
+        len(graph) == len(items)
+        and all(
+            len(deps) == len(set(deps)) and set(deps) <= graph.keys() for deps in graph.values()
+        ),
         "invalid_dependency",
     )
     by_id = {x.id: x for x in items}
@@ -205,7 +221,8 @@ def ordered(items):
 def work_order(ws):
     """Offer an editable starting point. Nothing in this draft grants file access."""
     components = ws["inputs"]["source"]["components"]
-    hints = [row for row in ws["discoveries"] if row["source"]]
+    hints = assigned_hints(components, ws["discoveries"])
+    contract = ", ".join(f"{key} {value}" for key, value in ws["target"].items() if value)
     language = (ws["target"]["language"] or "").casefold()
     layout = {
         "python": ["pyproject.toml", "main.py", "tests/test_main.py"],
@@ -225,17 +242,12 @@ def work_order(ws):
     for component in components[:64]:
         if not layout or component["kind"] == "unknown" or ws["target"]["data"] == "only":
             continue
-        root = component["root"]
-        relevant = [
-            row["id"]
-            for row in hints
-            if any(
-                ref.get("path") in component["evidence"]
-                or (ref.get("path") and (root == "." or ref["path"].startswith(root + "/")))
-                for ref in row["source"]
-            )
-        ]
-        if not relevant or len(set(draft["selected"] + relevant)) > 128:
+        remaining = 128 - len(draft["selected"])
+        relevant = sorted(
+            hints[component["id"]],
+            key=lambda key: not key.startswith(("http.", "cli.", "browser.")),
+        )[:remaining]
+        if not relevant:
             continue
         prefix = component["id"] + "/" if len(components) > 1 else ""
         files = [prefix + name for name in [*layout, "README.md"]]
@@ -249,7 +261,7 @@ def work_order(ws):
                 "requires": [],
                 "files": files,
                 "max_bytes": cost + 262144,
-                "context": "Build an independent implementation with installation instructions and tests. Preserve unrelated files and notices.",
+                "context": f"Target · {contract}. Build an independent implementation with installation instructions and tests. Preserve unrelated files and notices. Never invoke the original program or verifier.",
             }
         )
         draft["components"][component["id"]] = "migrate"
@@ -325,7 +337,7 @@ def validate_scope(data, ws):
             "uncovered_rule",
         )
     require(len(ids) <= 512, "case_limit")
-    scope.tasks = ordered(scope.tasks)
+    scope.tasks = order_tasks(scope.tasks, scope.operations)
     paths = set()
     for task in scope.tasks:
         require(
@@ -342,6 +354,11 @@ def validate_scope(data, ws):
                 "protected_path",
             )
             paths.add(key)
+    for path in paths:
+        parts = path.split("/")
+        require(
+            all("/".join(parts[:i]) not in paths for i in range(1, len(parts))), "file_conflict"
+        )
     if scope.client in ("codex", "claude"):
         require(scope.share_context and scope.max_starts >= len(scope.tasks), "disclosure_required")
     return scope.export()
@@ -352,6 +369,8 @@ def commitment(ws):
         [
             engine(),
             os.getenv("BISIM_OBSERVER_IMAGE"),
+            os.getenv("BISIM_REPO_ISOLATION", "runsc"),
+            os.getenv("BISIM_CODEX_MODEL") if ws["plan"]["client"] == "codex" else None,
             ws["id"],
             ws["pins"],
             [i["pin"] for i in ws["inputs"].values()],
@@ -362,6 +381,7 @@ def commitment(ws):
             ws.get("baseline"),
             ws.get("discoveries"),
             ws.get("fix"),
+            ws.get("imported"),
         ]
     )
 
@@ -434,6 +454,8 @@ def prepare(ws, paths, args):
         "review_diff",
         "starts",
         "completed",
+        "author_error",
+        "feedback",
     ):
         ws.pop(key, None)
     ws.update(

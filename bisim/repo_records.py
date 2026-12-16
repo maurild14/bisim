@@ -13,7 +13,7 @@ class Runtime(Record):
     observer: str | None
     profile: Environment
     platform: Literal["linux"]
-    isolation: Literal["runsc"]
+    isolation: Literal["runsc", "desktop"]
     reset: Literal["fresh"]
 
 
@@ -42,6 +42,7 @@ class Observation(Record):
     artifact: Hash | None = None
     facts: dict[Name, dict[str, JsonValue]] = Field(default_factory=dict)
     gaps: list[str]
+    journal: dict[str, JsonValue] | None = None
 
 
 class Coverage(Record):

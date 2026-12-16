@@ -45,6 +45,19 @@
 .repo input:focus-visible {
   outline: 2px solid var(--accent) !important;
 }
+.repo label.repo-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.repo-check input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
 .repo textarea,
 .repo pre,
 .repo-dialog pre {
@@ -148,6 +161,29 @@
   height: auto;
   max-width: 100%;
   padding-block: 8px;
+}
+.repo-editor fieldset {
+  min-width: 0;
+}
+.repo-editor legend {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 24px;
+}
+.repo-editor details {
+  margin: 14px 0;
+}
+.repo-editor .repo-checks {
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  padding: 0 16px 16px;
+  margin: 18px 0;
+}
+.repo-editor .repo-checks legend {
+  padding: 0 6px;
+}
+.repo-editor .repo-checks summary {
+  padding: 4px 0;
 }
 .repo-dialog {
   overflow-wrap: anywhere;

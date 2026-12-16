@@ -45,6 +45,7 @@ def parser():
         "verify",
         "qualify",
         "transfer",
+        "recovery",
         "ci",
         "view",
         "mcp",
@@ -65,6 +66,7 @@ def parser():
             "verify",
             "qualify",
             "transfer",
+            "recovery",
         ):
             cmd.add_argument("--confirm", action="store_true")
         if name in ("approve", "accept", "transfer"):
@@ -84,8 +86,8 @@ def parser():
             )
         if name == "transfer":
             cmd.add_argument("--source", required=True)
-        if name in ("export", "profile"):
-            cmd.add_argument("--out", required=name == "export")
+        if name in ("export", "profile", "recovery"):
+            cmd.add_argument("--out", required=name != "profile")
         if name == "export":
             cmd.add_argument("--report-only", action="store_true")
         if name == "ci":

@@ -1,6 +1,7 @@
 """Offline, operator-reviewed synthetic data rehearsal. No application code or project SQL."""
 
 import hashlib
+import json
 import re
 import sqlite3
 import time
@@ -201,6 +202,56 @@ def preview(source, plan):
 
 def _names(names):
     return ",".join(map(_identifier, names))
+
+
+def recovery_kit(dest, material, result):
+    """Export only typed synthetic rows. Never copy SQLite pages or authority."""
+    plan, rows, proof = (material[k] for k in ("plan", "rows", "proof"))
+    _validate(plan)
+    _check(
+        fingerprint(rows) == proof["boundary"]
+        and fingerprint(plan) == proof["plan"]
+        and result["digest"] == proof["digest"]
+        and result["verdict"] == "pass",
+        "transfer_drift",
+    )
+    dest.mkdir(mode=0o700)
+    seed = dest / "seed.db"
+    with seed.open("xb"):
+        pass
+    with closing(sqlite3.connect(seed)) as db, db:
+        for table, group in zip(plan["tables"], rows, strict=True):
+            name = _identifier(table["source"])
+            projection = table["projection"]
+            fields = [
+                f"{_identifier(projection[key])} {_TYPES[kind]} NOT NULL"
+                for key, kind in table["columns"].items()
+            ]
+            keys = _names(projection[k] for k in table["key"])
+            fields.append(f"PRIMARY KEY ({keys})")
+            db.execute(f"CREATE TABLE {name} ({','.join(fields)})")
+            columns = [projection[k] for k in table["columns"]]
+            placeholders = ",".join("?" for _ in columns)
+            db.executemany(
+                f"INSERT INTO {name} VALUES ({placeholders})",
+                [[row[k] for k in columns] for row in group],
+            )
+    restored = preview(seed, plan)
+    _check(restored["boundary"] == proof["boundary"], "recovery_drift")
+    with (dest / "transfer.json").open("x", encoding="utf-8") as stream:
+        json.dump(plan, stream, indent=2)
+    receipt = {
+        "schema": "recovery-kit/v1",
+        "original": proof["digest"],
+        "boundary": proof["boundary"],
+        "plan": proof["plan"],
+        "preview": restored["digest"],
+        "recovery": result["recovery"],
+        "next": "Review the reconstructed synthetic tables and request a fresh transfer preview.",
+    }
+    with (dest / "receipt.json").open("x", encoding="utf-8") as stream:
+        json.dump(receipt, stream, indent=2)
+    return receipt
 
 
 def _ddl(plan):

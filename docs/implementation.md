@@ -5,10 +5,10 @@
 | Delivery | Current evidence | Open work |
 | --- | --- | --- |
 | 1 · Intake and correctness | Six pinned upstream inventories, passive local copies and historical regression controls | Large-tree resumption and environment-specific controls |
-| 2 · Compare | Scoped review, worker protocol, capability refusal and replay | Qualified execution of the CLI and HTTP pairs |
-| 3 · Business behavior | Discovery, typed checkpoints, gap handling and prefix reduction | Real browser, independent state and downstream controls |
-| 4 · Migrate | Manual and scoped author interfaces, provisional trees and delivery checks | Authenticated trials and clean standalone rewrites |
-| 5 · Transfer and qualification | Offline SQLite and PostgreSQL data controls | Combined application trial, unseen portfolio and independent studies |
+| 2 · Compare | [CLI and HTTP pairs](engineering/pairs.md), replay, reversed sides and rebuilt faults | Further worker and platform qualification |
+| 3 · Business behavior | [Linkding browser, API and SQLite](engineering/stateful-rehearsal.md), lost writes and wrong owner | Discovery precision and cross-store cutoffs |
+| 4 · Migrate | [Two authenticated Codex rewrites](engineering/rewrite-trials.md), partial repair, clean export verification | Additional clients, independent review and broader coverage |
+| 5 · Transfer and qualification | Application with seeded and migrated PostgreSQL, change journal and recovery | Unseen portfolio, external consumers and independent studies |
 
 **Migration phase 5** · [Rehearse a library transfer](engineering/transfer.md) using independent projections and recovery checks. The [incremental experiment](engineering/transfer-incremental.md) cannot authorize a migration. External adoption, independent qualification and X11 remain open.
 

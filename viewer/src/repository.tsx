@@ -5,6 +5,7 @@ import { Button, IconButton } from "./ui";
 import { Alert, Busy, Choice, Modal } from "./parts";
 import { Mark } from "./identity";
 import { OpenWorkspace } from "./repoOpen";
+import { observedDraft } from "./repoCases";
 import {
   type EditorKind,
   RepoEditor,
@@ -72,6 +73,7 @@ type Report = {
   progress?: { operation: string; completed: number; total: number };
   receipt?: string;
   profile?: unknown;
+  execution?: { isolation: string; model?: string | null };
   draft_scope?: Record<string, unknown>;
   plan?: {
     operations: {
@@ -454,6 +456,8 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
     title: string;
     next: string;
     detail: unknown;
+    proposal?: ReturnType<typeof observedDraft>;
+    digest?: string;
   }>();
   const [editor, setEditor] = useState<{
     kind: EditorKind;
@@ -547,12 +551,21 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
       });
     } else if (result.inventory) {
       setWs((old) => (old?.state === "cancelled" ? old : result));
-      if (result.capture && result.verdict !== "pass")
+      if (result.capture && result.verdict !== "pass") {
+        const proposal =
+          !result.history.length && !result.attempts.length && !result.fix
+            ? observedDraft(result.plan, result.capture)
+            : undefined;
         setDiagnostic({
           title: "Source checks incomplete",
-          next: result.next,
+          next: proposal
+            ? "Both source runs agreed. Review the suggested values, import your changes and capture again."
+            : result.next,
           detail: result.capture,
+          proposal,
+          digest: result.digest,
         });
+      }
       if (run) go(locationFor(result.id));
     } else
       setDiagnostic({
@@ -574,7 +587,8 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
         kind === "profile"
           ? (await request("profile", id)).profile
           : kind === "plan"
-            ? ws.plan || ws.draft_scope || {
+            ? ws.plan || {
+                ...ws.draft_scope,
                 schema: "scope/v1",
                 selected: [],
                 operations: [],
@@ -606,6 +620,10 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
     return ["Approve scope", () => act("approve", { digest: info.digest })];
   };
   const next = primary(ws);
+  const move = ws.target.data === "move";
+  const offerTransfer =
+    ws.target.data === "only" || (move && ws.state === "draft" && !ws.task);
+  const transferFirst = offerTransfer && !ws.transfer;
   const latest = ws.last || ws.history.at(-1);
   const readOnly = closed || disconnected;
   const canEdit = !active && !readOnly && !run;
@@ -628,6 +646,34 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
           Disconnected · Showing the last known state. Reopen with bisim repo
           view.
         </p>
+      )}
+      <Alert text={error || cancel.error} />
+      {diagnostic && !editor && (
+        <section role="status" className="repo-gap">
+          <h2>{diagnostic.title}</h2>
+          <p>{diagnostic.next}</p>
+          {diagnostic.proposal &&
+            diagnostic.digest === ws.digest &&
+            ws.state === "draft" &&
+            canEdit && (
+              <>
+                <pre tabIndex={0}>{pretty(diagnostic.proposal.changes)}</pre>
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setEditor({
+                      kind: "plan",
+                      initial: diagnostic.proposal?.plan,
+                    });
+                    setDiagnostic(undefined);
+                  }}
+                >
+                  Review observed expectations
+                </Button>
+              </>
+            )}
+          <RecordDetails label="Diagnostic details" value={diagnostic.detail} />
+        </section>
       )}
       {run ? (
         <fieldset disabled={readOnly || active}>
@@ -708,6 +754,12 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
             <>
               <h2>Transfer · {words(ws.transfer.verdict)}</h2>
               <p>Application behavior unverified</p>
+              {move && (
+                <p className="dim">
+                  A combined check needs a successful PostgreSQL rehearsal and
+                  an application profile with independent observations.
+                </p>
+              )}
               <RecordDetails
                 label="Recovery and reconciliation"
                 value={ws.transfer}
@@ -724,19 +776,18 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
                 ws.target.data !== "only" &&
                 ws.task?.state !== "authorized" &&
                 ws.state !== "rejected" && (
-                  <Button onClick={next[1]}>
+                  <Button
+                    variant={transferFirst ? "outline" : "default"}
+                    onClick={next[1]}
+                  >
                     {next[0]}
                     <ArrowRight />
                   </Button>
                 )
               )}
-              {ws.target.data !== "retain" && (
+              {offerTransfer && (
                 <Button
-                  variant={
-                    ws.target.data === "only" && !ws.transfer
-                      ? "default"
-                      : "outline"
-                  }
+                  variant={transferFirst ? "default" : "outline"}
                   onClick={() => edit("transfer")}
                 >
                   Rehearse transfer
@@ -756,6 +807,14 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
             <RepoEditor
               {...editor}
               id={id}
+              guide={{
+                author: ws.mode === "migrate" || !!ws.fix,
+                hints: ws.discoveries,
+                language: ws.target.language,
+                tasks: ws.draft_scope?.tasks,
+                components: ws.inventory.source.components,
+                model: ws.execution?.model,
+              }}
               close={() => setEditor(undefined)}
               submit={execute}
             />
@@ -846,14 +905,6 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
           )}
         </>
       )}
-      <Alert text={error || cancel.error} />
-      {diagnostic && (
-        <section role="status">
-          <h2>{diagnostic.title}</h2>
-          <p>{diagnostic.next}</p>
-          <pre tabIndex={0}>{pretty(diagnostic.detail)}</pre>
-        </section>
-      )}
       {!readOnly && (
         <Button variant="ghost" onClick={() => act("cancel")}>
           Cancel workspace
@@ -896,9 +947,16 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
               )}
               {ws.plan?.share_context && (
                 <p className="repo-gap">
-                  The selected provider may receive the task context shown
-                  below. Review it for sensitive data.
+                  {client === "codex" && ws.execution?.model && (
+                    <>Codex model · {ws.execution.model}. </>
+                  )}
+                  The provider may receive approved instructions, file names,
+                  hashes, operation IDs, limits and feedback. Review the task
+                  context for sensitive data.
                 </p>
+              )}
+              {ws.execution && (
+                <p>Worker isolation · {ws.execution.isolation}</p>
               )}
               <RecordDetails
                 label="Approved task context"

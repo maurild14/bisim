@@ -8,7 +8,7 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from urllib.parse import quote
 
@@ -102,8 +102,26 @@ class Wire:
             "invalid_reply",
         )
         # Never propagate diagnostics, paths or arbitrary identifiers from the wire.
-        if reply["status"] == "gap" and reply["gaps"] == ["runsc_required"]:
-            raise Denied("runsc_required")
+        if reply["status"] == "gap" and isinstance(reply["gaps"], list) and len(reply["gaps"]) == 1:
+            reason = reply["gaps"][0]
+            if reason in (
+                "runsc_required",
+                "desktop_isolation_required",
+                "unsafe_image",
+                "probe_failed",
+                "local_socket_required",
+                "browser_unavailable",
+                "unsupported_channel",
+                "pinned_image_required",
+                "driver_unavailable",
+                "deadline_exceeded",
+                "lock_drift",
+                "request_limit",
+                "output_limit",
+            ):
+                raise Denied(reason)
+            if reason == "worker_command_failed":
+                raise Denied(action + "_failed")
         require(reply["status"] == "ok" and reply["gaps"] == [], "worker_gap")
         require(
             type(reply["observed_refs"]) is dict
@@ -117,9 +135,9 @@ class Wire:
 
 
 @contextmanager
-def connect(profile, role, pin, cancel):
+def connect(profile, role, pin, cancel, *, job=None):
     script = installed(profile["release"])
-    job = uid()
+    job = job or uid()
     env = {
         k: v
         for k, v in os.environ.items()
@@ -134,6 +152,7 @@ def connect(profile, role, pin, cancel):
             "LOCALAPPDATA",
             "APPDATA",
             "BISIM_OBSERVER_IMAGE",
+            "BISIM_REPO_ISOLATION",
         )
     }
     with tempfile.TemporaryDirectory() as cwd:
@@ -212,7 +231,8 @@ def describe(wire, info):
     require(
         "driver/v1" in caps["protocols"]
         and caps["reset"] == "fresh"
-        and caps["isolation"] == "runsc",
+        and caps["isolation"] in ("desktop", "runsc")
+        and caps["isolation"] == os.getenv("BISIM_REPO_ISOLATION", "runsc"),
         "isolation_unavailable",
     )
     require(
@@ -239,8 +259,11 @@ def doctor(result):
                 }
             )
             with connect(profile, role, result["pins"][side] or "0" * 64, lambda: False) as wire:
+                env = result["profile"][side]
+                if any(r["kind"] == "postgres" for r in env["readers"]):
+                    env = {**env, "readers": []}
                 result["worker"][side] = describe(
-                    wire, {"profile": profile[side], "path": "", "channels": channels}
+                    wire, {"profile": env, "path": "", "channels": channels}
                 )
     except (ValueError, OSError, KeyError, TypeError) as exc:
         result.update(
@@ -254,6 +277,8 @@ def doctor(result):
                 reason="runsc_required",
                 next="Select a reviewed Linux worker with the runsc runtime.",
             )
+        elif isinstance(exc, Denied):
+            result["reason"] = str(exc)
         return result, 2
     result.update(reason="worker_ready", next="Review the operation scope.")
     return result, 0
@@ -274,7 +299,7 @@ def bind(binding, values):
     return replace(binding)
 
 
-def observe(profile, path, role, case, *, cancel, **kwargs):
+def observe(profile, path, role, case, *, cancel, imported=None, **kwargs):
     from .repo_evaluate import pointer
 
     side = "source" if role in ("R1", "R2") else "target"
@@ -292,7 +317,17 @@ def observe(profile, path, role, case, *, cancel, **kwargs):
         "channels": sorted({step[side]["channel"] for step in case["steps"]}),
     }
     result = {"generation": None, "reset": None, "artifact": None, "facts": {}, "gaps": []}
-    with connect(profile, role, pin, cancel) as wire:
+    with ExitStack() as stack:
+        cut = None
+        if any(r["kind"] == "postgres" for r in env["readers"]):
+            from .repo_database import generation, journal
+
+            job = uid()
+            peer, cut = stack.enter_context(generation(job, role, env["readers"], imported))
+            info.update(database=peer, profile={**env, "readers": []})
+            wire = stack.enter_context(connect(profile, role, pin, cancel, job=job))
+        else:
+            wire = stack.enter_context(connect(profile, role, pin, cancel))
         result["generation"] = wire.base["generation"]
         describe(wire, info)
         wire.call("provision", info)
@@ -303,6 +338,10 @@ def observe(profile, path, role, case, *, cancel, **kwargs):
             if action == "reset":
                 result["reset"] = digest([wire.base, receipt, case["id"]])
         before = wire.call("observe_before")["observed_refs"]
+        if cut:
+            before = cut.read()
+        if before.pop("__split_cut__", False):
+            result["gaps"].append("inconsistent_cut")
         captures = {}
         try:
             for step in case["steps"]:
@@ -312,11 +351,17 @@ def observe(profile, path, role, case, *, cancel, **kwargs):
                 row["response"] = wire.call("invoke", bind(step[side], captures))["observed_refs"]
                 row["event"] = wire.call("await_completion")["observed_refs"]
                 before = row["commit"] = wire.call("observe_after")["observed_refs"]
+                if cut:
+                    before = row["commit"] = cut.read()
+                if before.pop("__split_cut__", False):
+                    result["gaps"].append("inconsistent_cut")
                 for name, location in step["capture"].items():
                     value = pointer(row["response"], location)
                     require(type(value) in (int, str) and name not in captures, "invalid_capture")
                     captures[name] = value
             wire.call("collect")
+            if cut:
+                result["journal"] = journal(cut)
         except (ValueError, OSError, KeyError, TypeError, IndexError) as exc:
             result["gaps"].append(str(exc) if isinstance(exc, Denied) else "observation_failed")
     require(tree_digest(path) == pin, "tree_changed")

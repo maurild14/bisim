@@ -72,6 +72,7 @@ def check_docs() -> None:
             "scripts/*",
             "tests/*",
             "tests/clients/package*.json",
+            "tests/rewrite-images/*/Dockerfile",
             "bisim/*.py",
             "bisim/schemas/*.json",
             "runtime/*",

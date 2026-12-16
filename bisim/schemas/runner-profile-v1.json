@@ -135,6 +135,7 @@
           "type": "array"
         },
         "file": {
+          "default": "",
           "maxLength": 65536,
           "title": "File",
           "type": "string"
@@ -156,7 +157,10 @@
           "type": "array"
         },
         "kind": {
-          "const": "sqlite",
+          "enum": [
+            "sqlite",
+            "postgres"
+          ],
           "title": "Kind",
           "type": "string"
         },
@@ -181,7 +185,6 @@
       "required": [
         "id",
         "kind",
-        "file",
         "table",
         "columns",
         "order"

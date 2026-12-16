@@ -1,4 +1,4 @@
-"""Bisim driver/v1 for an operator-reviewed runsc Docker worker. Private stdio only."""
+"""Bisim driver/v1 for reviewed Linux workers. Private stdio only."""
 
 import hashlib
 import json
@@ -138,6 +138,27 @@ def _job(value):
     return "org.bisim.repository=" + value
 
 
+def runtime(info):
+    policy = os.getenv("BISIM_REPO_ISOLATION", "runsc")
+    if policy == "desktop":
+        require(
+            info.get("OperatingSystem") == "Docker Desktop"
+            and info["OSType"] == "linux"
+            and "runc" in info["Runtimes"]
+            and str(info.get("CgroupVersion")) == "2"
+            and "name=seccomp,profile=builtin" in info.get("SecurityOptions", [])
+            and info.get("MemoryLimit")
+            and info.get("PidsLimit"),
+            "desktop_isolation_required",
+        )
+        return "runc"
+    require(
+        policy == "runsc" and info["OSType"] == "linux" and "runsc" in info["Runtimes"],
+        "runsc_required",
+    )
+    return "runsc"
+
+
 def reclaim(job):
     """Only delete resources created by this protocol for the supplied lease."""
     label = _job(job)
@@ -190,6 +211,14 @@ if mode=="probe":
     check(os.getuid()==10001 and not Path("/var/run/docker.sock").exists())
     check({p.name for p in Path("/sys/class/net").iterdir()}=={"lo"})
     check(not os.access("/",os.W_OK))
+    if json.load(data).get("desktop"):
+        status=dict(line.split(":",1) for line in Path("/proc/self/status").read_text().splitlines() if ":" in line)
+        check(int(status["Seccomp"])==2 and int(status["NoNewPrivs"])==1 and int(status["CapEff"],16)==0)
+        cg=Path("/sys/fs/cgroup")
+        check(int((cg/"memory.max").read_text())<=4*1024**3)
+        check(int((cg/"pids.max").read_text())<=256)
+        quota,period=map(int,(cg/"cpu.max").read_text().split())
+        check(quota<=2*period)
     output({"ready":True})
 elif mode=="stage":
     for line in iter(data.readline,b""):
@@ -238,11 +267,13 @@ elif mode=="sqlite":
         check(re.fullmatch("[A-Za-z_][A-Za-z0-9_]{0,62}",value))
         return '"'+value+'"'
     result={}
-    for reader in json.load(data):
-        p=path(reader["file"])
-        check(p.is_file() and p.stat().st_size<=64*1024*1024)
-        with closing(sqlite3.connect(p.as_uri()+"?mode=ro",uri=True,timeout=2)) as db:
-            db.executescript("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; BEGIN;")
+    readers=json.load(data)
+    check(len({r["file"] for r in readers})==1)
+    p=path(readers[0]["file"])
+    check(p.is_file() and p.stat().st_size<=64*1024*1024)
+    with closing(sqlite3.connect(p.as_uri()+"?mode=ro",uri=True,timeout=2)) as db:
+        db.executescript("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON; BEGIN;")
+        for reader in readers:
             table=reader["table"]
             check(any(n==table and k=="table" for _,n,k,*_ in db.execute("PRAGMA table_list")))
             cols=reader["columns"]
@@ -285,7 +316,7 @@ elif mode in ("browser","probe_browser"):
             check(spec["path"].startswith("/") and not spec["path"].startswith("//"))
             actions=spec["body"]
             check(type(actions) is list and 1<=len(actions)<=32)
-            context=browser.new_context(accept_downloads=False,service_workers="block")
+            context=browser.new_context(accept_downloads=False,service_workers="block",extra_http_headers=spec.get("headers",{}))
             context.route("**/*", lambda route: route.continue_() if
                           route.request.url.startswith(origin) else route.abort())
             context.set_default_timeout(5000)
@@ -297,8 +328,11 @@ elif mode in ("browser","probe_browser"):
                     check(page.go_back() is not None)
                     continue
                 check(action["action"] in ("fill","click","read"))
-                check(set(action)<=set(("action","role","name","handle","value")))
-                if "handle" in action:
+                check(set(action)<=set(("action","role","name","handle","label","value")))
+                if "label" in action:
+                    check(not {"handle","role","name"}.intersection(action))
+                    item=page.get_by_label(action["label"],exact=True)
+                elif "handle" in action:
                     check("role" not in action and "name" not in action)
                     item=page.get_by_test_id(action["handle"])
                 else:
@@ -330,10 +364,12 @@ elif mode in ("http","ready"):
                     break
             else:
                 result=dict(status=reply.status,headers=pairs([(k.lower(),v) for k,v in reply.getheaders()]))
-                if raw:
+                if raw and "json" in reply.getheader("Content-Type","").lower():
                     result["body"]=json.loads(raw.decode(),object_pairs_hook=pairs,
                         parse_float=lambda x: {"decimal":x},
                         parse_int=lambda x: int(x) if abs(int(x))<2**53 else {"bigint":x})
+                elif raw:
+                    result["body"]=raw.decode()
                 output(result)
                 break
         except (OSError,http.client.HTTPException):
@@ -392,6 +428,7 @@ class Worker:
         self.label = None
         self.event = None
         self.before = {}
+        self.observers = {}
 
     def _run(self, *args, data=b"", allow_exit=False):
         remaining = (self.deadline - int(time.time() * 1000)) / 1000
@@ -419,7 +456,7 @@ class Worker:
         name = _name()
         args = [
             "run",
-            "--runtime=runsc",
+            "--runtime=" + self.runtime,
             "--pull=never",
             "--read-only",
             "--cap-drop=ALL",
@@ -464,6 +501,30 @@ class Worker:
         return name if detach else result
 
     def _observe(self, mode, payload, **options):
+        if self.server and mode in ("http", "ready", "sqlite"):
+            # Reuse only the trusted observer within this one generation. The
+            # HTTP observer has no volume. SQLite sees a read-only mount.
+            key = "reader" if mode == "sqlite" else "client"
+            if key not in self.observers:
+                self.observers[key] = self._container(
+                    ["python3", "-I", "-c", "import time;time.sleep(1800)"],
+                    helper=True,
+                    detach=True,
+                    **options,
+                )
+            _, raw, _ = self._run(
+                "exec",
+                "-i",
+                self.observers[key],
+                "python3",
+                "-I",
+                "-c",
+                _HELPER,
+                mode,
+                str(self.port),
+                data=pack(payload),
+            )
+            return parse(raw)
         _, raw, _ = self._container(
             ["python3", "-I", "-c", _HELPER, mode, str(self.port)],
             helper=True,
@@ -475,7 +536,7 @@ class Worker:
     def _describe(self, params):
         self.host = _host()
         info = parse(self._run("info", "--format", "{{json .}}")[1])
-        require(info["OSType"] == "linux" and "runsc" in info["Runtimes"], "runsc_required")
+        self.runtime = runtime(info)
         self.profile = params["profile"]
         self.observer = os.getenv("BISIM_OBSERVER_IMAGE", "")
         self.path = Path(params["path"])
@@ -483,6 +544,21 @@ class Worker:
             not params["path"] or (self.path.is_absolute() and self.path.resolve() == self.path)
         )
         self.channels = set(params["channels"])
+        self.peer = params.get("database")
+        if self.peer is not None:
+            require(
+                self.bound[-2] in ("T", "M")
+                and self.peer["name"] == "bisim-pg-" + self.job
+                and re.fullmatch(
+                    r"postgresql://app:[0-9a-f]{48}@127\.0\.0\.1:5432/trial_[0-9a-f]{16}\?sslmode=disable",
+                    self.peer["dsn"],
+                ),
+                "database_required",
+            )
+            self.profile = {
+                **self.profile,
+                "env": {**self.profile["env"], "DATABASE_URL": self.peer["dsn"]},
+            }
         require(self.channels <= set(CAPABILITIES["channels"]), "unsupported_channel")
         require(all(r["kind"] == "sqlite" for r in self.profile["readers"]), "unsupported_effect")
         if self.channels & {"http", "browser"}:
@@ -496,7 +572,11 @@ class Worker:
                 cfg["Id"] == image and cfg["Os"] == "linux" and not cfg["Config"].get("Volumes"),
                 "unsafe_image",
             )
-        require(self._observe("probe", {}, mount=None, cwd="/") == {"ready": True}, "probe_failed")
+        require(
+            self._observe("probe", {"desktop": self.runtime == "runc"}, mount=None, cwd="/")
+            == {"ready": True},
+            "probe_failed",
+        )
         if "browser" in self.channels:
             require(
                 self._observe("probe_browser", {}, mount=None, cwd="/") == {"ready": True},
@@ -579,7 +659,11 @@ class Worker:
             return self._observe("artifact", {}, mount="ro", cwd="/work")
         elif action == "start" and self.profile["start"]:
             command = [s.replace("{port}", str(self.port)) for s in self.profile["start"]]
-            self.server = self._container(command, detach=True)
+            self.server = self._container(
+                command,
+                detach=True,
+                network="container:" + self.peer["name"] if self.peer else "none",
+            )
         elif action == "ready" and self.server:
             self._observe(
                 "ready",
@@ -593,12 +677,21 @@ class Worker:
                 self._container(command)
         elif action in ("observe_before", "observe_after") and self.profile["readers"]:
             self.before = {}
+            by_file = {}
             for reader in self.profile["readers"]:
+                by_file.setdefault(reader["file"], []).append(reader)
+            for readers in by_file.values():
                 try:
-                    self.before.update(self._observe("sqlite", [reader], mount="ro"))
+                    self.before.update(self._observe("sqlite", readers, mount="ro"))
                 except Gap:
-                    # A missing reader remains absent. Preserve all other observations.
-                    continue
+                    # Salvage independent evidence but never certify a split cut.
+                    if len(readers) > 1:
+                        for reader in readers:
+                            try:
+                                self.before.update(self._observe("sqlite", [reader], mount="ro"))
+                            except Gap:
+                                pass
+                        self.before["__split_cut__"] = True
             return self.before
         elif action == "invoke":
             return self._invoke(params)
@@ -629,7 +722,13 @@ class Worker:
 
     def respond(self, request):
         reply = {k: request.get(k) for k in ENVELOPE}
-        reply.update(status="gap", capabilities=CAPABILITIES, receipt="", observed_refs={}, gaps=[])
+        reply.update(
+            status="gap",
+            capabilities={**CAPABILITIES, "isolation": os.getenv("BISIM_REPO_ISOLATION", "runsc")},
+            receipt="",
+            observed_refs={},
+            gaps=[],
+        )
         try:
             require(
                 request.keys() == set(ENVELOPE) | {"input"} and request["protocol"] == "driver/v1"

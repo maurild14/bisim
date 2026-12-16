@@ -63,6 +63,24 @@
       "default": null,
       "title": "Generation"
     },
+    "journal": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Journal"
+    },
     "reset": {
       "anyOf": [
         {

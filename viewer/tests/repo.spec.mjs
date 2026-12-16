@@ -13,11 +13,17 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 def observed(profile,path,role,case,**kwargs):
-    value=case["steps"][0]["source"]["argv"][0]
+    binding=case["steps"][0]["target" if role=="T" else "source"]
+    value=(binding["argv"] or [""])[0]
+    if role=="R2" and value=="unstable":
+        value="changed"
     if role=="T" and value=="bad":
         value="different"
+    response={"stdout":value,"stderr":"","exit":0}
+    if binding["channel"]=="browser":
+        response={"status":200,"body":[step["name"] for step in binding["body"] if step["action"]=="read"]}
     return dict(generation=secrets.token_hex(16), reset=secrets.token_hex(16),
-        artifact="1"*64, facts={"action":{"response":{"stdout":value}}},gaps=[])
+        artifact="1"*64, facts={"action":{"response":response}},gaps=[])
 
 with TemporaryDirectory() as home:
     root = Path(home).resolve()
@@ -163,6 +169,125 @@ async function approve(page, migrate = false) {
   }
 }
 
+async function guided(page, migrate = false) {
+  if (migrate) {
+    await page.getByRole("tab", { name: "Migrate" }).click();
+    await page.getByLabel("Target language").fill("python");
+  }
+  await button(page, "Choose source folder").click();
+  if (!migrate) await button(page, "Choose target folder").click();
+  await button(
+    page,
+    migrate ? "Inspect source" : "Inspect repositories",
+  ).click();
+  await button(page, "Discover behavior").click();
+  await button(page, "Edit profile").click();
+  await page.getByLabel("Reviewed driver SHA-256").fill("2".repeat(64));
+  for (const side of ["Source", "Target"]) {
+    await page.getByLabel(side + " image ID").fill("sha256:" + "1".repeat(64));
+    await page.getByLabel(side + " invocation").fill("python3\nmain.py");
+  }
+  await button(page, "Import profile").click();
+  await button(page, "Edit scope").click();
+}
+async function runGuided(page) {
+  await button(page, "Import plan").click();
+  for (const step of [
+    "Capture source",
+    "Approve scope",
+    "Run approved scope",
+  ]) {
+    await button(page, step).click();
+    await button(
+      page.getByRole("dialog"),
+      step === "Run approved scope" ? "Run scope" : step,
+    ).click();
+  }
+}
+async function addCommand(page) {
+  await button(page, "Add operation").click();
+  for (const value of ["control", "bad", "private-example"]) {
+    const i = ["control", "bad", "private-example"].indexOf(value);
+    const row = page.locator(".repo-checks details").nth(i);
+    await row.locator("summary").click();
+    await row.getByLabel("Source arguments").fill(value);
+    await row.getByLabel("Expected stdout").fill(value);
+  }
+}
+test("Guided compare runs inputs and strict rules without editing JSON", async ({
+  page,
+}) => {
+  await guided(page);
+  await addCommand(page);
+  await page.setViewportSize({ width: 360, height: 760 });
+  await accessible(page);
+  await runGuided(page);
+  await expect(page.getByRole("heading", { name: "Regression" })).toBeVisible();
+  await expect(page.getByText('"different"', { exact: true })).toBeVisible();
+});
+test("Guided browser actions become executable checks", async ({ page }) => {
+  await guided(page);
+  await page
+    .getByRole("combobox", { name: "Interface", exact: true })
+    .selectOption("browser");
+  await button(page, "Add operation").click();
+  for (let i = 0; i < 3; i++) {
+    const row = page.locator(".repo-checks details").nth(i);
+    await row.locator("summary").click();
+    await row.getByLabel("Source path").fill("/view/" + i);
+    await row.getByLabel("Accessible name").fill("Page " + i);
+    await row.getByLabel("Expected first read").fill("Page " + i);
+  }
+  await runGuided(page);
+  await expect(
+    page.getByRole("heading", { name: "Selected checks passed" }),
+  ).toBeVisible();
+});
+test("A stable source can suggest a correction, but an unstable source never can", async ({
+  page,
+}) => {
+  await guided(page);
+  await addCommand(page);
+  await page.getByLabel("Expected stdout").first().fill("unknown");
+  async function capture() {
+    await button(page, "Import plan").click();
+    await button(page, "Capture source").click();
+    await button(page.getByRole("dialog"), "Capture source").click();
+    await expect(
+      page.getByRole("heading", { name: "Source checks incomplete" }),
+    ).toBeVisible();
+    await expect(button(page, "Approve scope")).toHaveCount(0);
+  }
+  await capture();
+  await button(page, "Review observed expectations").click();
+  await page.locator(".repo-checks details summary").first().click();
+  await expect(page.getByLabel("Expected stdout").first()).toHaveValue(
+    "control",
+  );
+  await page.getByLabel("Source arguments").first().fill("unstable");
+  await capture();
+  await expect(button(page, "Review observed expectations")).toHaveCount(0);
+});
+test("Guided migration previews scoped context and withholds challenge inputs", async ({
+  page,
+}) => {
+  await guided(page, true);
+  await addCommand(page);
+  const files = page.getByLabel("Allowed files");
+  await expect(files).toHaveValue(/pyproject.toml/);
+  await files.fill("program.py\nREADME.md");
+  await button(page, "Append public CLI examples").click();
+  const context = page.getByLabel("Author instructions");
+  await expect(context).toHaveValue(/control/);
+  await expect(context).not.toHaveValue(/private-example/);
+  await runGuided(page);
+  await expect(
+    page.getByRole("heading", { name: "cli · authorized" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("program.py, README.md", { exact: true }),
+  ).toBeVisible();
+});
 test("Frozen case fails, reproduces on a new run and stays out of acceptance", async ({
   page,
 }) => {
@@ -253,13 +378,12 @@ async function accessible(page) {
   ).toBe(true);
 }
 
-test("Data-only rehearsal requires an exact preview and keeps the application unverified", async ({
-  page,
-}) => {
+async function rehearse(page, mode) {
   await page.getByRole("tab", { name: "Migrate" }).click();
   await button(page, "Choose source folder").click();
   await page.getByText("Runtime and data").click();
-  await page.getByLabel("Data mode").selectOption("only");
+  await page.getByLabel("Data mode").selectOption(mode);
+  if (mode === "move") await page.getByLabel("Target language").fill("python");
   await button(page, "Inspect source").click();
   await button(page, "Rehearse transfer").click();
   await button(page, "Choose database").click();
@@ -296,6 +420,32 @@ test("Data-only rehearsal requires an exact preview and keeps the application un
     page.getByRole("heading", { name: "Transfer · pass" }),
   ).toBeVisible();
   await expect(page.getByText("Application behavior unverified")).toBeVisible();
+}
+test("Data-only rehearsal requires an exact preview and keeps the application unverified", async ({
+  page,
+}) => {
+  await rehearse(page, "only");
+});
+test("Move can continue into application review after transfer", async ({
+  page,
+}) => {
+  await rehearse(page, "move");
+  await page.reload();
+  await expect(button(page, "Edit profile")).toBeVisible();
+  await approve(page, true);
+  await expect(
+    page.getByRole("heading", { name: "cli · authorized" }),
+  ).toBeVisible();
+  await expect(button(page, "Rehearse transfer")).toHaveCount(0);
+});
+test("Compare can rehearse a transfer without an author", async ({ page }) => {
+  for (const side of ["source", "target"])
+    await button(page, "Choose " + side + " folder").click();
+  await page.getByLabel(/seeded and migrated PostgreSQL/).check();
+  await button(page, "Inspect repositories").click();
+  await expect(button(page, "Rehearse transfer")).toBeVisible();
+  await page.reload();
+  await expect(button(page, "Rehearse transfer")).toBeVisible();
 });
 test("Compare uses native handles and reopens an inspected draft", async ({
   page,

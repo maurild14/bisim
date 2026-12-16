@@ -296,6 +296,24 @@
           "title": "Capture",
           "type": "object"
         },
+        "changes": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 65536,
+                "pattern": "^[a-z][a-z0-9_]{0,29}\\.(INSERT|UPDATE|DELETE)$",
+                "type": "string"
+              },
+              "maxItems": 60,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Changes"
+        },
         "id": {
           "maxLength": 65536,
           "pattern": "^[a-z][a-z0-9_.-]{0,63}$",

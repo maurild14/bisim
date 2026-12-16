@@ -4,6 +4,7 @@ import json
 import os
 import re
 import shutil
+from concurrent.futures import ThreadPoolExecutor
 from functools import wraps
 from pathlib import Path
 
@@ -15,6 +16,7 @@ SIDES = ("source", "target")
 
 def open_workspace(args):
     require(args.get("target") or args["mode"] == "migrate", "target_required")
+    require(args["mode"] == "migrate" or args["data"] != "only", "application_required")
     require(
         args["mode"] == "compare" or args.get("language") or args["data"] == "only",
         "language_required",
@@ -98,6 +100,11 @@ def summary(ws, page=None):
         next=ws.get("next", "Discover behavior or import a reviewed profile."),
     )
     gaps = []
+    result["execution"] = {"isolation": os.getenv("BISIM_REPO_ISOLATION", "runsc"), "model": None}
+    if ws.get("plan", {}).get("client") == "codex":
+        from .repo_codex import model_name
+
+        result["execution"]["model"] = model_name() or "interactive"
     if ws["mode"] == "migrate" and ws.get("discovered") and not ws.get("plan"):
         from .repo_profile import work_order
 
@@ -131,6 +138,7 @@ def summary(ws, page=None):
         "fix",
         "deadline",
         "review_diff",
+        "author_error",
     ):
         if key in ws:
             result[key] = ws[key]
@@ -213,6 +221,25 @@ def execute(args):
     paths = trees(store, ws)
     if action == "transfer":
         return transfer(store, ws, args)
+    if action == "recovery":
+        from .repo_transfer import recovery_kit
+
+        require(args.get("confirm"), "confirm_synthetic_data_export")
+        material = ws.get("imported")
+        require(
+            material
+            and material["result"] == digest(ws["transfer"])
+            and ws["transfer"]["verdict"] == "pass",
+            "verified_transfer_required",
+        )
+        dest = destination(store, ws, args["out"])
+        if ws.get("delivery"):
+            exported = store.read(ws["delivery"]["id"])
+            require(not dest.is_relative_to(Path(exported["path"])), "protected_destination")
+        with store.transaction() as tx:
+            tx.save(ws, "recovery", destination="private_directory")
+            receipt = recovery_kit(dest, material, ws["transfer"])
+        return receipt, 0
     if action in ("discover", "plan", "profile", "approve"):
         from .repo_profile import prepare
 
@@ -313,7 +340,9 @@ def transfer(store, ws, args):
     from . import repo_transfer
 
     require(
-        ws["mode"] == "migrate" and ws["target"]["data"] in ("move", "only"), "data_scope_required"
+        ws["target"]["data"] == "move"
+        or (ws["mode"] == "migrate" and ws["target"]["data"] == "only"),
+        "data_scope_required",
     )
     db, plan = Path(args["source"]), args["document"]
     preview = repo_transfer.preview(db, plan)
@@ -326,15 +355,34 @@ def transfer(store, ws, args):
             "next": "Review the synthetic mapping and confirm this digest.",
         }, 0
     require(commitment == args["digest"], "stale_transfer")
+    moving = ws["target"]["data"] == "move"
+    if moving:
+        require(
+            not ws.get("task") and not ws.get("grant") and not ws.get("candidate"), "active_scope"
+        )
     if not reserve(store, ws, "transfer"):
         return summary(ws), 0
     result = repo_transfer.verify(db, plan, confirm=True, digest=preview["digest"])
+    if moving:
+        for field in ("imported", "baseline", "grant", "digest", "deadline"):
+            ws.pop(field, None)
+        if result["verdict"] == "pass" and plan["target"] == "postgres":
+            with repo_transfer._source(db, plan) as (_, rows, proof):
+                require(proof == preview, "stale_transfer")
+                ws["imported"] = {
+                    "plan": plan,
+                    "rows": rows,
+                    "proof": proof,
+                    "result": digest(result),
+                }
     ws.update(
         transfer=result,
-        state="review",
+        state="draft" if moving else "review",
         lease=None,
         reason="application_unverified",
-        next="Review recovery and remaining application obligations.",
+        next="Capture source operations and review both target generations."
+        if moving
+        else "Review recovery and remaining application obligations.",
     )
     with store.transaction() as tx:
         tx.save(ws, "transfer_result", "worker")
@@ -365,6 +413,13 @@ def run(store, ws, args, paths, *, parent=None, delivery=None):
     capture = args["action"] == "capture"
     only = args.get("case")
     plan = ws["plan"]
+    combined = bool(
+        ws["target"]["data"] == "move"
+        and ws.get("imported")
+        and ws["imported"]["result"] == digest(ws.get("transfer"))
+        and ws["transfer"]["verdict"] == "pass"
+        and any(r["kind"] == "postgres" for r in ws["profile"]["target"]["readers"])
+    )
     cases = [
         (op["id"], case)
         for op in plan["operations"]
@@ -382,6 +437,7 @@ def run(store, ws, args, paths, *, parent=None, delivery=None):
                 outcome = schedule(store, ws, args)
                 if outcome:
                     return outcome
+                paths = trees(store, ws)
         require("target" in paths, "missing_candidate")
     elif ws.get("baseline") and ws["state"] == "draft":
         return summary(ws), 0
@@ -407,25 +463,38 @@ def run(store, ws, args, paths, *, parent=None, delivery=None):
     def cancelled():
         return store.read(ws["id"]).get("lease") != lease or time.time() >= deadline
 
+    def observation(role, case):
+        if cancelled():
+            return {"gaps": ["cancelled"]}
+        path = paths["target" if role in ("T", "M") else "source"]
+        identity = {"schema": "observation/v3", "run": run_id, "side": role, "case": case["id"]}
+        try:
+            options = {"imported": ws["imported"]} if combined and role in ("T", "M") else {}
+            reading = repo_driver.observe(
+                ws["profile"], path, role, case, cancel=cancelled, **options
+            )
+            return Observation.model_validate({**reading, **identity}).export()
+        except (ValueError, TypeError, KeyError, OSError, RecursionError) as exc:
+            return {
+                **identity,
+                "gaps": [str(exc) if isinstance(exc, Denied) else "worker_unavailable"],
+            }
+
     for operation, case in cases:
         readings = evidence[case["id"]] = {}
-        for role in ("R1", "R2") if capture else ("R1", "R2", "T"):
-            if cancelled():
-                if time.time() >= deadline:
-                    return expire(store, ws)
-                return summary(store.read(ws["id"])), 5
-            path = paths["target" if role == "T" else "source"]
-            identity = {"schema": "observation/v3", "run": run_id, "side": role, "case": case["id"]}
-            try:
-                reading = repo_driver.observe(ws["profile"], path, role, case, cancel=cancelled)
+        roles = ["R1", "R2"] if capture else ["R1", "R2", "T"]
+        if combined and not capture:
+            roles.append("M")
+        # Only independent disposable generations can overlap. Authorization,
+        # evidence accounting and workspace writes remain serialized.
+        with ThreadPoolExecutor(
+            max_workers=2 if os.getenv("BISIM_REPO_WORKERS") == "2" else 1
+        ) as pool:
+            for role, reading in zip(
+                roles, pool.map(observation, roles, [case] * len(roles)), strict=True
+            ):
                 used += len(json.dumps(reading).encode())
-                require(used <= 750000, "evidence_budget")
-                readings[role] = Observation.model_validate({**reading, **identity}).export()
-            except (ValueError, TypeError, KeyError, OSError, RecursionError) as exc:
-                readings[role] = {
-                    **identity,
-                    "gaps": [str(exc) if isinstance(exc, Denied) else "worker_unavailable"],
-                }
+                readings[role] = reading if used <= 750000 else {"gaps": ["evidence_budget"]}
         if cancelled():
             if time.time() >= deadline:
                 return expire(store, ws)
@@ -433,9 +502,11 @@ def run(store, ws, args, paths, *, parent=None, delivery=None):
         ws["progress"] = {"operation": operation, "completed": len(evidence), "total": len(cases)}
         with store.transaction() as tx:
             tx.save(ws, "case", "worker")
-    evaluation = repo_evaluate.evaluate(plan, evidence, capture=capture, only=only)
+    evaluation = repo_evaluate.evaluate(
+        plan, evidence, capture=capture, only=only, combined=combined
+    )
     reduction = None
-    if args.get("reduce") and only and evaluation["first_difference"]:
+    if args.get("reduce") and only and evaluation["first_difference"] and not combined:
 
         def reproduce(trimmed):
             observations = {}
@@ -502,7 +573,7 @@ def run(store, ws, args, paths, *, parent=None, delivery=None):
         inventory_gaps=summary(ws)["coverage"]["inventory_gaps"],
         exclusions=plan["exclusions"],
     )
-    if ws["target"]["data"] != "retain":
+    if ws["target"]["data"] != "retain" and not combined:
         coverage["gaps"].append({"reason": "combined_generation_unverified"})
         coverage["complete"] = False
         if evaluation["verdict"] == "pass":
@@ -601,6 +672,16 @@ def redacted(item):
     return report
 
 
+def destination(store, ws, path):
+    dest = new_output(path)
+    require(
+        not dest.is_relative_to(store.root.parent)
+        and not any(dest.is_relative_to(Path(root)) for root in ws["origins"]),
+        "protected_destination",
+    )
+    return dest
+
+
 def result_action(store, ws, item, args):
     from .repo_profile import commitment
 
@@ -696,7 +777,7 @@ def result_action(store, ws, item, args):
     )
     from .repo_evaluate import evaluate
 
-    checked = evaluate(ws["plan"], item["private"])
+    checked = evaluate(ws["plan"], item["private"], combined=ws["target"]["data"] == "move")
     require(
         checked["verdict"] == "pass"
         and checked["checks"] == item["checks"]
@@ -713,12 +794,7 @@ def result_action(store, ws, item, args):
         action == "export" and ws["state"] == "accepted" and ws.get("accepted") == item["digest"],
         "acceptance_required",
     )
-    dest = new_output(args["out"])
-    require(
-        not dest.is_relative_to(store.root.parent)
-        and not any(dest.is_relative_to(Path(root)) for root in ws["origins"]),
-        "protected_destination",
-    )
+    dest = destination(store, ws, args["out"])
     delivery = {
         "schema": "delivery/v1",
         "id": uid(),
@@ -735,7 +811,7 @@ def result_action(store, ws, item, args):
             "release": ws["profile"]["release"],
             "observer": os.getenv("BISIM_OBSERVER_IMAGE"),
             "platform": "linux",
-            "isolation": "runsc",
+            "isolation": os.getenv("BISIM_REPO_ISOLATION", "runsc"),
             "reset": "fresh",
         },
         "notices": sorted({n for info in ws["inputs"].values() for n in info.get("notices", [])}),

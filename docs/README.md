@@ -10,9 +10,11 @@ Version 0.4 makes each side's lifecycle, actions, and data readers explicit. It 
 
 ## Repository migration
 
-[Install and use Compare and Migrate](engineering/repositories.md) · [Inspect the G01–G15 results](product/repository-results.md)
+[Install and use Compare and Migrate](engineering/repositories.md) · [Set up checks in the viewer](engineering/guided.md) · [Inspect the G01–G15 results](product/repository-results.md)
 
 For local repository rehearsals, [configure a reviewed Linux worker](engineering/repository-driver.md) and [check an offline SQLite transfer](engineering/repo-transfer.md).
+
+Reproduce [CLI and HTTP comparisons](engineering/pairs.md), [stateful browser and persistence checks](engineering/stateful-rehearsal.md) or [a subscription-backed rewrite](engineering/rewrite-trials.md).
 
 **Implementation brief** · [PRD 0.6 · Compare and Migrate](product/repository-migration-prd.md) defines the five phases and their external qualification criteria.
 

@@ -75,6 +75,29 @@ class TransferTests(unittest.TestCase):
             """)
         self.original = self.source.read_bytes()
 
+    def test_private_kit_rebuilds_renamed_columns_and_requires_fresh_review(self):
+        spec = plan()
+        with repo_transfer._source(self.source, spec) as (_, rows, proof):
+            material = {"plan": spec, "rows": rows, "proof": proof}
+        result = repo_transfer.verify(self.source, spec, confirm=True, digest=proof["digest"])
+        dest = self.source.parent / "recovery"
+        receipt = repo_transfer.recovery_kit(dest, material, result)
+        self.assertNotIn("private", json.dumps(receipt))
+        self.assertEqual(receipt["boundary"], proof["boundary"])
+        self.assertNotEqual(receipt["preview"], receipt["original"])
+        replay = repo_transfer.verify(
+            dest / "seed.db",
+            json.loads((dest / "transfer.json").read_text(encoding="utf-8")),
+            confirm=True,
+            digest=receipt["preview"],
+        )
+        self.assertEqual(replay["verdict"], "pass")
+        with self.assertRaises(FileExistsError):
+            repo_transfer.recovery_kit(dest, material, result)
+        rows[0][0]["label"] = "edited"
+        with self.assertRaisesRegex(ValueError, "transfer_drift"):
+            repo_transfer.recovery_kit(dest.parent / "changed", material, result)
+
     def execute(self, spec):
         review = repo_transfer.preview(self.source, spec)
         result = repo_transfer.verify(self.source, spec, confirm=True, digest=review["digest"])

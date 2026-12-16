@@ -1,6 +1,8 @@
 # Reviewed local Linux driver
 
-The [standalone driver](../../scripts/repository_driver.py) implements `driver/v1` over a private, bounded stdin and stdout channel. It requires a dedicated disposable Linux worker with a locally reviewed Docker engine and a separately reviewed `runsc` runtime. Windows may control such a Linux worker through a local Docker named pipe. The runtime name and successful probes do not establish independent isolation or workload compatibility. A plain Docker installation cannot execute a repository through this adapter.
+The [standalone driver](../../scripts/repository_driver.py) implements `driver/v1` over a private, bounded stdin and stdout channel. The default requires a reviewed Docker engine with a separate `runsc` runtime. Windows may control the Linux worker through a local Docker named pipe. Use dedicated disposable infrastructure for unfamiliar code.
+
+For reviewed workloads only, the [local launcher](../../scripts/workbench.py) supports explicit `--desktop` on Docker Desktop. This opts into the shared Linux VM kernel. It checks the local engine and isolation capabilities. This offers less isolation than gVisor. Keep sensitive workloads off this engine. No automatic downgrade occurs. See the [signed-in walkthrough](rewrite-trials.md) for examples. The worker count defaults to one and can be raised to two for independent jobs.
 
 ## Install outside the imported trees
 
@@ -24,7 +26,9 @@ Every container requests the reviewed runtime with a non-root user, read-only ro
 | `browser` | Supply an initial path and a `body` array of up to 32 actions. For `click`, `fill` or `read`, choose an exact accessible `role` and `name` or a test ID in `handle`. Supply `value` for fill. A `back` action takes no locator. The observer returns initial navigation status and a body array of read text. Each binding starts a fresh context. Group dependent actions in one binding. |
 | `event` | Invoke a local command and identify the expected SQLite sink through `body` with `reader`, positive `minimum` additional rows and `timeout_ms` up to 25000. Compare the actual ordered observations in an event rule. A count increase alone cannot establish the effect. |
 
-Readers use `kind` set to `sqlite`, `id`, relative `file`, `table`, `columns` and `order` selected from those columns. An independent observer mounts the data read-only, opens a query-only transaction with trusted schema disabled and projects arrays under the reader ID. Use total ordering, owner-aware fields and a nonempty control. An unreadable store or invalid projection provides no matching fact. This profile supports a consistent snapshot per individual read. It cannot prove a shared cutoff across stores, a global transaction history, or the absence of transient changes from a final snapshot.
+SQLite readers use `kind` set to `sqlite`, `id`, relative `file`, `table`, `columns` and `order` selected from those columns. An independent observer mounts the data read-only and groups projections of the same file under one query-only transaction with trusted schema disabled. Use total ordering, owner-aware fields and a nonempty control. An unreadable store or invalid projection provides no matching fact. There is no shared cutoff across independent stores.
+
+For a [combined rehearsal](repo-transfer.md#combined-application-checks) use `postgres` on the target, omit the file and cover every transferred table. The reader observes committed rows and a protected change journal under one repeatable-read snapshot. Declare the expected sequence of `table.INSERT`, `table.UPDATE` and `table.DELETE` values in each step's `changes` list. An empty list requires no observed writes. Missing evidence keeps the check open.
 
 For a keyed SQLite projection, use `identity` with two to eight distinct ordered column names, including the owner and its local key. The observer rejects null, empty and duplicate identities. With no identity the observation retains all repeated rows. Select integer columns in `booleans` for lossless conversion from zero and one. Other values make the observation unavailable.
 

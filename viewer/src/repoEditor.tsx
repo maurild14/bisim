@@ -4,6 +4,13 @@ import { Choice, Alert, Busy } from "./parts";
 import { Button } from "./ui";
 import { Field } from "./repoOpen";
 import { api, useAction } from "./api";
+import {
+  type Guidance,
+  ProfileGuide,
+  TaskGuide,
+  taskList,
+} from "./repoGuidance";
+import { CaseGuide, planIssue } from "./repoCases";
 
 const title = {
   profile: "Runner profile",
@@ -131,9 +138,11 @@ function Recording({ apply }: { apply: (draft: string) => void }) {
 function Selection({
   raw,
   change,
+  guide,
 }: {
   raw: string;
   change: (text: string) => void;
+  guide: Guidance;
 }) {
   let scope;
   try {
@@ -147,40 +156,55 @@ function Selection({
     .map((op: { id: string } | null) => op?.id)
     .filter((id: unknown) => typeof id === "string");
   const chosen = new Set<string>(scope.selected);
+  const tasks: unknown = scope.tasks;
   const native = ["codex", "claude"].includes(scope.client);
   const update = (fields: Record<string, unknown>) =>
-    change(pretty({ ...scope, ...fields }));
+    change(
+      pretty({
+        ...scope,
+        ...fields,
+        ...(native && ("tasks" in fields || "operations" in fields)
+          ? { share_context: false }
+          : {}),
+      }),
+    );
   return (
     <>
-      <details open>
-        <summary>
-          Selected operations · {chosen.size} of {ids.length}
-        </summary>
-        <Button
-          variant="outline"
-          onClick={() => change(pretty({ ...scope, selected: ids }))}
-        >
-          Select all operations
-        </Button>
-        {ids.map((id, i) => (
-          <Choice
-            key={i}
-            checked={chosen.has(id)}
-            change={(yes) => {
-              if (yes) chosen.add(id);
-              else chosen.delete(id);
-              change(
-                pretty({
-                  ...scope,
+      <CaseGuide guide={guide} scope={scope} update={update} />
+      {ids.length > 0 && (
+        <details open>
+          <summary>
+            Selected operations · {chosen.size} of {ids.length}
+          </summary>
+          <Button variant="outline" onClick={() => update({ selected: ids })}>
+            Select all operations
+          </Button>
+          {ids.map((id, i) => (
+            <Choice
+              key={i}
+              checked={chosen.has(id)}
+              change={(yes) => {
+                if (yes) chosen.add(id);
+                else chosen.delete(id);
+                update({
                   selected: ids.filter((x) => chosen.has(x)),
-                }),
-              );
-            }}
-          >
-            {id}
-          </Choice>
-        ))}
-      </details>
+                  ...(taskList(tasks) && !yes
+                    ? {
+                        tasks: tasks.map((task) => ({
+                          ...task,
+                          operations: task.operations.filter((x) => x !== id),
+                        })),
+                      }
+                    : {}),
+                });
+              }}
+            >
+              {id}
+            </Choice>
+          ))}
+        </details>
+      )}
+      <TaskGuide guide={guide} scope={scope} update={update} />
       {Array.isArray(scope.tasks) && scope.tasks.length > 0 && (
         <details open>
           <summary>Author and limits</summary>
@@ -216,6 +240,16 @@ function Selection({
                 ))}
               </select>
             </label>
+            <label>
+              Total minutes
+              <input
+                type="number"
+                min={1}
+                max={120}
+                value={scope.minutes ?? 30}
+                onChange={(e) => update({ minutes: Number(e.target.value) })}
+              />
+            </label>
             {native && (
               <label>
                 Maximum paid starts
@@ -235,8 +269,12 @@ function Selection({
           {native && (
             <>
               <p>
-                Allow at least one start per task. The selected provider may
-                receive file names, task context and feedback. Costs depend on
+                Allow at least one start per task.{" "}
+                {scope.client === "codex" && guide.model && (
+                  <>Codex model · {guide.model}. </>
+                )}
+                The provider may receive the approved instructions, operation
+                IDs, file names, hashes, limits and feedback. Costs depend on
                 your subscription and usage.
               </p>
               <Choice
@@ -259,10 +297,12 @@ export function RepoEditor({
   initial,
   close,
   submit,
+  guide,
 }: {
   kind: EditorKind;
   id: string;
   initial: unknown;
+  guide: Guidance;
   close: () => void;
   submit: (
     action: EditorKind,
@@ -273,6 +313,7 @@ export function RepoEditor({
   const [source, setSource] = useState("");
   const [proof, setProof] = useState<{ digest: string; preview: unknown }>();
   const { busy, error, perform } = useAction();
+  const issue = kind === "plan" ? planIssue(raw, guide) : undefined;
   function edit(text: string) {
     setRaw(text);
     setProof(undefined);
@@ -318,8 +359,9 @@ export function RepoEditor({
         exported plans private.
       </p>
       <fieldset disabled={busy}>
+        {kind === "profile" && <ProfileGuide raw={raw} change={edit} />}
         {kind === "discover" && <Recording apply={edit} />}
-        {kind === "plan" && <Selection raw={raw} change={edit} />}
+        {kind === "plan" && <Selection raw={raw} change={edit} guide={guide} />}
         {kind === "transfer" && (
           <>
             <p>
@@ -376,10 +418,15 @@ export function RepoEditor({
             <code>{proof.digest}</code>
           </>
         )}
+        {issue && (
+          <p role="status" className="repo-gap">
+            {issue}
+          </p>
+        )}
         <Alert text={error} />
         <div className="repo-actions">
           <Button
-            disabled={!raw || (kind === "transfer" && !source)}
+            disabled={!raw || !!issue || (kind === "transfer" && !source)}
             onClick={send}
           >
             {kind === "transfer"

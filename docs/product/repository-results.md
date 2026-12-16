@@ -1,12 +1,40 @@
 # Compare and Migrate qualification record
 
-**15 December 2026 · Engineering preview based on `04f13f2`**. The [requirements](repository-migration-prd.md) are cumulative. An implemented interface is not a qualified profile. Windows x64 controlled these runs. The historical pilot, database and selected filesystem checks used Linux containers. The public application worker check returned `runsc_required`. No public application, dependency script or repository-supplied build ran.
+**15 December 2026 · Local engineering trials after checkpoint `47f0140`**. The [requirements](repository-migration-prd.md) describe a wider qualification program. This record counts the six real upstream inputs separately from unit tests, simulated clients and the historical pilot.
 
 | Question | Current evidence |
 | --- | --- |
-| Engineering implemented | [Compare and Migrate](../engineering/repositories.md) share a local service, pinned inputs, a [worker protocol](../engineering/repository-driver.md), rule evaluation, scoped author tasks and export checks. The [offline data path](../engineering/repo-transfer.md) is separate. G07, G08 and G10 have known implementation gaps. |
-| Qualified for the listed profiles | Six pinned inputs passed passive acquisition. No external application profile has completed qualification. The operational prerequisites and missing controls are listed by gate below. |
-| Independently validated | No external study, operator sign-off, signed-in author run or second-person installation. |
+| Engineering implemented | [Compare and Migrate](../engineering/repositories.md) share pinned workspaces, a guided editor, isolated jobs, typed observations, replay, author tasks, scoped review and verification. PostgreSQL application checks exercise both a control and a migrated generation. |
+| Qualified for the listed profiles | The named scenarios ran on Windows x64 controlling Linux containers. C1 and C2 found reproducible differences. C3 and both generated outputs passed their scoped checks. These receipts cover single-machine rehearsals with reviewed code. No whole-project or production claim. |
+| Independently validated | Pending. The same engineering effort prepared and ran these checks. The operator owns the unseen project selection and evaluation. No second-person installation or adoption study took place. |
+
+## What changed since intake
+
+The earlier preview could inspect sources but refused to run because the local engine lacked the required runsc runtime. There were no reviewed build images or approved external cases and no authenticated author evidence. Discovery, durable state and task planning had separate gaps. This iteration added an explicit Docker Desktop policy for reviewed inputs, pinned build recipes, guided operations, task grouping, a subscription author and independent committed-state checks. [Worker assumptions](../engineering/repository-driver.md) matter when reproducing these results.
+
+| Exercise | Measured outcome | Limits |
+| --- | --- | --- |
+| [C1 · jq and gojq](../engineering/pairs.md) | 33/42 strict matches. gojq rejected `--sort-keys` with exit 2. Shared and reversed scopes passed 18/18. A rebuilt length fault failed four checks in 24. | A first fault trial lacked two controls. The expanded trial kept that record and added the missing probes. |
+| [C2 · httpbin and go-httpbin](../engineering/pairs.md) | Both returned 200. A scalar versus singleton array at `/body/args/tag` gave 17/18 strict matches. Reviewed normalization passed 18/18. Dropping a repeated value still failed two checks. | The strict reversed run reproduced the shape issue. No general HTTP compatibility claim. |
+| [C3 · Linkding](../engineering/stateful-rehearsal.md) | 129 checks passed across three histories including nine browser sessions. Missing archive writes returned 204 and failed the committed-state rule. Replay repeated the failure. Shorter controls caught a wrong owner. | Removing all target readers produced 24 gaps and an inconclusive result. No claim about third-party effects. |
+| [M1 · Node to Python](../engineering/rewrite-trials.md) | A signed-in Codex turn produced a standalone package. 38 scenarios, including ten held-out inputs, were grouped into 48 invocations with repeats per role. 144 checks passed on the candidate, export and a fresh Compare. | Argument and pipe behavior, SI units, selected rounding boundaries and version. Terminal modes, exact error and help rendering and extreme inputs remain outside scope. |
+| [M2 · Linkding to Go](../engineering/rewrite-trials.md) | A second signed-in turn rewrote a partial Go service. The original operator file survived. The API and PostgreSQL trial passed 168 checks on the candidate, export and a fresh Compare. | A synthetic bookmark slice with two owners, one tag per bookmark and a pre-existing relationship. No real user authentication, UI rewrite, full Django database conversion, remote integrations or cutover. |
+
+## Rewrite receipts
+
+Both turns used `gpt-6.2-sol` with low reasoning effort and one permitted start each. No API key, hidden rule set or source checkout was supplied to the subscription author. The user authorized the subscription for these trials. Provider token counts and remaining allowance were unavailable. The original Go run correctly stayed inconclusive when the verifier could not canonicalize PostgreSQL journal tuples. After fixing serialization, a new local proposal submitted the identical file bytes with zero additional author starts. Verification included Go tests and fresh builds. Reference and destination jobs used separate filesystems and distinct offline images.
+
+| SHA-256 | M1 | M2 |
+| --- | --- | --- |
+| Accepted and exported tree | `27d9b9887e1092b493df1f52a7c578ddc85b3fe8dcabbfd0d96c180ecfebbb42` | `e7a63c6d08bc7cd5625d5c7c3a900a2e3ba59b72e6a8ad37060bd402bd1757e8` |
+| Accepted run | `348c022dcd6ccd01726cc49d86043d9d57dac79356ba345d11a102735d76d26f` | `f463738ac3858072466859c4359470869b818385bf35bf0216a56265975b4155` |
+| Fresh export verification | `c59b078552e2844bc1f26282d606f757691165746f85f63641fdd1e0d99c74c6` | `6f08c4a93bc00355ccfa74bb82747032d071002061fae541fcc0dbdc428d8fbc` |
+| Compare without agent state | `ec09e88b377226353f1e901c16539aeb163397816b045c452c5f0ed8dbe36e34` | `8471e0ce0ff22d4dc2aacd6cf26ad7f9067e728f3488e8e9776720779857f011` |
+| Deliberate regression | `88bc2b760b0798b3acd67abe7c0874250e0c2ff9afd6e50a494e9bb9337f67fc` | `339434fd985a8d664772fade7957d9495b0c8199b264c361c99307d82c3d886e` |
+
+The M1 partial repair trial changed rounding for 1337 bytes. Bisim observed `1.33 kB` instead of `1.34 kB`. A local resubmission of the original formatter passed and preserved the untouched file. The Go fault inverted the archive assignment. The observer flagged the archive commit on the first target and reported 24 violations and 18 downstream gaps across the histories. The unchanged Go output passed with zero gaps.
+
+The [transfer](../engineering/repo-transfer.md) used an independent typed SQLite projection of the initial Linkding fixture. Two source tables were loaded in two chunks. The transfer resumed at chunk one after losing the acknowledgement. Reverse recovery replayed both later edits with zero losses. Transfer digest `2982b40b28633d75a4384bbac8745df83dd6fcef139d0c80327b2739c12508a9` covers the original trial. A clean installation exported a private kit and completed a second PostgreSQL rehearsal from its reconstructed seed. The boundary remained `77aad505671be6d6101b4d1179ef63c3949a33289148d0d5732054d6c6f31aa0`. The serving database in each M job was a clone of a freshly loaded, reconciled generation. T used an independent projection. The service wrote seven rows per history and target generation across create, update, archive, unarchive and delete. The observer captured the ordered table and action for each write.
 
 ## Actual external inputs
 
@@ -21,15 +49,9 @@ The [acquisition manifest](../../tests/qualification-inputs.json) contains all s
 | Linkding | 33a9c58f | 441 | `ee415093ec5faf5e2e673b15bd8ed4a406b36f7c3a1328039f4e2d2fec6990b6` | Mixed manifests and withheld configuration |
 | pretty-bytes-cli | d14fb2b0 | 9 | `732b110015f4f9bdb5927628f61bf73bd8ab8cb55cf6b71a6d6ff8f7820ace39` | Withheld npm settings, dependency resolution needs review |
 
-All five public qualification commands stopped at `review_profile_required` with exit 2. They produced 80 discovery rows for C1, 247 for C2, 436 for C3, 7 for M1 and 434 for M2. These include tentative matches and gaps. They do not count as independent operations. The separate draft pack has 66 cases, including 38 for M1 with ten generated holdouts. No draft has owner approval. **0/6 builds, 0/5 completed external trials, 0 accepted external deliveries.** No predicted differences were promoted to observations.
+The initial intake-only commands stopped at `review_profile_required`. They returned 80 discovery rows for C1, 247 for C2, 436 for C3, 7 for M1 and 434 for M2. These tentative matches and gaps are separate from the executed cases above.
 
-These fields are from the public C2 result. Paths, identifiers and inventory details are omitted.
-
-```json
-{"schema":"qualification-result/v1","state":"needs-input","reason":"review_profile_required","verdict":null,"coverage":{"complete":false,"hypotheses":247}}
-```
-
-## Reproduce the checks
+## Reproduce intake
 
 After [installation](../engineering/repositories.md), run the following from the trusted checkout. Set PACK to a new private file outside all repositories. A confirmation here permits public acquisition. An intake pack contains neither approval nor author authority.
 
@@ -47,46 +69,30 @@ Generate a private working copy with `python -I scripts/qualification_pack.py --
 
 ## Gate evidence
 
-Statuses cover the full gate. A failed engineering target may have passing subtests. Blocked gates still require their named external evidence.
+Statuses apply to the exercised behaviors and profiles in this record. The final column identifies limits against the wider PRD. A local pass does not certify every requirement or establish independent validation.
 
 | Gate | Status | Evidence and outstanding work |
 | --- | --- | --- |
 | G01 | Passed | [Partition timeout](../../tests/test_data_compare.py), [launch and expiry](../../tests/test_application.py), [repair](../../tests/test_repair.py), [actual-generation drift](../../tests/test_transfer_offline.py), [live readers](../../tests/test_data_readers_live.py) and [inventory](../../tests/test_inventory.py). Exercised PostgreSQL 17, explicit precision, schema changes, isolated copies and POSIX SQL modes. Native provider certification is separate. |
 | G02 | Passed | [Broker tests](../../tests/test_repo_intake.py) and all six real inventories. Pinned manifest cursors resume inspection. A truncated recursive response triggers a bounded subtree walk. Exceeding the transfer or archive ceiling requires a smaller input or an authorized local copy. |
 | G03 | Passed | [Component controls](../../tests/test_repo_intake.py) and the real mixed and oversized inputs above. Bounded hints do not certify buildability. |
-| G04 | Blocked | [Worker tests](../../tests/test_repository_driver.py) and real refusal before provisioning. Requires reviewed Linux isolation, pinned toolchains, prepared offline dependencies and resource enforcement trials. Dependency preparation is operator-managed. |
-| G05 | Blocked | [Independent stdio simulator](../../tests/test_repo_driver.py) exercises generation fencing, negotiation, cleanup and malformed replies. Six channel adapters exist. Live workload conformance and multi-service topology remain open. |
-| G06 | Blocked | [Test-only recipes](../../scripts/qualification_pack.py) and C1/C2 pins above. Neither pair was built. Real discrepancies, swap, changed code and repaired controls remain untested. |
-| G07 | Failed | [Discovery](../../tests/test_repo_discover.py) covers passive hints, local references, claims and semantic recordings. No complete live guided recording trial, owner-sealed discovery precision or independent challenge validation. |
-| G08 | Failed | [Composite evaluation](../../tests/test_repo_evaluate.py), [committed-value control](../../tests/test_repo_compare.py) and SQLite observer. A shared multi-store cutoff, full change history and an independent PostgreSQL application observer remain missing. |
-| G09 | Blocked | [Replay and difference tests](../../tests/test_repo_compare.py) and [prefix reduction](../../tests/test_repo_evaluate.py). C3 browser, two owners, live archive omission and second fault remain open. No causal attribution. |
-| G10 | Failed | [Blank and partial task tests](../../tests/test_repo_migrate.py). Static suggestions, explicit ordered file tasks and local retirement review are supported. Complete inferred work orders, independent owner identity and automated cycle grouping remain open. |
-| G11 | Blocked | [Task isolation and MCP](../../tests/test_repo_policy.py), [manual exchange](../../tests/test_repo_migrate.py) and native session adapter. Real signed-in Codex and Claude Code trials, costs, authenticated author output and provider recovery remain open. |
-| G12 | Blocked | [Export and retest controls](../../tests/test_repo_migrate.py) cover synthetic proposals and simulated observations. A real install of the exact M1/M2 outputs on a second worker is outstanding. |
-| G13 | Blocked | [Offline transfer](../../tests/test_repo_transfer.py) exercised SQLite and PostgreSQL 17, independent data controls, interruptions and recovery. M2 requires the actual Go application, independent consumer, protected-owner tests, imported generation and reverified bundle. |
-| G14 | Untested | No independent evaluator has sealed three additional projects after freeze. U1 has no denominator for precision yet. Help, time, adoption and customer value remain unmeasured. |
-| G15 | Blocked | [CLI and MCP policy checks](../../tests/test_repo_policy.py), [viewer tests](../../viewer/tests/repo.spec.mjs), [hermetic CI](../../.github/workflows/ci.yml) and [manual qualification job](../../.github/workflows/repository-qualification.yml). External release checks, independent fault study and publication review remain open. |
+| G04 | Passed for reviewed desktop trials | [Isolation tests](../../tests/test_repository_driver.py) and actual offline workloads. Shared Linux VM kernel. Independent isolation qualification for hostile projects remains open. |
+| G05 | Passed for exercised profiles | [Protocol](../../tests/test_repo_driver.py), CLI, HTTP, browser and independent SQL jobs. Arbitrary multi-service topology and every adapter under load remain unqualified. |
+| G06 | Passed | [Pair results](../engineering/pairs.md) include strict, reversed, compatible, injected-fault and replay checks. Reproducing a real regression is a successful verifier test. |
+| G07 | Passed for guided scope | [Editor](../engineering/guided.md), [discovery](../../tests/test_repo_discover.py), source-only captures and withheld examples. Independent completeness, automatic discovery precision and generic workflow recording are unmeasured. |
+| G08 | Passed for declared stores | [Combined tests](../../tests/test_repo_combined.py) and [real readers](../engineering/stateful-rehearsal.md). Snapshots share a boundary within each database. No atomic cutoff across unrelated stores or complete event history for arbitrary queues. |
+| G09 | Passed for tested faults | [Browser and SQLite evidence](../engineering/stateful-rehearsal.md), focused five-step controls and [reduction](../../tests/test_repo_evaluate.py). The report identifies the first observed difference. Root cause requires investigation. |
+| G10 | Passed for both rewrite shapes | [Task planning](../../tests/test_repo_planning.py) and [blank and partial rewrites](../engineering/rewrite-trials.md). The operator defines semantics, scope and component dispositions. Owner separation relies on the local operator. |
+| G11 | Passed for Codex | [Subscription protocol](../../tests/test_repo_codex.py), two live turns, local repair and [task boundaries](../../tests/test_repo_policy.py). No authenticated Claude trial or provider billing measurement. |
+| G12 | Passed for scoped outputs | Exact export checks and agent-free Compare receipts above. New jobs used the same machine. No separate operator, second physical host or distribution clearance. |
+| G13 | Passed for the synthetic slice | [Transfer and recovery](../../tests/test_repo_transfer.py), application journal, interrupted backfill, later edits and independent kit replay. Additional consumers, full source schema, production privileges and cutover remain outside scope. |
+| G14 | Untested | Reserved for independent unseen projects and a second operator. No generalization or adoption estimate. |
+| G15 | Passed locally | [Parity record](../engineering/pairs.md), [browser checks](../../viewer/tests/repo.spec.mjs), [CI](../../.github/workflows/ci.yml) and [manual workflow](../../.github/workflows/repository-qualification.yml). External release review and dispatch remain pending. |
 
 ## Local verification and platform matrix
 
-The version number of the local preview wheel remains `0.2.0`. PRD 0.6 identifies the requirements. The checked wheel's SHA-256 is `51b45be8d5b3a3711a959aa1b9f1aeedc396172cc793a49d047499142ece9dec`. Its 87 Python modules and JSON schemas matched the workspace byte for byte. Build and install from the trusted checkout to reproduce the preview. The separately administered Linux driver and offline toolchains are outside the wheel.
-
-| Environment | Checks and observations |
-| --- | --- |
-| Windows 11 AMD64, Python 3.12.10, Node 24.13 | Full clone at `04f13f2` with local changes. See [local checks](../../CONTRIBUTING.md#local-checks). The unmodified baseline ran 415 tests in a restricted environment with 27 errors, one failure and 43 skips. Windows link permissions affected this run. The final regression run used normal temporary file permissions. |
-| Windows controller, Linux Docker and Chromium | 82 test executions passed across pilot, harness, parity, recovery, advisory, Python store, migration, shared, reproduction and live readers. These opt-in suites overlap the default run. PostgreSQL, MySQL and MongoDB reader checks used synthetic inputs. |
-| Linux database workers | Eight PostgreSQL 17 offline tests, six incremental PostgreSQL 18 tests and eight new offline-transfer tests passed in their respective suites. Extra constraints and missing indexes block admission. The offline controls cover interrupted writes, ownership, stale checkpoints, recovery and a fault confined to imported data. |
-| Linux filesystem controls | Eleven of thirteen selected checks passed in the trusted Python 3.14.11 image, including executable SQL modes. Missing Git and YAML support limited that image. No general Linux installation claim. |
-| Chromium viewer | The default run passed 36 and skipped four live tests. A separate live run passed all four. Five repository scenarios include one additional migration handoff, for 41 distinct tests across these runs. Repository browser scenarios substitute the native picker and worker observations. |
-| Codex and Claude Code binaries | With temporary homes and local scripted responses, four native client scenarios, one model-server control, five repair-provider checks, four repair end-to-end tests and one project installation check passed across runs. Claude's multi-turn test first failed discovery, then a Git read. Its isolated retry passed. No provider account or billed model participated. |
-| Release checks | The wheel scan covered 101 files. The workspace scan covered 314 tracked files and a separate check covered 50 untracked files. No configured markers were detected in those files. The separate history scan flagged two configured identities and 126 commits. Hold publication for private review. No history was rewritten. |
-
-Intermittent Git reads failed during concurrent suites. Another run caught a schema export changing during testing. The final run, including the approved delivery recheck, completed **486 tests with 440 passes, 46 skips and no failures**. Run the full suite with `python -m unittest discover -s tests -v` from a trusted clone. Use the [opt-in commands](../../CONTRIBUTING.md#test-the-viewer) for platform-specific coverage. No internal run adds to the external numerator.
-
-The clean installation passed `pip check` and served the bundled viewer and authenticated API from outside the checkout. The verified viewer script had SHA-256 `586f110003792fa00c0de0a56f01c0440e0d92a8957100abc99b69754ecaa7cf`. The installed CLI resumed jq's inventory with two pages of 100 files each and proposed one unapproved Python task for pretty-bytes-cli. All five repository browser scenarios passed again on the final bundle.
-
-## Qualification limits
-
-The historical [A1–A8 and X1–X12 record](acceptance.md) retains its own scope. The authenticated client tests for this initiative have no results. Local scripted model endpoints, generated fixtures and internal X11 fault controls have zero weight toward external adoption. The internal study detected 30/30 seeded faults including 25/25 critical faults and passed 100/100 clean controls. Independent external counts are 0/30 faults exercised, 0/100 controls exercised and 0/10 operators studied. External CPU, peak memory, scratch, source load, wall time and client spend remain unknown.
-
-The protected manual job requires an independently administered, disposable runner with preinstalled locked dependencies, a local reviewed worker and a private pack. No workflow was dispatched. No branch protection, release, production database or external routing changed. New support claims require fresh evidence and separate publication approval.
+- Windows x64, Python 3.12, Node 24, Docker Desktop Linux and Chromium. The default Python suite ran 511 tests with 464 passes and 47 skips. A separate overlapping repository suite with PostgreSQL enabled ran 65 tests with 64 passes and one skip. The viewer passed 43 tests with four opt-in skips.
+- Local wheel `0.2.0` SHA-256 `957bb11185f272a60e7fe3d4de0dcb5804a7ea8a629c0e8279e471bb19627f22`. Viewer script SHA-256 `1b7459ebca9d47c593684903d0a5645add1e102bdde846577ef2c37d0cc79690`. The wheel passed the 104-file privacy check. Installation into a new environment passed dependency checks. The repository and agent extras alone correctly left PostgreSQL unavailable. Adding the pinned PostgreSQL driver enabled recovery and the service draft. The installed controller repeated the M1 comparison with digest `6fdf3d3d602644fab9f797ef7d230448648d8c5d55c89a4b4e2795a4457ef8b9`.
+- Trials pinned controller copies for the lifetime of each approval. The receipts span revisions as the engine evolved. C1–C3 decisions were also re-evaluated from their observations. No claim that every trial ran against a single final build. Requalification is required for a release.
+- Microsoft Defender reported no threats in the selected upstream trees, generated projects, scanned binaries and dependency artifacts. npm verified 54 registry signatures and three attestations. The Go module checksum and Python wheel digests were checked. These checks cannot guarantee the absence of malware in every artifact or layer.
+- The [historical acceptance record](acceptance.md) has separate denominators. Local fault controls do not count toward an independent study. Release metadata, notices, prior Git identities and publication require separate review. No protected workflow, deployment or production migration was started.

@@ -1,6 +1,6 @@
 # Bisim
 
-**Compare and Migrate preview** · Open two independent repositories or plan a rewrite from a blank or partial target with [the repository CLI and viewer](docs/engineering/repositories.md). [Qualification results](docs/product/repository-results.md) distinguish passive intake from verified behavior.
+**Compare and Migrate** · [Open two repositories](docs/engineering/guided.md) or [run a scoped rewrite with a signed-in Codex client](docs/engineering/rewrite-trials.md). See [the six public inputs, observed differences and remaining limits](docs/product/repository-results.md).
 
 ## Examples
 

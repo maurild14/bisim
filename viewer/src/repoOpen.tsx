@@ -97,6 +97,7 @@ export function OpenWorkspace() {
   const [source, setSource] = useState(empty);
   const [target, setTarget] = useState(empty);
   const [partial, setPartial] = useState(false);
+  const [compareTransfer, setCompareTransfer] = useState(false);
   const [settings, setSettings] = useState({
     language: "",
     framework: "",
@@ -145,7 +146,11 @@ export function OpenWorkspace() {
         target_ref: dest.ref,
         target_component: dest.component,
         fetch,
-        ...(compare ? {} : settings),
+        ...(compare
+          ? compareTransfer
+            ? { data: "move", store: "postgres" }
+            : {}
+          : settings),
       });
       if (response.id) go("repo/" + response.id);
       else if (response.reason === "fetch_required" && !fetch) setPreview(true);
@@ -230,6 +235,16 @@ export function OpenWorkspace() {
               </section>
             )}
           </div>
+          {compare && (
+            <label className="repo-check">
+              <input
+                type="checkbox"
+                checked={compareTransfer}
+                onChange={(event) => setCompareTransfer(event.target.checked)}
+              />
+              Check the target with seeded and migrated PostgreSQL data
+            </label>
+          )}
           {!compare && partial && (
             <Pick
               side="Target"

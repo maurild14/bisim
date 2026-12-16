@@ -122,6 +122,13 @@ def schedule(store, ws, args):
                 yield
 
         try:
+            if client == "codex" and os.getenv("BISIM_CODEX_MODEL"):
+                from .repo_codex import author
+
+                value = author(read(key), directory, ws["deadline"], permission)
+                submit(key, value)
+                ws.update(store.read(ws["id"]))
+                return None
             session.launch_session(
                 directory,
                 client,
@@ -129,14 +136,23 @@ def schedule(store, ws, args):
                 permission=permission,
                 repository_task=key,
             )
-        except ConfigurationError:
+        except (ConfigurationError, ValueError, TypeError, OSError) as exc:
+            from .repo_store import Denied
+
+            ws.update(store.read(ws["id"]))
+            if ws["state"] == "cancelled":
+                return summary(ws), 5
+            if ws.get("task", {}).get("state") != "authorized":
+                return summary(ws), 2
             # An ambiguous launch consumes the reservation. Never repeat on reconnect.
             ws.update(
                 reason="reconcile_launch",
+                author_error=str(exc) if isinstance(exc, Denied) else "client_failed",
                 next="Check the session. Use manual submission or cancel. No automatic relaunch.",
             )
             with store.transaction() as tx:
                 tx.save(ws, "launch_unknown", destination=client)
+            return summary(ws), 2
     return summary(ws), 0
 
 
@@ -275,6 +291,16 @@ def feedback(ws, result):
     ]
     ws["attempts"][-1]["state"] = "failed" if failed else "verified"
     if failed:
+        # Worker loss and an unstable reference cannot justify another paid
+        # turn. Keep the submitted bytes and retry verification on resume.
+        if not any(v.get("operation") in operations or last for v in result["violations"]):
+            ws["attempts"][-1]["state"] = "submitted"
+            ws.update(
+                state="needs-input",
+                reason="verification_incomplete",
+                next="Check the worker and resume to verify the same submission.",
+            )
+            return
         public = {
             c["id"]
             for op in ws["plan"]["operations"]

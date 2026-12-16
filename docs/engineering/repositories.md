@@ -75,6 +75,8 @@ Capture runs the source twice on distinct generations. Changed rules, observatio
 
 ## Author a candidate
 
+See the [signed-in rewrite walkthrough](rewrite-trials.md) for a one-turn Codex run with reviewed inputs. Use the [guided editor](guided.md) to create tasks and combine cycles. To check an existing service independently of any agent, open Compare and opt into [combined application checks](repo-transfer.md#combined-application-checks).
+
 Add ordered tasks to the scope before approval. Declare exact writable paths, operations, preimage and file budgets, dependency edges and concise synthetic instructions. Supply explicit delete authority for a rename's old path. Review tasks that affect dependencies or startup as executable changes. The default client is local. A manual run returns a task. Set `BISIM_REPO_TASK` privately in the author's environment to the returned task ID. Do not pass it as a command argument. From an empty directory in that session run the following commands with a shell that supports stdin redirection.
 
 ```sh
