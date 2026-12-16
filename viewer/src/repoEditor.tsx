@@ -384,6 +384,27 @@ export function RepoEditor({
             >
               {source ? "Change database" : "Choose database"}
             </Button>
+            {source && (
+              <Button
+                variant="outline"
+                onClick={() =>
+                  perform(async () => {
+                    const result = await api<{
+                      suggested_mapping?: unknown;
+                      reason?: string;
+                    }>("repo", { action: "transfer", id, source });
+                    if (!result.suggested_mapping)
+                      throw new Error(
+                        result.reason?.replaceAll("_", " ") ||
+                          "Review the schema and supply a mapping.",
+                      );
+                    edit(pretty(result.suggested_mapping));
+                  })
+                }
+              >
+                Suggest mapping
+              </Button>
+            )}
           </>
         )}
         <label>

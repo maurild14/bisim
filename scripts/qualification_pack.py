@@ -263,6 +263,8 @@ def echo(singleton):
                 ],
             )
         )
+        # Explicitly review this echo endpoint as a stateless POST.
+        bodies[-1]["steps"][0]["changes"] = []
     return [_op("query", queries), _op("echo", bodies)]
 
 
@@ -347,6 +349,9 @@ def _sequence(transfer, kind, title):
     updated = [[1, url, title, 0], *initial]
     request("create", "POST", "", 201, {"url": url, "title": "Original"}, capture=True)
     checks.append(_rule("initial", "create", "/rows", initial, "before"))
+    checks.append(
+        _rule("created", "create", "/rows", [[1, url, "Original", 0], *initial], "commit")
+    )
     request("list", "GET", "", 200)
     checks.append(_rule("visible", "list", "/body/count", 1))
     duplicate = {"url": url, "title": title}
@@ -376,6 +381,7 @@ def _sequence(transfer, kind, title):
             _rule("ui_archive", "browser", "/rows", [[1, url, title, 1], *initial], "commit")
         )
         request("ui_reset", "POST", "{record}/unarchive/", 204)
+        checks.append(_rule("reset", "ui_reset", "/rows", updated, "commit"))
     request("denied", "POST", "{record}/archive/", 404, actor="owner_b")
     checks.append(_rule("protected", "denied", "/rows", updated, "commit"))
     if transfer:

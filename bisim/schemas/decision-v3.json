@@ -7,6 +7,42 @@
           "title": "Complete",
           "type": "boolean"
         },
+        "component_operations": {
+          "patternProperties": {
+            "^[a-z][a-z0-9_.-]{0,63}$": {
+              "items": {
+                "maxLength": 65536,
+                "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Component Operations",
+          "type": "object"
+        },
+        "components": {
+          "patternProperties": {
+            "^[a-z][a-z0-9_.-]{0,63}$": {
+              "enum": [
+                "migrate",
+                "retain",
+                "replace",
+                "retire",
+                "blocked"
+              ],
+              "type": "string"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Components",
+          "type": "object"
+        },
         "exclusions": {
           "additionalProperties": {
             "maxLength": 65536,
@@ -39,6 +75,19 @@
           "title": "Inventory Gaps",
           "type": "array"
         },
+        "retirement_reasons": {
+          "patternProperties": {
+            "^[a-z][a-z0-9_.-]{0,63}$": {
+              "maxLength": 65536,
+              "type": "string"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Retirement Reasons",
+          "type": "object"
+        },
         "selected": {
           "items": {
             "maxLength": 65536,
@@ -63,7 +112,10 @@
         "selected",
         "unverified",
         "inventory_gaps",
-        "exclusions"
+        "exclusions",
+        "components",
+        "component_operations",
+        "retirement_reasons"
       ],
       "title": "Coverage",
       "type": "object"

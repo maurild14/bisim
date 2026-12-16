@@ -7,6 +7,42 @@
           "title": "Complete",
           "type": "boolean"
         },
+        "component_operations": {
+          "patternProperties": {
+            "^[a-z][a-z0-9_.-]{0,63}$": {
+              "items": {
+                "maxLength": 65536,
+                "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Component Operations",
+          "type": "object"
+        },
+        "components": {
+          "patternProperties": {
+            "^[a-z][a-z0-9_.-]{0,63}$": {
+              "enum": [
+                "migrate",
+                "retain",
+                "replace",
+                "retire",
+                "blocked"
+              ],
+              "type": "string"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Components",
+          "type": "object"
+        },
         "exclusions": {
           "additionalProperties": {
             "maxLength": 65536,
@@ -39,6 +75,19 @@
           "title": "Inventory Gaps",
           "type": "array"
         },
+        "retirement_reasons": {
+          "patternProperties": {
+            "^[a-z][a-z0-9_.-]{0,63}$": {
+              "maxLength": 65536,
+              "type": "string"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Retirement Reasons",
+          "type": "object"
+        },
         "selected": {
           "items": {
             "maxLength": 65536,
@@ -63,7 +112,10 @@
         "selected",
         "unverified",
         "inventory_gaps",
-        "exclusions"
+        "exclusions",
+        "components",
+        "component_operations",
+        "retirement_reasons"
       ],
       "title": "Coverage",
       "type": "object"
@@ -126,6 +178,20 @@
           "title": "Locks",
           "type": "object"
         },
+        "port": {
+          "anyOf": [
+            {
+              "maximum": 65535,
+              "minimum": 1024,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Port"
+        },
         "readers": {
           "default": [],
           "items": {
@@ -179,6 +245,53 @@
       "type": "object"
     },
     "JsonValue": {},
+    "Lookup": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "maxProperties": 64,
+          "minProperties": 1,
+          "patternProperties": {
+            "^[a-z][a-z0-9_.-]{0,63}$": {
+              "maxLength": 65536,
+              "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+              "type": "string"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Columns",
+          "type": "object"
+        },
+        "local": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Local",
+          "type": "string"
+        },
+        "remote": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Remote",
+          "type": "string"
+        },
+        "table": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Table",
+          "type": "string"
+        }
+      },
+      "required": [
+        "table",
+        "local",
+        "remote",
+        "columns"
+      ],
+      "title": "Lookup",
+      "type": "object"
+    },
     "Reader": {
       "additionalProperties": false,
       "properties": {
@@ -232,6 +345,17 @@
           ],
           "title": "Kind",
           "type": "string"
+        },
+        "lookup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lookup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "order": {
           "items": {

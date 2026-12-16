@@ -13,12 +13,14 @@ export function Field({
   update,
   hint,
   required,
+  suggestions,
 }: {
   label: string;
   text: string;
   update: (text: string) => void;
   hint?: string;
   required?: boolean;
+  suggestions?: string[];
 }) {
   return (
     <label>
@@ -28,7 +30,15 @@ export function Field({
         onChange={(e) => update(e.target.value)}
         placeholder={hint}
         required={required}
+        list={suggestions ? "target-languages" : undefined}
       />
+      {suggestions && (
+        <datalist id="target-languages">
+          {suggestions.map((language) => (
+            <option value={language} key={language} />
+          ))}
+        </datalist>
+      )}
     </label>
   );
 }
@@ -127,6 +137,26 @@ export function OpenWorkspace() {
       label={label}
       text={settings[key]}
       required={required}
+      suggestions={
+        key === "language"
+          ? [
+              "TypeScript",
+              "JavaScript",
+              "Python",
+              "Go",
+              "Rust",
+              "C",
+              "C++",
+              "C#",
+              "Java",
+              "Kotlin",
+              "PHP",
+              "Ruby",
+              "Swift",
+              "Dart",
+            ]
+          : undefined
+      }
       update={(text) => setSettings({ ...settings, [key]: text })}
     />
   );

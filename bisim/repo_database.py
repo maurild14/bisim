@@ -15,7 +15,8 @@ def check_readers(readers, plan):
         table = tables[r["table"]]
         require(
             r["kind"] == "postgres"
-            and set(r["columns"]) <= table["columns"].keys()
+            and set(r["columns"]) == table["columns"].keys()
+            and r["identity"] == table["key"]
             and set(r["order"]) <= set(r["columns"])
             and r["order"]
             and all(table["columns"][k] == "boolean" for k in r["booleans"]),
@@ -57,12 +58,28 @@ class Cut:
                 )
                 result[reader["id"]] = [list(row) for row in rows]
             observed = db.observe(
-                "SELECT ordinal,relation,action FROM observed_changes ORDER BY ordinal LIMIT 61"
+                "SELECT ordinal,relation,action,prior::text,current_row::text "
+                "FROM observed_changes ORDER BY ordinal LIMIT 61"
             )
             require(
                 len(observed) <= 60 and observed[: len(self.seen)] == self.seen, "journal_drift"
             )
-            self.history.append([list(r) for r in observed[len(self.seen) :]])
+            import json
+
+            columns = {reader["table"]: reader["columns"] for reader in self.readers}
+
+            def project(name, raw):
+                if raw is None:
+                    return None
+                row = json.loads(raw)
+                return [row[key] for key in columns[name]]
+
+            self.history.append(
+                [
+                    [seq, name, action, project(name, old), project(name, new)]
+                    for seq, name, action, old, new in observed[len(self.seen) :]
+                ]
+            )
             self.seen = observed
             return result
         finally:
@@ -77,13 +94,15 @@ def attach(server, db, plan):
         admin.call("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
         admin.call("GRANT USAGE ON SCHEMA work TO app")
         admin.call(
-            "CREATE TABLE work.observed_changes(ordinal bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,relation text NOT NULL,action text NOT NULL)"
+            "CREATE TABLE work.observed_changes(ordinal bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,relation text NOT NULL,action text NOT NULL,prior jsonb,current_row jsonb)"
         )
         admin.call("GRANT SELECT ON work.observed_changes TO observer")
         admin.call("""CREATE FUNCTION work.record_change() RETURNS trigger
             LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $body$
             BEGIN
-              INSERT INTO work.observed_changes(relation, action) VALUES(TG_TABLE_NAME,TG_OP);
+              INSERT INTO work.observed_changes(relation, action, prior, current_row)
+              VALUES(TG_TABLE_NAME,TG_OP,CASE WHEN TG_OP <> 'INSERT' THEN to_jsonb(OLD) END,
+                     CASE WHEN TG_OP <> 'DELETE' THEN to_jsonb(NEW) END);
               RETURN NULL;
             END $body$""")
         admin.call("REVOKE ALL ON FUNCTION work.record_change() FROM PUBLIC")
@@ -97,7 +116,7 @@ def attach(server, db, plan):
 
 
 @contextmanager
-def generation(job, role, readers, material):
+def generation(job, role, readers, material, *, root=None):
     require(role in ("T", "M") and material, "approved_transfer_required")
     plan = material["plan"]
     transfer._validate(plan)
@@ -123,12 +142,12 @@ def generation(job, role, readers, material):
                 "resume_index": None,
                 "differences": [],
             }
-            transfer._load(base, plan, rows, report)
+            transfer._load(base, plan, rows, report, installation=root)
             transfer._compare(base, plan, expected, report)
             require(not report["differences"], "reconciliation_failed")
             db = transfer._clone(stack, None, server, base, plan)
         else:
-            db = transfer._control(stack, None, server, plan, expected)
+            db = transfer._control(stack, None, server, plan, expected, installation=root)
         peer = {"name": "bisim-pg-" + job, "dsn": attach(server, db, plan)}
         observer = Cut(db, readers)
         yield peer, observer

@@ -196,6 +196,21 @@ class TransferTests(unittest.TestCase):
             self.assertEqual(result["transfer"]["recovery"]["lost"], 0)
             self.assertEqual(result["transfer"]["application"], "unverified")
             self.assertEqual(cli("status", workspace["id"])["transfer"], result["transfer"])
+            self.assertFalse(result["recovery_available"])
+            self.assertEqual(result["recovery_target"], "sqlite")
+            dest = root / "recovered"
+            kit = ("recovery", workspace["id"], "--out", dest, "--confirm")
+            cli(*kit, code=3)
+            accept = ("accept", workspace["id"], "--confirm", "--digest")
+            cli(*accept, preview["digest"], code=3)
+            reviewed = cli(*accept, result["transfer_digest"])
+            self.assertTrue(reviewed["recovery_available"])
+            self.assertIsNone(reviewed["verdict"])
+            self.assertEqual(cli(*kit)["boundary"], preview["preview"]["boundary"])
+            self.assertTrue((dest / "seed.db").is_file())
+            repeat = cli(*args, "--digest", preview["digest"], "--confirm")
+            self.assertFalse(repeat["recovery_available"])
+            cli(*accept, result["transfer_digest"], code=3)
 
     def test_equal_count_owner_swap_blocks_modifying_tests(self):
         spec = plan()

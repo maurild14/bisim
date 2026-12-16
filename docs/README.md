@@ -10,9 +10,11 @@ Version 0.4 makes each side's lifecycle, actions, and data readers explicit. It 
 
 ## Repository migration
 
+[Generate profiles and checks](engineering/automation.md) · [Review the public repository trials and audit regressions](product/automation-results.md)
+
 [Install and use Compare and Migrate](engineering/repositories.md) · [Set up checks in the viewer](engineering/guided.md) · [Inspect the G01–G15 results](product/repository-results.md)
 
-For local repository rehearsals, [configure a reviewed Linux worker](engineering/repository-driver.md) and [check an offline SQLite transfer](engineering/repo-transfer.md).
+For local repository rehearsals, [configure a reviewed Linux worker](engineering/repository-driver.md), [review toolchain coverage](engineering/toolchains.md) and [check an offline SQLite transfer](engineering/repo-transfer.md).
 
 Reproduce [CLI and HTTP comparisons](engineering/pairs.md), [stateful browser and persistence checks](engineering/stateful-rehearsal.md) or [a subscription-backed rewrite](engineering/rewrite-trials.md).
 

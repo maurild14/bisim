@@ -283,7 +283,10 @@ def focused(root, candidate, workspace, profile, doc):
             profile["target"]["readers"] = []
             input_tree = root
         target = read("T", input_tree)
-        if target["facts"].get("archive", {}).get("response", {}).get("status") != 204:
+        if (
+            label != "missing"
+            and target["facts"].get("archive", {}).get("response", {}).get("status") != 204
+        ):
             raise RuntimeError("Did not reach the archive response")
         result = evaluate(validated, {first["id"]: {**references, "T": target}}, only=first["id"])
         (workspace / (label + ".json")).write_text(json.dumps(result), encoding="utf-8")
@@ -314,10 +317,11 @@ def verify_outcome(result, scenario, code, *, replay=False):
     if (code, result["verdict"]) != expected[scenario]:
         raise RuntimeError("Unexpected outcome")
     statuses = [row for row in result["checks"] if row["rule"] == "archive.status"]
-    if len(statuses) != (1 if replay else 3) or not all(
-        row["raw"] == {"R1": 204, "R2": 204, "T": 204} for row in statuses
-    ):
-        raise RuntimeError("Archive responses did not all return HTTP 204")
+    required = {"R1": 204, "R2": 204}
+    if scenario != "missing":
+        required["T"] = 204
+    if len(statuses) != (1 if replay else 3) or not all(row["raw"] == required for row in statuses):
+        raise RuntimeError("Unexpected archive execution or response")
     if scenario == "missing":
         gaps = result["coverage"]["gaps"]
         if not any(g["reason"] == "missing_initial_read" for g in gaps) or any(
@@ -391,6 +395,17 @@ def run(root, workspace, scenario, browser):
         raise RuntimeError("Snapshot materialization changed")
     key = opened["id"]
     call("profile", id=key, document=profile)
+    if scenario == "missing":
+        from bisim.repo_store import Denied
+
+        try:
+            call("plan", id=key, document=doc)
+        except Denied as exc:
+            if str(exc) == "missing_effect_reader":
+                print("Missing reader blocked before invocation")
+                return 2
+            raise
+        raise RuntimeError("Missing reader allowed planning")
     call("plan", id=key, document=doc)
     _, code = call("doctor", id=key)
     if code:

@@ -1,6 +1,6 @@
 # Bisim
 
-**Compare and Migrate** · [Open two repositories](docs/engineering/guided.md) or [run a scoped rewrite with a signed-in Codex client](docs/engineering/rewrite-trials.md). See [the six public inputs, observed differences and remaining limits](docs/product/repository-results.md).
+**Compare and Migrate** · [Generate checks from GitHub or local folders](docs/engineering/automation.md), [rehearse a database move](docs/engineering/repo-transfer.md) or [review observed results and limits](docs/product/automation-results.md).
 
 ## Examples
 
@@ -50,7 +50,7 @@ python -m bisim project compare --case changed --confirm
 python -m bisim project compare --channel http --confirm
 ```
 
-Expect exit codes **0**, **1** and **2** for the three comparisons. See the [migration walkthrough](docs/engineering/rehearsal.md) for the viewer, disposable repositories, revocation and scope. Unfamiliar projects support passive inspection only.
+Expect exit codes **0**, **1** and **2** for the three comparisons. See the [migration walkthrough](docs/engineering/rehearsal.md) for the viewer, disposable repositories, revocation and scope. Use the [repository worker](docs/engineering/repository-driver.md) for approved runs of unfamiliar projects.
 
 ## Discover a rule before rewriting
 

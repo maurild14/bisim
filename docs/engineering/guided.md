@@ -2,6 +2,8 @@
 
 Use [installation and quickstarts](repositories.md) to open the local viewer with `bisim repo view`. Keep the tab URL, downloaded plans, test values and author handoff private. Only use synthetic inputs in a worker you have reviewed. The [isolation guide](repository-driver.md) explains how to prepare the driver and offline images.
 
+On a fresh workspace, try [Generate checks](automation.md) to populate both the profile and the scope. For combined verification, rehearse the [database transfer](repo-transfer.md) first. The manual steps below let you review or extend coverage when the inferred contract is incomplete.
+
 ## Compare commands
 
 1. Select **Compare**. Choose source and target folders or supply pinned GitHub URLs and confirm public access. Inspect both inventories and any omitted files. Select **Discover behavior**.

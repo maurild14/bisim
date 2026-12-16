@@ -83,3 +83,10 @@ class MigrationTests(compare.Base):
                 self.cli("verify", delivery["id"], "--confirm")
                 (out / "tool.py").write_text("edited")
                 self.cli("verify", delivery["id"], "--confirm", code=3)
+                self.assertNotIn("accepted", self.cli("status", key))
+                self.cli("accept", run["id"], "--digest", run["digest"], "--confirm", code=3)
+                # Recheck the already submitted bytes without reopening the author task.
+                fresh = self.cli("run", key, "--confirm")
+                self.assertNotEqual(run["id"], fresh["id"])
+                self.assertEqual(fresh["verdict"], "pass")
+                self.cli("accept", fresh["id"], "--digest", fresh["digest"], "--confirm")

@@ -52,6 +52,9 @@ class Coverage(Record):
     unverified: list[str]
     inventory_gaps: list[str]
     exclusions: dict[str, str]
+    components: dict[Name, Literal["migrate", "retain", "replace", "retire", "blocked"]]
+    component_operations: dict[Name, list[Name]]
+    retirement_reasons: dict[Name, str]
 
 
 class Decision(Record):

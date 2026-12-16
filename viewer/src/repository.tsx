@@ -16,6 +16,7 @@ import {
 type Inventory = {
   revision: string;
   file_count: number;
+  omitted_count: number;
   notices: string[];
   gaps: string[];
   components: {
@@ -131,6 +132,11 @@ type Report = {
   violations?: Finding[];
   project_verified?: boolean;
   transfer?: { verdict: string };
+  transfer_digest?: string;
+  recovery_target?: string;
+  recovery_available?: boolean;
+  automation?: { learn: boolean; gap?: string; detected: unknown };
+  parent?: string;
   delivery?: { id: string; run: string };
 };
 const words = (value?: string) => value?.replaceAll("_", " ") || "";
@@ -149,15 +155,75 @@ async function request(
   return result;
 }
 
-function InventoryView({ ws }: { ws: Report }) {
+function FilePage({
+  side,
+  workspace,
+  first,
+}: {
+  side: string;
+  workspace: string;
+  first: Inventory;
+}) {
   const [page, setPage] = useState(0);
-  const [view, setView] = useState<Report>();
+  const [item, setItem] = useState(first);
   const { busy, error, perform } = useAction();
   const browse = (p: number) =>
     perform(async () => {
-      setView(await request("inspect", ws.id, { page: String(p) }));
+      const result = await request("inspect", workspace, {
+        side,
+        page: String(p),
+      });
+      setItem(result.inventory[side]);
       setPage(p);
     });
+  const pages = Math.max(
+    1,
+    Math.ceil(Math.max(item.file_count, item.omitted_count) / 100),
+  );
+  return (
+    <div>
+      <h3>{heading(side)} files</h3>
+      {pages > 1 && (
+        <nav
+          aria-label={heading(side) + " inventory pages"}
+          className="repo-actions"
+        >
+          <Button
+            variant="ghost"
+            disabled={!page || busy}
+            onClick={() => browse(page - 1)}
+          >
+            Previous
+          </Button>
+          <span aria-live="polite">
+            Page {page + 1} of {pages}
+          </span>
+          <Button
+            variant="ghost"
+            disabled={page + 1 >= pages || busy}
+            onClick={() => browse(page + 1)}
+          >
+            Next
+          </Button>
+        </nav>
+      )}
+      <Alert text={error} />
+      {item.files?.map((f) => (
+        <p key={f.path}>
+          <code>{f.path}</code> · {f.role} · {f.mode} · {f.size} B
+        </p>
+      ))}
+      <RecordDetails
+        label={"Omissions · " + item.omitted_count}
+        value={item.omitted}
+      />
+    </div>
+  );
+}
+
+function InventoryView({ ws }: { ws: Report }) {
+  const [view, setView] = useState<Report>();
+  const { busy, error, perform } = useAction();
   const items = Object.entries(ws.inventory);
   return (
     <section>
@@ -183,7 +249,10 @@ function InventoryView({ ws }: { ws: Report }) {
                   <code>{id}</code>
                   {Object.entries(evidence).map(([title, values]) => (
                     <p key={title}>
-                      {heading(title)} · {values.join(", ") || "None detected"}
+                      {heading(title)} ·{" "}
+                      {(Array.isArray(values)
+                        ? values.join(", ")
+                        : String(values)) || "None detected"}
                     </p>
                   ))}
                 </details>
@@ -210,45 +279,22 @@ function InventoryView({ ws }: { ws: Report }) {
         <Button
           variant="outline"
           disabled={busy}
-          onClick={() => (view ? setView(undefined) : browse(0))}
+          onClick={() =>
+            view
+              ? setView(undefined)
+              : perform(async () =>
+                  setView(await request("inspect", ws.id, { page: "0" })),
+                )
+          }
         >
           {view ? "Hide files" : "Browse files"}
         </Button>
-        {view && (
-          <>
-            <Button
-              variant="ghost"
-              disabled={!page || busy}
-              onClick={() => browse(page - 1)}
-            >
-              Previous
-            </Button>
-            <span>Page {page + 1}</span>
-            <Button
-              variant="ghost"
-              disabled={
-                busy || items.every(([, v]) => v.file_count <= (page + 1) * 100)
-              }
-              onClick={() => browse(page + 1)}
-            >
-              Next
-            </Button>
-          </>
-        )}
       </div>
       <Alert text={error} />
       {view && (
         <div className="repo-columns">
           {Object.entries(view.inventory).map(([side, item]) => (
-            <div key={side}>
-              <h3>{heading(side)} files</h3>
-              {item.files?.map((f) => (
-                <p key={f.path}>
-                  <code>{f.path}</code> · {f.role} · {f.mode} · {f.size} B
-                </p>
-              ))}
-              <RecordDetails label="Omissions" value={item.omitted} />
-            </div>
+            <FilePage key={side} side={side} workspace={ws.id} first={item} />
           ))}
         </div>
       )}
@@ -289,17 +335,38 @@ function Results({ ws, run, act }: { ws: Report; run: Report; act: Command }) {
   return (
     <section>
       <h1>
-        {run.verdict === "pass"
-          ? "Selected checks passed"
-          : heading(run.verdict || run.state)}
+        {run.state === "stale"
+          ? "Stale evidence"
+          : run.case && run.verdict === "pass"
+            ? "Replay matched"
+            : run.verdict === "pass"
+              ? "Selected checks passed"
+              : heading(run.verdict || run.state)}
       </h1>
       <p className="dim" role="status">
-        {run.project_verified
+        {run.state !== "stale" &&
+        !run.case &&
+        run.coverage.complete &&
+        run.verdict === "pass" &&
+        run.project_verified
           ? "Declared project verified"
           : "Project verification incomplete"}{" "}
         · {selected.length} of {total} selected · {unverified.length} unverified
         · {excluded.length} excluded
       </p>
+      {run.case && (
+        <p className="repo-gap">
+          Diagnostic replay · {run.case} · Full suite required
+          {run.parent && (
+            <Button
+              variant="ghost"
+              onClick={() => go(locationFor(ws.id, run.parent))}
+            >
+              Parent run
+            </Button>
+          )}
+        </p>
+      )}
       {unverified.length > 0 && (
         <p>
           Unverified · {unverified.slice(0, 4).join(", ")}
@@ -422,6 +489,10 @@ function Results({ ws, run, act }: { ws: Report; run: Report; act: Command }) {
 }
 
 const confirmations: Record<string, [string, string]> = {
+  recovery: [
+    "Export recovery kit",
+    "Write a private copy of the accepted synthetic data to a new folder.",
+  ],
   capture: [
     "Capture source",
     "Run the source profile twice on fresh copies using only the reviewed cases.",
@@ -469,6 +540,8 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
   }>();
   const [disconnected, setDisconnected] = useState(false);
   const [operation, setOperation] = useState("");
+  const [author, setAuthor] = useState("cli");
+  const [allowAuthor, setAllowAuthor] = useState(false);
   const { busy, error, perform, clear } = useAction();
   const cancel = useAction();
   useEffect(() => {
@@ -534,18 +607,25 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
     ) {
       go(locationFor(result.workspace || ws.id, result.id));
       setRun(result);
-    } else if (["doctor", "ci", "export", "verify"].includes(action)) {
+    } else if (
+      ["doctor", "ci", "export", "verify", "recovery"].includes(action) ||
+      (action === "auto" && result.blocking)
+    ) {
       setDiagnostic({
         title:
-          action === "ci"
-            ? "CI report"
-            : action === "export"
-              ? result.state === "cancelled"
-                ? "Export cancelled"
-                : options.report_only
-                  ? "Report saved"
-                  : "Delivery exported"
-              : heading(result.reason || result.state),
+          action === "recovery"
+            ? result.state === "cancelled"
+              ? "Export cancelled"
+              : "Recovery kit saved"
+            : action === "ci"
+              ? "CI report"
+              : action === "export"
+                ? result.state === "cancelled"
+                  ? "Export cancelled"
+                  : options.report_only
+                    ? "Report saved"
+                    : "Delivery exported"
+                : heading(result.reason || result.state),
         next: result.next,
         detail: result.worker ?? result,
       });
@@ -553,7 +633,10 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
       setWs((old) => (old?.state === "cancelled" ? old : result));
       if (result.capture && result.verdict !== "pass") {
         const proposal =
-          !result.history.length && !result.attempts.length && !result.fix
+          !result.automation &&
+          !result.history.length &&
+          !result.attempts.length &&
+          !result.fix
             ? observedDraft(result.plan, result.capture)
             : undefined;
         setDiagnostic({
@@ -601,10 +684,14 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
     });
   const client = ws.plan?.client || "cli";
   const primary = (info: Report): [string, () => void] => {
+    const runOptions =
+      ["codex", "claude"].includes(client) && info.automation
+        ? { client, until: "review" }
+        : { client };
     if (info.task && info.state !== "draft")
-      return ["Resume work", () => act("resume", { client })];
+      return ["Resume work", () => act("resume", runOptions)];
     if (info.state === "ready")
-      return ["Run approved scope", () => act("run", { client })];
+      return ["Run approved scope", () => act("run", runOptions)];
     if (
       !info.discoveries.length &&
       !info.profile &&
@@ -695,6 +782,65 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
             {ws.next} <Busy active={active} />
           </p>
           {ws.blocking && <p className="repo-gap">{heading(ws.blocking)}</p>}
+          {ws.automation && (
+            <>
+              <p className="dim">
+                {ws.automation.learn
+                  ? "Generated inputs · Capture the source to learn stable expectations."
+                  : "Expectations derived from two source runs. Review the selected behavior before approval."}
+              </p>
+              <RecordDetails
+                label="Detected technologies and dependencies"
+                value={ws.automation.detected}
+              />
+            </>
+          )}
+          {canEdit &&
+            !editor &&
+            ws.state === "draft" &&
+            !ws.plan &&
+            (ws.target.data === "retain" ||
+              (move && ws.transfer?.verdict === "pass")) && (
+              <section>
+                {ws.mode === "migrate" && (
+                  <label>
+                    Implementation by
+                    <select
+                      value={author}
+                      onChange={(e) => {
+                        setAuthor(e.target.value);
+                        setAllowAuthor(false);
+                      }}
+                    >
+                      <option value="cli">Manual CLI</option>
+                      <option value="mcp">MCP</option>
+                      <option value="codex">Codex CLI</option>
+                      <option value="claude">Claude Code</option>
+                    </select>
+                  </label>
+                )}
+                {["codex", "claude"].includes(author) && (
+                  <Choice checked={allowAuthor} change={setAllowAuthor}>
+                    Include approved task details and synthetic examples in the
+                    provider request. Allow up to three paid starts after
+                    approval.
+                  </Choice>
+                )}
+                <Button
+                  disabled={
+                    ["codex", "claude"].includes(author) && !allowAuthor
+                  }
+                  onClick={() =>
+                    act("auto", { client: author, share_context: allowAuthor })
+                  }
+                >
+                  Generate checks
+                </Button>
+                <p className="dim">
+                  Prepare commands and synthetic cases without running code.
+                </p>
+              </section>
+            )}
           {ws.task && !closed && ws.state !== "draft" && (
             <div className="repo-gap">
               <h2>
@@ -764,6 +910,29 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
                 label="Recovery and reconciliation"
                 value={ws.transfer}
               />
+              {canEdit &&
+                ws.target.data === "only" &&
+                ws.transfer_digest &&
+                ws.state === "review" && (
+                  <Button
+                    onClick={() =>
+                      act("accept", { digest: ws.transfer_digest })
+                    }
+                  >
+                    Accept transfer
+                  </Button>
+                )}
+              {ws.recovery_target && (
+                <p>
+                  Recovery kit · {ws.recovery_target} ·{" "}
+                  {ws.recovery_available ? "Available" : "Acceptance required"}
+                </p>
+              )}
+              {canEdit && ws.recovery_available && (
+                <Button onClick={() => act("recovery")}>
+                  Export recovery kit
+                </Button>
+              )}
             </>
           )}
           {!editor && canEdit && (
@@ -922,9 +1091,29 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
               <code>
                 {pending.options.case
                   ? String(pending.options.case)
-                  : run?.digest || ws.digest}
+                  : String(
+                      pending.options.digest ||
+                        run?.digest ||
+                        ws.digest ||
+                        ws.transfer_digest ||
+                        "",
+                    )}
               </code>
               <p>{ws.plan?.selected.join(", ")}</p>
+              {pending.action === "approve" && (
+                <Choice
+                  checked={pending.options.run === true}
+                  change={(run) =>
+                    setPending({
+                      ...pending,
+                      options: { ...pending.options, run },
+                    })
+                  }
+                >
+                  Run immediately after approval and continue authorized repairs
+                  until review
+                </Choice>
+              )}
               {pending.action === "replay" && (
                 <Choice
                   checked={pending.options.reduce === true}

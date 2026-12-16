@@ -45,7 +45,9 @@ class WorkerTests(unittest.TestCase):
             "input_ref": "a" * 32,
             "input": {"profile": self.profile, "path": str(self.path), "channels": ["cli"]},
         }
-        env = patch.dict(os.environ, BISIM_OBSERVER_IMAGE="sha256:" + "a" * 64)
+        env = patch.dict(
+            os.environ, BISIM_OBSERVER_IMAGE="sha256:" + "a" * 64, BISIM_REPO_ISOLATION="runsc"
+        )
         env.start()
         self.addCleanup(env.stop)
 
@@ -196,3 +198,27 @@ class WorkerTests(unittest.TestCase):
             self.assertNotEqual(read("pairs").returncode, 0)
             db.executescript("DELETE FROM pairs; INSERT INTO pairs VALUES ('first',2,3);")
             self.assertNotEqual(read("pairs").returncode, 0)
+            db.executescript("""
+                CREATE TABLE parents(id INTEGER PRIMARY KEY,owner INTEGER, name TEXT);
+                INSERT INTO parents VALUES(1,2,'protected'),(2,1,'active');
+                CREATE TABLE links(parent_id INTEGER, item_id INTEGER);
+                INSERT INTO links VALUES(1,1),(2,2);
+            """)
+            spec.update(
+                columns=["owner", "item_id", "parent_id", "label"],
+                order=["owner", "parent_id"],
+                identity=["owner", "parent_id"],
+                booleans=[],
+                lookup={
+                    "table": "parents",
+                    "local": "parent_id",
+                    "remote": "id",
+                    "columns": {"owner": "owner", "label": "name"},
+                },
+            )
+            self.assertEqual(
+                driver.parse(read("links").stdout)["result"],
+                [[1, 2, 2, "active"], [2, 1, 1, "protected"]],
+            )
+            spec["lookup"]["remote"] = "name"
+            self.assertNotEqual(read("links").returncode, 0)

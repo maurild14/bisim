@@ -320,10 +320,47 @@ def _sequence(db, plan):
     return state
 
 
-def _load(db, plan, rows, result):
-    for sql in _ddl(plan):
+def application_schema(plan):
+    """The SQL supplied to the author, excluding verifier-owned progress tables."""
+    return ";\n".join(_ddl(plan)[2:]) + ";\n"
+
+
+def _installation(plan, root):
+    """Admit only the reviewed CREATE TABLE grammar. Never run a project script.
+
+    Type choices are safe to install and must pass the independent catalog check.
+    All identifiers, constraints, statement boundaries and their order are fixed.
+    """
+    statements = _ddl(plan)
+    if root is None:
+        return statements
+    schema = root / "schema.sql"
+    _check(
+        plan["target"] == "postgres"
+        and schema.is_file()
+        and schema.resolve() == schema
+        and schema.stat().st_nlink == 1
+        and schema.stat().st_size <= 32768,
+        "schema_required",
+    )
+    text = schema.read_text(encoding="utf-8")
+    parts = text.split(";")
+    _check(len(parts) == len(statements) - 1 and not parts[-1].strip(), "invalid_schema")
+    for i, sql in enumerate(parts[:-1], start=2):
+        normalized = " ".join(sql.split())
+        pattern = re.escape(statements[i])
+        pattern = re.sub(r"\b(?:BIGINT|TEXT|BOOLEAN)\b", "(?:BIGINT|TEXT|BOOLEAN)", pattern)
+        _check(re.fullmatch(pattern, normalized), "invalid_schema")
+        statements[i] = normalized
+    return statements
+
+
+def _load(db, plan, rows, result, *, installation=None):
+    for sql in _installation(plan, installation):
         db.execute(sql)
     db.commit()
+    if installation is not None:
+        _sequence(db, plan)
     tables = plan["tables"]
     chunk = plan["chunk"]
     prefix = [[] for _ in tables]
@@ -434,12 +471,15 @@ def _source_clone(stack, root, restore):
     return copy
 
 
-def _control(stack, root, server, plan, expected):
+def _control(stack, root, server, plan, expected, *, installation=None):
     # Populate T only from the reviewer projection. Neither the proposed
     # mapping, imported generation nor checkpoint stream participates.
     db = stack.enter_context(closing(server.database() if server else _SQLite(root)))
-    for statement in _ddl(plan):
+    for statement in _installation(plan, installation):
         db.execute(statement)
+    if installation is not None:
+        db.commit()
+        _sequence(db, plan)
     for table, rows in zip(plan["tables"], expected, strict=True):
         fields = sorted(table["columns"])
         sql = f"INSERT INTO {_identifier(table['target'])} ({_names(fields)}) VALUES ({','.join('?' for _ in fields)})"

@@ -81,6 +81,28 @@ class IntakeTests(unittest.TestCase):
                     intake.snapshot(url, self.dest, fetch=True)
         self.assertFalse(self.dest.exists())
 
+    def test_github_permalink_preview_keeps_ref_and_component_consistent(self):
+        url = "https://github.com/example/tool"
+        pin = "1" * 40
+        with patch("socket.socket", side_effect=AssertionError):
+            result = intake.snapshot(url + "/tree/main/src/my%20app/", self.dest)
+            self.assertEqual(result["project"], "example/tool")
+            self.assertEqual(result["ref"], "main")
+            self.assertEqual(result["component"], "src/my app")
+            self.assertEqual(intake.snapshot(url + "/commit/" + pin, self.dest)["ref"], pin)
+            explicit = intake.snapshot(url + "/tree/new/feature/api", self.dest, ref="new/feature")
+            self.assertEqual(explicit["component"], "api")
+            for suffix, args in (
+                ("/commit/main", {}),
+                ("/commit/" + pin, {"ref": "other"}),
+                ("/tree/main/api", {"component": "different"}),
+                ("/tree/main/%2e%2e/sibling", {}),
+                ("/tree/main?token=secret", {}),
+                ("/tree/main/api", {"ref": "other"}),
+            ):
+                with self.assertRaises(ValueError):
+                    intake.snapshot(url + suffix, self.dest, fetch=True, **args)
+
     def test_g02_github_tree_identity_and_archive_integrity(self):
         base = "https://github.com/example/tool"
         pin = "1" * 40

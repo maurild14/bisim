@@ -109,6 +109,7 @@ export function ProfileGuide({
             ) : null;
           };
           const build = env.build ?? [];
+          const readers = env.readers ?? [];
           return (
             <fieldset key={side}>
               <legend>{side === "source" ? "Source" : "Target"}</legend>
@@ -178,6 +179,98 @@ export function ProfileGuide({
                   update={(ready) => patch({ ready })}
                 />
               </details>
+              {Array.isArray(readers) && readers.every(object) && (
+                <details open={readers.length > 0}>
+                  <summary>Persistence readers</summary>
+                  <p className="dim">
+                    Use matching reader IDs on both sides. Include owner,
+                    identity and every stored value needed to check the write.
+                  </p>
+                  {readers.map((reader, i) => {
+                    const updateReader = (p: JsonMap) =>
+                      patch({
+                        readers: readers.map((r, n) =>
+                          i === n ? { ...r, ...p } : r,
+                        ),
+                      });
+                    return (
+                      <fieldset key={i}>
+                        <legend>
+                          Reader {i + 1} · {String(reader.kind)}
+                        </legend>
+                        {[
+                          "id",
+                          "table",
+                          ...(reader.kind === "sqlite" ? ["file"] : []),
+                        ].map((key) => (
+                          <Field
+                            key={key}
+                            label={
+                              {
+                                id: "Reader ID",
+                                table: "Table",
+                                file: "SQLite file",
+                              }[key] || key
+                            }
+                            text={String(reader[key] ?? "")}
+                            update={(v) => updateReader({ [key]: v })}
+                          />
+                        ))}
+                        {["columns", "order", "identity", "booleans"].map(
+                          (key) => {
+                            const value = reader[key] ?? [];
+                            return list(value) ? (
+                              <Text
+                                key={key}
+                                label={key + " · one per line"}
+                                value={value.join("\n")}
+                                onChange={(v) =>
+                                  updateReader({ [key]: lines(v) })
+                                }
+                              />
+                            ) : null;
+                          },
+                        )}
+                        <Button
+                          variant="ghost"
+                          onClick={() =>
+                            patch({
+                              readers: readers.filter((_, n) => i !== n),
+                            })
+                          }
+                        >
+                          Remove reader
+                        </Button>
+                      </fieldset>
+                    );
+                  })}
+                  {["sqlite", ...(side === "target" ? ["postgres"] : [])].map(
+                    (kind) => (
+                      <Button
+                        variant="outline"
+                        key={kind}
+                        disabled={readers.length >= 4}
+                        onClick={() =>
+                          patch({
+                            readers: [
+                              ...readers,
+                              {
+                                kind,
+                                id: "",
+                                table: "",
+                                columns: [],
+                                order: [],
+                              },
+                            ],
+                          })
+                        }
+                      >
+                        Add {kind === "sqlite" ? "SQLite" : "PostgreSQL"} reader
+                      </Button>
+                    ),
+                  )}
+                </details>
+              )}
             </fieldset>
           );
         })}

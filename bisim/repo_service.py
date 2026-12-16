@@ -9,6 +9,15 @@ from functools import wraps
 from pathlib import Path
 
 from . import repo_intake as intake
+from .repo_results import (
+    decide,
+    exit_code,
+    interrupt,
+    public,
+    redacted,
+    revoke_acceptance,
+    save_case,
+)
 from .repo_store import Denied, Store, digest, new_output, require, uid
 
 SIDES = ("source", "target")
@@ -105,6 +114,19 @@ def summary(ws, page=None):
         from .repo_codex import model_name
 
         result["execution"]["model"] = model_name() or "interactive"
+    if ws.get("transfer"):
+        material = ws.get("imported")
+        result.update(
+            transfer_digest=transfer_digest(ws),
+            recovery_target=material["plan"]["target"] if material else None,
+            recovery_available=recovery_available(ws),
+        )
+        if ws["state"] == "accepted" and not result["recovery_available"]:
+            result.update(
+                state="draft",
+                reason="stale_transfer",
+                next="Review and repeat the transfer with the current verifier.",
+            )
     if ws["mode"] == "migrate" and ws.get("discovered") and not ws.get("plan"):
         from .repo_profile import work_order
 
@@ -114,6 +136,7 @@ def summary(ws, page=None):
             k: item.get(k) for k in ("revision", "pin", "components", "gaps", "notices", "limits")
         }
         view["file_count"] = len(item["files"])
+        view["omitted_count"] = len(item["omitted"])
         if page is not None:
             require(0 <= page < 10000)
             view["files"] = item["files"][page * 100 : page * 100 + 100]
@@ -127,6 +150,8 @@ def summary(ws, page=None):
         "digest",
         "history",
         "baseline",
+        "automation",
+        "partial_capture",
         "progress",
         "task",
         "delivery",
@@ -142,6 +167,18 @@ def summary(ws, page=None):
     ):
         if key in ws:
             result[key] = ws[key]
+    if ws.get("baseline") and ws["state"] not in ("running", "cancelled"):
+        from .repo_profile import valid_capture
+
+        if not valid_capture(ws):
+            for field in ("baseline", "digest", "accepted"):
+                result.pop(field, None)
+            result.update(
+                state="draft",
+                reason="stale_capture",
+                next="Recapture the source under the current verification environment.",
+                recovery_available=False,
+            )
     result["coverage"] = {
         "complete": False,
         "inventory_gaps": gaps,
@@ -149,6 +186,34 @@ def summary(ws, page=None):
         "unverified": [d["id"] for d in ws["discoveries"]],
     }
     return result
+
+
+def transfer_digest(ws):
+    from .repo_profile import engine
+
+    material = ws.get("imported")
+    if (
+        not material
+        or material.get("engine") != engine()
+        or ws["transfer"]["verdict"] != "pass"
+        or material["result"] != digest(ws["transfer"])
+    ):
+        return None
+    return digest([ws["id"], ws["pins"], ws["target"], material])
+
+
+def recovery_available(ws):
+    from .repo_profile import commitment
+
+    return bool(
+        ws["state"] == "accepted"
+        and ws.get("transfer_accepted")
+        and ws["transfer_accepted"] == transfer_digest(ws)
+        and (
+            ws["target"]["data"] == "only"
+            or (ws.get("accepted") and ws.get("grant") == commitment(ws))
+        )
+    )
 
 
 def trees(store, ws):
@@ -176,6 +241,24 @@ def execute(args):
     store = Store()
     item = store.read(args["id"])
     ws = store.read(item["workspace"]) if "workspace" in item else item
+    if action == "accept" and item["id"] == ws["id"] and ws["target"]["data"] == "only":
+        trees(store, ws)
+        require(
+            ws["state"] in ("review", "accepted")
+            and args.get("confirm")
+            and args.get("digest")
+            and args["digest"] == transfer_digest(ws),
+            "verified_transfer_required",
+        )
+        ws.update(
+            state="accepted",
+            reason="transfer_accepted",
+            transfer_accepted=args["digest"],
+            next="Export the synthetic recovery kit. Application behavior remains unverified.",
+        )
+        with store.transaction() as tx:
+            tx.save(ws, "accept_transfer")
+        return summary(ws), 0
     if action in ("show", "ci", "accept", "export", "replay", "fix", "verify"):
         return result_action(store, ws, item, args)
     require(ws["id"] == item["id"])
@@ -185,7 +268,10 @@ def execute(args):
         info = ws["inputs"][side]
         cursor = args.get("cursor")
         require(not cursor or args["page"] == 0, "choose_page_or_cursor")
-        result["page"] = intake.page(info, cursor or f"{info['pin']}:{args['page'] * 100}")
+        offset = args["page"] * 100
+        if not cursor and len(info["files"]) < offset < len(info["omitted"]):
+            offset = len(info["files"])
+        result["page"] = intake.page(info, cursor or f"{info['pin']}:{offset}")
         result["inventory"][side]["files"] = result["page"]["files"]
         return result, 0
     if action == "status":
@@ -194,6 +280,7 @@ def execute(args):
         with store.transaction() as tx:
             ws = tx.get(ws["id"])
             if ws["state"] != "cancelled":
+                interrupt(tx, ws, "cancelled")
                 ws.update(
                     state="cancelled",
                     reason="cancelled",
@@ -219,19 +306,18 @@ def execute(args):
 
         return {"profile": template(ws), **summary(ws)}, 0
     paths = trees(store, ws)
+    if action == "auto":
+        from .repo_auto import configure
+
+        return configure(store, ws, paths, args)
     if action == "transfer":
         return transfer(store, ws, args)
     if action == "recovery":
         from .repo_transfer import recovery_kit
 
         require(args.get("confirm"), "confirm_synthetic_data_export")
-        material = ws.get("imported")
-        require(
-            material
-            and material["result"] == digest(ws["transfer"])
-            and ws["transfer"]["verdict"] == "pass",
-            "verified_transfer_required",
-        )
+        require(recovery_available(ws), "accepted_transfer_required")
+        material = ws["imported"]
         dest = destination(store, ws, args["out"])
         if ws.get("delivery"):
             exported = store.read(ws["delivery"]["id"])
@@ -240,6 +326,7 @@ def execute(args):
             tx.save(ws, "recovery", destination="private_directory")
             receipt = recovery_kit(dest, material, ws["transfer"])
         return receipt, 0
+    require(ws["target"]["data"] != "only", "data_only_workspace")
     if action in ("discover", "plan", "profile", "approve"):
         from .repo_profile import prepare
 
@@ -249,6 +336,8 @@ def execute(args):
         return summary(ws), 0
     require(args.get("confirm"), "confirmation_required")
     require(ws.get("profile") and ws.get("plan"), "review_profile_and_scope")
+    if args.get("approved_digest"):
+        require(ws.get("grant") == args["approved_digest"], "stale_scope")
     if args.get("until") == "review" and (ws["mode"] == "migrate" or ws.get("fix")):
         return supervise(store, ws, args)
     return run(store, ws, args, paths)
@@ -259,6 +348,8 @@ def supervise(store, ws, args):
     import time
 
     while True:
+        if args.get("approved_digest"):
+            require(ws.get("grant") == args["approved_digest"], "stale_scope")
         reply, code = run(store, ws, args, trees(store, ws))
         ws = store.read(ws["id"])
         if ws["state"] in ("review", "accepted", "rejected", "cancelled", "running"):
@@ -297,15 +388,18 @@ def reserve(store, ws, action):
 
 
 def expire(store, ws):
-    ws.update(
-        state="expired",
-        lease=None,
-        grant=None,
-        reason="deadline",
-        next="Review a new scope and budget.",
-    )
     with store.transaction() as tx:
+        partial = interrupt(tx, ws, "deadline")
+        ws.update(
+            state="expired",
+            lease=None,
+            grant=None,
+            reason="deadline",
+            next="Review a new scope and budget.",
+        )
         tx.save(ws, "expire", "worker")
+    if partial:
+        return public(partial), exit_code(partial)
     return summary(ws), 2
 
 
@@ -322,6 +416,7 @@ def reconcile_on_error(worker):
                 with store.transaction() as tx:
                     current = tx.get(ws["id"])
                     if current.get("receipt") == ws["receipt"] and current.get("lease"):
+                        interrupt(tx, current, "worker_interrupted")
                         current.update(
                             lease=None,
                             grant=None,
@@ -337,20 +432,27 @@ def reconcile_on_error(worker):
 
 @reconcile_on_error
 def transfer(store, ws, args):
-    from . import repo_transfer
+    from . import repo_mapping, repo_profile, repo_transfer
 
     require(
         ws["target"]["data"] == "move"
         or (ws["mode"] == "migrate" and ws["target"]["data"] == "only"),
         "data_scope_required",
     )
-    db, plan = Path(args["source"]), args["document"]
+    db, plan = Path(args["source"]), args.get("document")
+    suggested = plan is None
+    if suggested:
+        plan = repo_mapping.suggest(db, repo_mapping.destination(ws["target"]))
+    elif ws["target"].get("store") or ws["target"]["data"] == "move":
+        require(plan["target"] == repo_mapping.destination(ws["target"]), "target_store_mismatch")
     preview = repo_transfer.preview(db, plan)
-    commitment = digest([ws["id"], ws["pins"], preview["digest"]])
+    engine = repo_profile.engine()
+    commitment = digest([ws["id"], ws["pins"], preview["digest"], engine])
     if not args["confirm"]:
         return {
             **summary(ws),
             "preview": preview,
+            **({"suggested_mapping": plan} if suggested else {}),
             "digest": commitment,
             "next": "Review the synthetic mapping and confirm this digest.",
         }, 0
@@ -360,21 +462,29 @@ def transfer(store, ws, args):
         require(
             not ws.get("task") and not ws.get("grant") and not ws.get("candidate"), "active_scope"
         )
+    for field in (
+        "imported",
+        "transfer",
+        "transfer_accepted",
+        "baseline",
+        "grant",
+        "digest",
+        "deadline",
+    ):
+        ws.pop(field, None)
     if not reserve(store, ws, "transfer"):
         return summary(ws), 0
     result = repo_transfer.verify(db, plan, confirm=True, digest=preview["digest"])
-    if moving:
-        for field in ("imported", "baseline", "grant", "digest", "deadline"):
-            ws.pop(field, None)
-        if result["verdict"] == "pass" and plan["target"] == "postgres":
-            with repo_transfer._source(db, plan) as (_, rows, proof):
-                require(proof == preview, "stale_transfer")
-                ws["imported"] = {
-                    "plan": plan,
-                    "rows": rows,
-                    "proof": proof,
-                    "result": digest(result),
-                }
+    if result["verdict"] == "pass":
+        with repo_transfer._source(db, plan) as (_, rows, proof):
+            require(proof == preview and engine == repo_profile.engine(), "stale_transfer")
+            ws["imported"] = {
+                "plan": plan,
+                "rows": rows,
+                "proof": proof,
+                "result": digest(result),
+                "engine": engine,
+            }
     ws.update(
         transfer=result,
         state="draft" if moving else "review",
@@ -382,7 +492,7 @@ def transfer(store, ws, args):
         reason="application_unverified",
         next="Capture source operations and review both target generations."
         if moving
-        else "Review recovery and remaining application obligations.",
+        else "Review the transfer result and accept its exact digest before recovery.",
     )
     with store.transaction() as tx:
         tx.save(ws, "transfer_result", "worker")
@@ -403,21 +513,64 @@ def active(ws):
     require(ws.get("deadline", 0) > time.time(), "approval_expired")
 
 
+def observe_cases(ws, paths, checkpoint, cases, cancelled, learning):
+    """Order independent disposable generations and bound their combined evidence."""
+    from . import repo_driver, repo_evaluate
+    from .repo_records import Observation
+
+    run_id = checkpoint["id"]
+    combined = checkpoint["combined"]
+    roles = repo_evaluate.roles_for(capture=checkpoint["capture"], combined=combined)
+    used = 0
+
+    def observation(role, case):
+        if cancelled():
+            return {"gaps": ["cancelled"]}
+        path = paths["target" if role in ("T", "M") else "source"]
+        identity = {"schema": "observation/v3", "run": run_id, "side": role, "case": case["id"]}
+        try:
+            options = {"imported": ws["imported"]} if combined and role in ("T", "M") else {}
+            if learning:
+                options["learning"] = True
+            reading = repo_driver.observe(
+                ws["profile"], path, role, case, cancel=cancelled, **options
+            )
+            return Observation.model_validate({**reading, **identity}).export()
+        except (ValueError, TypeError, KeyError, OSError, RecursionError) as exc:
+            return {
+                **identity,
+                "gaps": [str(exc) if isinstance(exc, Denied) else "worker_unavailable"],
+            }
+
+    for operation, case in cases:
+        readings = {}
+        # Only independent disposable generations can overlap. Authorization,
+        # evidence accounting and workspace writes remain serialized.
+        with ThreadPoolExecutor(
+            max_workers=2 if os.getenv("BISIM_REPO_WORKERS") == "2" else 1
+        ) as pool:
+            for role, reading in zip(
+                roles, pool.map(observation, roles, [case] * len(roles)), strict=True
+            ):
+                used += len(json.dumps(reading).encode())
+                readings[role] = reading if used <= 750000 else {"gaps": ["evidence_budget"]}
+        yield operation, case, readings
+
+
 @reconcile_on_error
 def run(store, ws, args, paths, *, parent=None, delivery=None):
     import time
 
     from . import repo_driver, repo_evaluate, repo_profile
-    from .repo_records import Decision, Observation
 
     capture = args["action"] == "capture"
+    learning = capture and ws.get("automation", {}).get("learn", False)
     only = args.get("case")
     plan = ws["plan"]
     combined = bool(
         ws["target"]["data"] == "move"
-        and ws.get("imported")
-        and ws["imported"]["result"] == digest(ws.get("transfer"))
-        and ws["transfer"]["verdict"] == "pass"
+        and transfer_digest(ws)
+        and ws["imported"]["plan"]["target"] == "postgres"
         and any(r["kind"] == "postgres" for r in ws["profile"]["target"]["readers"])
     )
     cases = [
@@ -439,10 +592,14 @@ def run(store, ws, args, paths, *, parent=None, delivery=None):
                     return outcome
                 paths = trees(store, ws)
         require("target" in paths, "missing_candidate")
-    elif ws.get("baseline") and ws["state"] == "draft":
-        return summary(ws), 0
     else:
+        if ws.get("baseline") and not repo_profile.valid_capture(ws):
+            repo_profile.invalidate(ws)
+        if ws.get("baseline") and ws["state"] == "draft":
+            return summary(ws), 0
         require(ws["state"] == "draft", "preview_required")
+        repo_profile.validate_scope(plan, ws, learning=learning)
+        identity = repo_profile.capture_identity(ws)
     if (
         not capture
         and not parent
@@ -452,65 +609,55 @@ def run(store, ws, args, paths, *, parent=None, delivery=None):
     ):
         previous = store.read(ws["last"])
         return public(previous), exit_code(previous)
+    state = ws["state"]
     lease = reserve(store, ws, args["action"])
     if lease is None:
         return summary(ws), 0
     evidence = {}
     run_id = uid()
+    checkpoint = {
+        "id": run_id,
+        "parent": parent,
+        "delivery": delivery,
+        "only": only,
+        "capture": capture,
+        "combined": combined,
+        "evidence": evidence,
+    }
     deadline = time.time() + 60 * plan["minutes"] if capture else ws["deadline"]
-    used = 0
 
     def cancelled():
         return store.read(ws["id"]).get("lease") != lease or time.time() >= deadline
 
-    def observation(role, case):
+    for operation, case, readings in observe_cases(
+        ws, paths, checkpoint, cases, cancelled, learning
+    ):
         if cancelled():
-            return {"gaps": ["cancelled"]}
-        path = paths["target" if role in ("T", "M") else "source"]
-        identity = {"schema": "observation/v3", "run": run_id, "side": role, "case": case["id"]}
-        try:
-            options = {"imported": ws["imported"]} if combined and role in ("T", "M") else {}
-            reading = repo_driver.observe(
-                ws["profile"], path, role, case, cancel=cancelled, **options
-            )
-            return Observation.model_validate({**reading, **identity}).export()
-        except (ValueError, TypeError, KeyError, OSError, RecursionError) as exc:
-            return {
-                **identity,
-                "gaps": [str(exc) if isinstance(exc, Denied) else "worker_unavailable"],
-            }
+            current = store.read(ws["id"])
+            if current.get("lease") != lease:
+                return summary(current), 5
+            return expire(store, ws)
+        evidence[case["id"]] = readings
+        save_case(store, ws, checkpoint, operation, len(cases))
+    if learning:
+        from .repo_auto import check_capture, learn
 
-    for operation, case in cases:
-        readings = evidence[case["id"]] = {}
-        roles = ["R1", "R2"] if capture else ["R1", "R2", "T"]
-        if combined and not capture:
-            roles.append("M")
-        # Only independent disposable generations can overlap. Authorization,
-        # evidence accounting and workspace writes remain serialized.
-        with ThreadPoolExecutor(
-            max_workers=2 if os.getenv("BISIM_REPO_WORKERS") == "2" else 1
-        ) as pool:
-            for role, reading in zip(
-                roles, pool.map(observation, roles, [case] * len(roles)), strict=True
-            ):
-                used += len(json.dumps(reading).encode())
-                readings[role] = reading if used <= 750000 else {"gaps": ["evidence_budget"]}
-        if cancelled():
-            if time.time() >= deadline:
-                return expire(store, ws)
-            return summary(store.read(ws["id"])), 5
-        ws["progress"] = {"operation": operation, "completed": len(evidence), "total": len(cases)}
-        with store.transaction() as tx:
-            tx.save(ws, "case", "worker")
+        require(identity == repo_profile.capture_identity(ws), "stale_capture")
+        plan = learn(ws, evidence)
     evaluation = repo_evaluate.evaluate(
-        plan, evidence, capture=capture, only=only, combined=combined
+        plan, evidence, capture=capture, only=only, combined=combined, profile=ws["profile"]
     )
+    if learning:
+        check_capture(ws, evaluation)
+        if evaluation["verdict"] == "pass":
+            repo_profile.validate_scope(ws["plan"], ws)
+        identity = repo_profile.capture_identity(ws)
     reduction = None
     if args.get("reduce") and only and evaluation["first_difference"] and not combined:
 
         def reproduce(trimmed):
             observations = {}
-            for side in ("R1", "R2", "T"):
+            for side in repo_evaluate.roles_for():
                 if cancelled():
                     return evaluation | {"verdict": "inconclusive"}
                 try:
@@ -529,7 +676,9 @@ def run(store, ws, args, paths, *, parent=None, delivery=None):
                 if op["id"] == evaluation["first_difference"]["operation"]
             )
             subset = {**plan, "operations": [{**operation, "cases": [trimmed]}]}
-            return repo_evaluate.evaluate(subset, {only: observations}, only=only)
+            return repo_evaluate.evaluate(
+                subset, {only: observations}, only=only, profile=ws["profile"]
+            )
 
         reduction = repo_evaluate.minimize(cases[0][1], evaluation["first_difference"], reproduce)
     pins = {side: intake.tree_digest(path) for side, path in paths.items()}
@@ -538,16 +687,23 @@ def run(store, ws, args, paths, *, parent=None, delivery=None):
         and pins.get("target") == ws.get("candidate", {}).get("digest", ws["pins"]["target"]),
         "stale_tree",
     )
-    ws.update(lease=None, state="draft" if capture else "review")
+    if time.time() >= deadline:
+        return expire(store, ws)
+    ws.pop("checkpoint", None)
+    ws.update(lease=None, state=state if parent else "draft" if capture else "review")
     if capture:
-        report = {**evaluation, "digest": digest(evidence)}
+        require(identity == repo_profile.capture_identity(ws), "stale_capture")
+        report = {**evaluation, "digest": digest(evidence), "identity": identity}
         ws["reason"] = "captured" if report["verdict"] == "pass" else "reference_incomplete"
         if report["verdict"] == "pass":
             ws["baseline"] = report
             ws["digest"] = repo_profile.commitment(ws)
             ws["next"] = "Review source observations and approve the scope digest."
         else:
+            ws["digest"] = repo_profile.commitment(ws)
             ws["next"] = "Check the isolated worker, starting state and reference rules."
+            if ws.get("automation", {}).get("adjustment") == "try_standard_input":
+                ws["next"] = "Review the standard input bindings and capture the source again."
         with store.transaction() as tx:
             tx.save(ws, "capture", "worker")
         return {
@@ -557,72 +713,12 @@ def run(store, ws, args, paths, *, parent=None, delivery=None):
             "coverage": report["coverage"],
         }, exit_code(report)
     active(ws)
-    coverage = evaluation["coverage"]
-    remaining = [
-        d["id"]
-        for d in ws["discoveries"]
-        if d["id"] not in coverage["selected"] or d["status"] in ("unsupported", "candidate-only")
-    ]
-    remaining.extend(
-        op["id"]
-        for op in plan["operations"]
-        if op["id"] not in coverage["selected"] and op["id"] not in remaining
-    )
-    coverage.update(
-        unverified=remaining,
-        inventory_gaps=summary(ws)["coverage"]["inventory_gaps"],
-        exclusions=plan["exclusions"],
-    )
-    if ws["target"]["data"] != "retain" and not combined:
-        coverage["gaps"].append({"reason": "combined_generation_unverified"})
-        coverage["complete"] = False
-        if evaluation["verdict"] == "pass":
-            evaluation["verdict"] = "inconclusive"
-    verdict = evaluation["verdict"]
-    components = {c["id"] for c in ws["inputs"]["source"]["components"]}
-    full = bool(
-        plan.get("inventory_reviewed")
-        and verdict == "pass"
-        and not only
-        and not remaining
-        and not coverage["inventory_gaps"]
-        and not plan["exclusions"]
-        and components
-        and set(plan["components"]) == components
-        and "blocked" not in plan["components"].values()
-        and (delivery or ws["mode"] == "compare" and not ws.get("fix"))
-        and len(ws["inputs"]["source"]["files"]) > 0
-        and ws["discoveries"]
-    )
-    decision = dict(
-        schema="decision/v3",
-        id=run_id,
-        workspace=ws["id"],
-        state="review",
-        reason=verdict,
-        scope=ws["grant"],
-        pins=pins,
-        project_verified=full,
-        reduction=reduction,
-        parent=parent,
-        case=only,
-        delivery=delivery,
-        evidence=digest(evidence),
-        next={
-            "pass": "Review the exact scoped result.",
-            "regression": "Replay the first difference on fresh generations.",
-            "inconclusive": "Restore missing observations and recheck.",
-        }[verdict],
-        **evaluation,
-    )
-    decision["digest"] = digest(decision)
-    Decision.model_validate(decision)
-    decision["private"] = evidence
-    ws["history"].append(run_id)
+    decision = decide(ws, checkpoint, evaluation, reduction=reduction)
+    verdict = decision["verdict"]
     ws.update(reason=verdict, next=decision["next"])
     if not parent and not delivery:
         ws["last"] = run_id
-        if ws.get("task"):
+        if ws.get("task") and ws["task"]["state"] == "submitted":
             from .repo_agent import feedback
 
             feedback(ws, decision)
@@ -630,46 +726,12 @@ def run(store, ws, args, paths, *, parent=None, delivery=None):
         ws["delivery"]["retest"] = run_id
         if verdict == "pass":
             ws["state"] = "accepted"
+        else:
+            revoke_acceptance(ws)
     with store.transaction() as tx:
         tx.save(ws, "complete", "worker")
         tx.save(decision, "decision", "worker")
     return public(decision), exit_code(decision)
-
-
-def public(item):
-    return {k: v for k, v in item.items() if k not in ("private", "version", "path")}
-
-
-def exit_code(result):
-    return {"pass": 0, "regression": 1}.get(result.get("verdict"), 2)
-
-
-def redacted(item):
-    report = {
-        k: item[k]
-        for k in (
-            "schema",
-            "id",
-            "workspace",
-            "pins",
-            "scope",
-            "state",
-            "digest",
-            "verdict",
-            "project_verified",
-            "next",
-            "reason",
-        )
-    }
-    coverage = item["coverage"]
-    report["coverage"] = {
-        "complete": coverage["complete"],
-        **{k: len(coverage[k]) for k in ("selected", "unverified", "gaps")},
-    }
-    report["first_difference"] = (
-        None if not item["violations"] else {"at": item["violations"][0]["at"], "basis": "observed"}
-    )
-    return report
 
 
 def destination(store, ws, path):
@@ -689,25 +751,44 @@ def result_action(store, ws, item, args):
     if action == "verify":
         require(
             item["schema"] == "delivery/v1"
-            and ws["state"] != "running"
+            and ws["state"] == "accepted"
+            and ws.get("accepted")
+            and item["run"] == ws.get("last")
             and args.get("confirm")
             and item["id"] == ws.get("delivery", {}).get("id"),
             "delivery_required",
         )
         active(ws)
         paths = trees(store, ws)
-        require(
-            item["scope"] == ws["grant"]
-            and item["digest"] == intake.tree_digest(Path(item["path"])),
-            "modified_delivery",
-        )
+        try:
+            valid = item["scope"] == ws["grant"] and item["digest"] == intake.tree_digest(
+                Path(item["path"])
+            )
+        except (OSError, ValueError):
+            valid = False
+        if not valid:
+            revoke_acceptance(ws)
+            ws["reason"] = "modified_delivery"
+            with store.transaction() as tx:
+                tx.save(ws, "modified_delivery", "worker")
+            raise Denied("modified_delivery")
         paths["target"] = Path(item["path"])
         return run(store, ws, args, paths, delivery=item["id"])
     require(item["schema"] == "decision/v3", "run_required")
+    partial = item["reason"] in ("deadline", "worker_interrupted", "cancelled")
     stale = (
-        ws.get("grant") != item["scope"]
+        (not partial and ws.get("grant") != item["scope"])
         or commitment(ws) != item["scope"]
         or ws.get("candidate", {}).get("digest", ws["pins"]["target"]) != item["pins"]["target"]
+        or (
+            item["verdict"] == "pass"
+            and not item.get("parent")
+            and (
+                ws.get("delivery", {}).get("retest") != item["id"] or not ws.get("accepted")
+                if item.get("delivery")
+                else ws.get("last") != item["id"]
+            )
+        )
     )
     try:
         paths = trees(store, ws)
@@ -723,9 +804,11 @@ def result_action(store, ws, item, args):
                 state="stale",
                 reason="stale_evidence",
                 verdict=None,
+                project_verified=False,
                 original_verdict=item["verdict"],
                 next="Recheck current inputs.",
             )
+            result["coverage"]["complete"] = False
         if action == "show":
             return result, 0
         if action == "export":
@@ -733,6 +816,8 @@ def result_action(store, ws, item, args):
                 f.write(json.dumps(result, indent=2).encode())
             return result, 0
         code = 2 if stale else exit_code(item)
+        if not code and (item["case"] or item["parent"] or not item["coverage"]["complete"]):
+            code = 2
         if not code and args.get("project") and not item["project_verified"]:
             code = 2
             result.update(reason="project_unverified")
@@ -747,6 +832,7 @@ def result_action(store, ws, item, args):
                 f.write(tostring(xml))
         return result, code
     require(not stale, "stale_evidence")
+    require(not partial, "full_recheck_required")
     active(ws)
     if action == "replay":
         require(args.get("confirm") and ws["state"] != "running")
@@ -756,6 +842,7 @@ def result_action(store, ws, item, args):
             ws["state"] != "running" and any(v["case"] == args["case"] for v in item["violations"]),
             "confirmed_case_required",
         )
+        revoke_acceptance(ws)
         ws.update(
             state="draft",
             fix=item["id"],
@@ -770,6 +857,7 @@ def result_action(store, ws, item, args):
     require(
         ws.get("last") == item["id"]
         and item["verdict"] == "pass"
+        and item["coverage"]["complete"]
         and not item["case"]
         and (not ws.get("task") or ws["task"]["state"] == "review")
         and ws["state"] in ("review", "accepted"),
@@ -777,7 +865,9 @@ def result_action(store, ws, item, args):
     )
     from .repo_evaluate import evaluate
 
-    checked = evaluate(ws["plan"], item["private"], combined=ws["target"]["data"] == "move")
+    checked = evaluate(
+        ws["plan"], item["private"], combined=ws["target"]["data"] == "move", profile=ws["profile"]
+    )
     require(
         checked["verdict"] == "pass"
         and checked["checks"] == item["checks"]
@@ -786,6 +876,9 @@ def result_action(store, ws, item, args):
     )
     if action == "accept":
         require(args["confirm"] and args["digest"] == item["digest"], "result_digest_required")
+        if ws["target"]["data"] == "move":
+            ws["transfer_accepted"] = transfer_digest(ws)
+            require(ws["transfer_accepted"], "verified_transfer_required")
         ws.update(state="accepted", accepted=item["digest"], next="Export to a new directory.")
         with store.transaction() as tx:
             tx.save(ws, "accept")

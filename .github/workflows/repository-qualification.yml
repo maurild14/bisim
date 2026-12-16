@@ -2,6 +2,11 @@ name: Reviewed repository qualification
 
 on:
   workflow_dispatch:
+    inputs:
+      application_controls:
+        description: Run isolated shipping, deletion and combined migration tests with preloaded images
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -28,7 +33,18 @@ jobs:
           BISIM_INCREMENTAL_E2E: "1"
           BISIM_TRANSFER_STUDY: "1"
         run: |
-          for suite in data_readers_live transfer_offline repo_transfer transfer_incremental transfer_study; do
+          for suite in data_readers_live transfer_offline repo_transfer repo_mapping repo_combined transfer_incremental transfer_study; do
+            python -m unittest discover -s tests -p "test_$suite.py"
+          done
+      - name: Exercise generated checks and exact application delivery
+        if: inputs.application_controls
+        env:
+          BISIM_REPO_ISOLATION: runsc
+          BISIM_REPO_AUTO_E2E: "1"
+          BISIM_REPO_SQLITE_E2E: "1"
+          BISIM_COMBINED_E2E: "1"
+        run: |
+          for suite in repo_auto repo_effects repo_auto_combined; do
             python -m unittest discover -s tests -p "test_$suite.py"
           done
       - name: Require a separate operator pack on the single-use worker

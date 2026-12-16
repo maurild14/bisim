@@ -293,7 +293,24 @@ def feedback(ws, result):
     if failed:
         # Worker loss and an unstable reference cannot justify another paid
         # turn. Keep the submitted bytes and retry verification on resume.
-        if not any(v.get("operation") in operations or last for v in result["violations"]):
+        setup_failure = None
+        if ws.get("automation") and not result["violations"] and failed:
+            # A uniform build rejection on fresh candidate jobs may be repairable.
+            # Never retry an infrastructure, source, permission or ambiguous failure.
+            rejected = {"build_failed", "schema_required", "invalid_schema"}
+            reasons = {g["reason"] for g in failed}
+            known = reasons & rejected
+            if (
+                len(known) == 1
+                and reasons
+                <= rejected | {"no_independent_generation", "missing_or_invalid_observation"}
+                and all(g.get("side") == "T" for g in failed)
+                and len({g.get("case") for g in failed if g["reason"] in rejected}) >= 2
+            ):
+                setup_failure = next(iter(known))
+        if not setup_failure and not any(
+            v.get("operation") in operations or last for v in result["violations"]
+        ):
             ws["attempts"][-1]["state"] = "submitted"
             ws.update(
                 state="needs-input",
@@ -311,6 +328,8 @@ def feedback(ws, result):
         ws["feedback"] = {
             k: first[k] for k in ("operation", "case", "step", "at", "rule", "basis") if k in first
         }
+        if setup_failure:
+            ws["feedback"] = {"basis": setup_failure}
         task["state"] = "failed"
         ws.update(
             state="needs-input" if task["remaining"] > 1 else "rejected",

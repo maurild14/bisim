@@ -299,8 +299,8 @@ def bind(binding, values):
     return replace(binding)
 
 
-def observe(profile, path, role, case, *, cancel, imported=None, **kwargs):
-    from .repo_evaluate import pointer
+def observe(profile, path, role, case, *, cancel, imported=None, learning=False, **kwargs):
+    from .repo_evaluate import equal, pointer, project
 
     side = "source" if role in ("R1", "R2") else "target"
     env = profile[side]
@@ -323,7 +323,14 @@ def observe(profile, path, role, case, *, cancel, imported=None, **kwargs):
             from .repo_database import generation, journal
 
             job = uid()
-            peer, cut = stack.enter_context(generation(job, role, env["readers"], imported))
+            try:
+                peer, cut = stack.enter_context(
+                    generation(job, role, env["readers"], imported, root=path)
+                )
+            except ValueError as exc:
+                if str(exc) in {"schema_required", "invalid_schema", "unverified_generation"}:
+                    raise Denied(str(exc)) from None
+                raise
             info.update(database=peer, profile={**env, "readers": []})
             wire = stack.enter_context(connect(profile, role, pin, cancel, job=job))
         else:
@@ -348,6 +355,21 @@ def observe(profile, path, role, case, *, cancel, imported=None, **kwargs):
                 if cancel():
                     raise Denied("cancelled")
                 row = result["facts"][step["id"]] = {"before": before}
+                if not learning:
+                    for rule in case.get("rules", []):
+                        if rule["at"] == "before" and rule["step"] == step["id"]:
+                            method = rule.get("normalize", "strict")
+                            require(
+                                equal(
+                                    project(pointer(before, rule["path"]), method),
+                                    project(rule["expected"], method),
+                                ),
+                                "invalid_starting_state",
+                            )
+                    require(
+                        not result["gaps"] and not (cut and len(cut.history) == 1 and cut.seen),
+                        "invalid_starting_state",
+                    )
                 row["response"] = wire.call("invoke", bind(step[side], captures))["observed_refs"]
                 row["event"] = wire.call("await_completion")["observed_refs"]
                 before = row["commit"] = wire.call("observe_after")["observed_refs"]
@@ -360,9 +382,9 @@ def observe(profile, path, role, case, *, cancel, imported=None, **kwargs):
                     require(type(value) in (int, str) and name not in captures, "invalid_capture")
                     captures[name] = value
             wire.call("collect")
-            if cut:
-                result["journal"] = journal(cut)
         except (ValueError, OSError, KeyError, TypeError, IndexError) as exc:
             result["gaps"].append(str(exc) if isinstance(exc, Denied) else "observation_failed")
+        if cut:
+            result["journal"] = journal(cut)
     require(tree_digest(path) == pin, "tree_changed")
     return result

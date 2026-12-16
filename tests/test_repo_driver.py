@@ -62,11 +62,13 @@ class ExternalDriverTests(unittest.TestCase):
         (self.path / "main").write_text("never execute")
         self.log = self.root / "events"
         self.script = self.root / "independent.py"
-        env = patch.dict(os.environ, BISIM_REPO_DRIVER=str(self.script))
+        env = patch.dict(
+            os.environ, BISIM_REPO_DRIVER=str(self.script), BISIM_REPO_ISOLATION="runsc"
+        )
         env.start()
         self.addCleanup(env.stop)
 
-    def observe(self, fault="", cancel=lambda: False):
+    def observe(self, fault="", cancel=lambda: False, rules=None):
         self.log.write_text("")
         self.script.write_text(
             "log=" + ascii(str(self.log)) + "\nfault=" + repr(fault) + "\n" + _SIMULATOR
@@ -76,6 +78,7 @@ class ExternalDriverTests(unittest.TestCase):
         profile = {"source": env, "target": env, "release": release}
         case = {
             "id": "case",
+            "rules": rules or [],
             "steps": [{"id": "check", "source": {"channel": "cli", "stdin": "δ"}, "capture": {}}],
         }
         with patch.dict(os.environ, BISIM_REPO_RELEASE=release):
@@ -90,6 +93,13 @@ class ExternalDriverTests(unittest.TestCase):
         second = self.observe()
         self.assertNotEqual(first["generation"], second["generation"])
         self.assertNotEqual(first["reset"], second["reset"])
+        self.assertEqual(self.actions()[-2:], ["stop", "dispose"])
+
+    def test_absent_initial_observation_stops_before_invoke(self):
+        rules = [{"at": "before", "step": "check", "path": "/items", "expected": [[1]]}]
+        result = self.observe(rules=rules)
+        self.assertTrue(result["gaps"])
+        self.assertNotIn("invoke", self.actions())
         self.assertEqual(self.actions()[-2:], ["stop", "dispose"])
 
     def test_malformed_replayed_and_unsupported_replies(self):

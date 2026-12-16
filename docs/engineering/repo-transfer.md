@@ -21,7 +21,26 @@ db.commit()
 db.close()
 ```
 
-Save the reviewed plan as `transfer.json`. The first key column is the owner. Keep the second column unique within that owner. This trial requires two edits and simulates losing the acknowledgement after the first committed chunk. The schema in `bisim/schemas/offline-transfer.json` defines the wire format. Bisim also checks table dependencies, field types and ownership against the frozen data.
+### Generate a mapping
+
+Open a data-only workspace. Use `--store postgres` on the open command for PostgreSQL 17 or omit it for SQLite. Choose a closed database containing synthetic data only. The private preview includes table names and example row keys.
+
+```sh
+bisim repo open --mode migrate --data only --source source --json
+bisim repo transfer ID --source frozen.db --json
+```
+
+Review `suggested_mapping` against your business contract. The generator uses a declared two-column primary or unique key, treats the first field as owner and preserves declared owner-scoped foreign keys. It maps an existing `id` to `source_id` to reserve a new generated identity. It proposes changes on up to two rows per editable table. An integer remains an integer even if all its current values happen to be 0 or 1. Check the owner, expected projection, proposed mapping and edits separately. Both mappings start from the same declarations, so this draft alone cannot establish intent. Missing or ambiguous keys, unsupported conversions, cycles and unsupported relationships require review.
+
+Confirm the preview's top-level `digest` with the same arguments. The verifier regenerates the draft and checks that the plan and snapshot still match. Use `--import` on both commands if you edit the plan.
+
+```sh
+bisim repo transfer ID --source frozen.db --digest HASH --confirm --json
+```
+
+### Import a reviewed mapping
+
+To rename tables and declare the integer flag as boolean, save the following plan as `transfer.json`. The first key column is the owner. Keep the second column unique within that owner. This trial requires two edits and simulates losing the acknowledgement after the first committed chunk. The schema in `bisim/schemas/offline-transfer.json` defines the wire format. Bisim also checks table dependencies, field types and ownership against the frozen data.
 
 ```json
 {
@@ -72,4 +91,37 @@ Install the readers extra or `psycopg[binary]==3.3.10` and the reviewed PostgreS
 
 For every approved case Bisim starts two reference jobs, a target with independently projected data and a target on a clone of a fresh reconciled import. The target receives a disposable application connection in its private network namespace. Its role can modify business rows. A separate observer checks those rows and the ordered write history. See [reader setup](repository-driver.md) and the [service exercise](rewrite-trials.md).
 
-After a passing combined transfer, `bisim repo recovery ID --out NEW_PRIVATE_FOLDER --confirm` exports the scoped synthetic data. Keep this folder separate from the application. It contains reconstructed SQLite tables in `seed.db`, the mappings and planned edits in `transfer.json`, and a receipt with the original boundary and recovery counts. The controller checks the logical rows again before issuing the receipt. A new operator must review the files and repeat both transfer commands in a fresh workspace. Check the data boundary against the original receipt and use the **new** preview digest. The kit preserves scoped rows and business keys. It omits the original database pages, secondary indexes, permissions, hidden application cases and approval authority. Never use it as a production backup.
+The target must include `schema.sql` in the project root. Use the application DDL supplied in the generated task or call `bisim.repo_transfer.application_schema(plan)` on the reviewed PostgreSQL transfer plan. The loader runs the admitted table definitions in a fresh database with schema `work` on the search path. It only accepts the bounded CREATE TABLE grammar, checks the server catalog against a separately constructed witness and rejects missing files, unreviewed statements and changed types. An independent installation needs the same schema and search path. The transfer-only path still uses the reviewed plan directly.
+
+Each target reader must cover every column in the mapped table with the exact two-field logical identity. A SQLite reader can project fields from a related table using a `lookup` with `table`, `local`, `remote` and a `columns` map from output names to parent fields. The remote key must be the parent's single-column primary key. See [the service profile](../../scripts/qualify_service.py). For each step declare ordered `changes`, including an empty list for read-only operations. Check the full row projection for every table at the initial boundary and after each step. The target journal records each action and its previous and new row values. Multiple writes to the same key within one step need separate observable steps to establish their intermediate values. Missing prerequisites withhold the affected comparison.
+
+With `BISIM_TRANSFER_E2E=1`, run `python -m unittest discover -s tests -p test_repo_combined.py -v` to exercise the clean installation, both seed paths, the journal and a mutation confined to the delivered schema.
+
+### Reproduce generated mappings and HTTP deletion
+
+With the pinned PostgreSQL 17 image available locally, use `BISIM_TRANSFER_E2E=1` and run `python -m unittest discover -s tests -p test_repo_mapping.py -v`. It exercises generated mappings for both SQLite and PostgreSQL with an owner-scoped foreign key, interrupted import, two later edits and accepted recovery.
+
+The separate [HTTP exercise](../../tests/test_repo_auto_combined.py) uses generated mappings, profiles and cases on two synthetic Python services. It requires the local `python:3.12-slim` image and a reviewed `bisim-psycopg:trial` image built from this Dockerfile in an empty directory.
+
+```dockerfile
+FROM python:3.12-slim
+RUN python -m pip install --disable-pip-version-check --no-cache-dir --only-binary=:all: psycopg[binary]==3.3.10
+```
+
+Build with `docker build -t bisim-psycopg:trial .` after approving the dependency download. Configure [worker isolation](repository-driver.md), set `BISIM_COMBINED_E2E=1` and run `python -m unittest discover -s tests -p test_repo_auto_combined.py -v`. The exercise starts fresh generations for three deletes and a second candidate that still returns HTTP 204 while deleting a different owner's data. A separate blank migration checks the author brief, submits a fixed test implementation, exports the project, retests it and checks recovery. Use desktop isolation only for reviewed synthetic inputs.
+
+## Accept and export a recovery kit
+
+For data-only SQLite and PostgreSQL runs, inspect the completed transfer and accept its exact `transfer_digest`. This value is distinct from the preview digest and changes on every new trial. The application stays unverified.
+
+```sh
+bisim repo accept ID --digest TRANSFER_DIGEST --confirm
+```
+
+For combined PostgreSQL runs, first accept the full application decision with `bisim repo accept RUN --digest RESULT_HASH --confirm`. That approval also binds the reviewed transfer. A failed delivery verification withdraws it. Check `recovery_target` and `recovery_available` in `repo status ID` before exporting.
+
+```sh
+bisim repo recovery ID --out NEW_PRIVATE_FOLDER --confirm
+```
+
+Keep this folder separate from the application. It contains reconstructed SQLite tables in `seed.db`, the mappings and planned edits in `transfer.json`, and a receipt with the original boundary and recovery counts. The controller checks the logical rows again before issuing the receipt. A new operator must review the files and repeat both transfer commands in a fresh workspace. Check the data boundary against the original receipt and use the **new** preview digest. The kit preserves scoped rows and business keys. It omits the original database pages, secondary indexes, permissions, hidden application cases and approval authority. Never use it as a production backup.

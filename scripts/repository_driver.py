@@ -203,6 +203,16 @@ def pairs(seq):
     d=dict(seq)
     check(len(d)==len(seq))
     return d
+def json_object(seq):
+    # Only parser-produced numbers can have a reserved key. Escape *all*
+    # reserved and non-ASCII input keys, including escapes themselves.
+    return pairs([(k if k.isascii() and not k.startswith("$") else "$key:"+k.encode().hex(), v)
+                  for k,v in seq])
+def number(text):
+    check(len(text)<=256)
+    if "." in text or "e" in text.lower(): return {"$decimal":text}
+    value=int(text)
+    return value if abs(value)<2**53 else {"$bigint":text}
 def output(obj):
     raw=json.dumps(obj,allow_nan=False).encode()
     check(len(raw)<=1048576)
@@ -284,9 +294,21 @@ elif mode=="sqlite":
             check(not keys or (2<=len(set(keys))==len(keys) and set(keys)<=set(order)))
             check(set(flags)<=set(cols) and len(set(cols))==len(cols))
             identities=set()
-            fields={r[1] for r in db.execute("PRAGMA table_xinfo("+ident(table)+")") if r[6]==0}
-            check(set(cols)<=fields)
-            query="SELECT "+",".join(map(ident,cols))+" FROM "+ident(table)+" NOT INDEXED ORDER BY "+",".join(map(ident,order))+" LIMIT 10001"
+            def fields(name):
+                check(any(n==name and k=="table" for _,n,k,*_ in db.execute("PRAGMA table_list")))
+                return {r[1] for r in db.execute("PRAGMA table_xinfo("+ident(name)+")") if r[6]==0}
+            projection={name:"a."+ident(name) for name in cols}
+            tables=ident(table)+" AS a NOT INDEXED"
+            join=reader.get("lookup")
+            if join:
+                # Read one parent by its declared primary key within this same cut.
+                other=join["table"]
+                check(join["local"] in fields(table) and set(join["columns"].values())<=fields(other))
+                check([r[1] for r in db.execute("PRAGMA table_xinfo("+ident(other)+")") if r[5]]==[join["remote"]])
+                tables+=" LEFT JOIN "+ident(other)+" AS b ON a."+ident(join["local"])+"=b."+ident(join["remote"])
+                projection.update({alias:"b."+ident(name) for alias,name in join["columns"].items()})
+            check(set(cols)<=fields(table)|set(join["columns"] if join else []))
+            query="SELECT "+",".join(projection[c] for c in cols)+" FROM "+tables+" ORDER BY "+",".join(projection[c] for c in order)+" LIMIT 10001"
             rows=[]
             budget=1048576
             for row in db.execute(query):
@@ -363,11 +385,10 @@ elif mode in ("http","ready"):
                     output({})
                     break
             else:
-                result=dict(status=reply.status,headers=pairs([(k.lower(),v) for k,v in reply.getheaders()]))
+                result=dict(status=reply.status,body=None,has_body=bool(raw),headers=pairs([(k.lower(),v) for k,v in reply.getheaders()]))
                 if raw and "json" in reply.getheader("Content-Type","").lower():
-                    result["body"]=json.loads(raw.decode(),object_pairs_hook=pairs,
-                        parse_float=lambda x: {"decimal":x},
-                        parse_int=lambda x: int(x) if abs(int(x))<2**53 else {"bigint":x})
+                    result["body"]=json.loads(raw.decode(),object_pairs_hook=json_object,
+                        parse_float=number, parse_int=number, parse_constant=lambda _:check(False))
                 elif raw:
                     result["body"]=raw.decode()
                 output(result)
@@ -545,6 +566,14 @@ class Worker:
         )
         self.channels = set(params["channels"])
         self.peer = params.get("database")
+        port = self.profile.get("port")
+        if port is not None:
+            # The observer stays on loopback inside this generation's network namespace.
+            require(
+                type(port) is int and 1024 <= port <= 65535 and not (self.peer and port == 5432),
+                "invalid_port",
+            )
+            self.port = port
         if self.peer is not None:
             require(
                 self.bound[-2] in ("T", "M")

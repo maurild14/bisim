@@ -85,9 +85,9 @@ def target(image):
                 "kind": "postgres",
                 "id": "edges",
                 "table": "edges",
-                "columns": ["bookmark_id", "tag_id"],
-                "order": ["bookmark_id", "tag_id"],
-                "identity": ["bookmark_id", "tag_id"],
+                "columns": ["owner_id", "bookmark_id", "tag_id", "tag_name"],
+                "order": ["owner_id", "tag_id"],
+                "identity": ["owner_id", "tag_id"],
             },
         ],
     }
@@ -101,6 +101,8 @@ POST /api/bookmarks/ JSON url,title,tag_names (one tag), ignore query. In one tr
 
 
 def exercise(source_image, target_image, release):
+    from bisim.repo_transfer import application_schema
+
     profile = {
         "schema": "runner-profile/v1",
         "source": qualify_state.source(source_image),
@@ -108,6 +110,17 @@ def exercise(source_image, target_image, release):
         "release": release,
     }
     scope = qualify_state.scope(browser=False)
+    profile["source"]["readers"][1].update(
+        columns=["owner_id", "bookmark_id", "tag_id", "tag_name"],
+        order=["owner_id", "tag_id"],
+        identity=["owner_id", "tag_id"],
+        lookup={
+            "table": "bookmarks_tag",
+            "local": "tag_id",
+            "remote": "id",
+            "columns": {"owner_id": "owner_id", "tag_name": "name"},
+        },
+    )
     mutations = {
         "create": ["bookmarks.INSERT", "edges.INSERT"],
         "duplicate": ["bookmarks.UPDATE"],
@@ -116,6 +129,11 @@ def exercise(source_image, target_image, release):
         "delete": ["edges.DELETE", "bookmarks.DELETE"],
     }
     for case in scope["operations"][0]["cases"]:
+        for rule in case["rules"]:
+            if rule["path"] == "/edges":
+                rule["expected"] = ([[1, 2, 2, "work"]] if len(rule["expected"]) == 2 else []) + [
+                    [2, 1, 1, "history"]
+                ]
         for step in case["steps"]:
             step["changes"] = mutations.get(step["id"], [])
     scope.update(
@@ -128,7 +146,9 @@ def exercise(source_image, target_image, release):
                 "id": "service",
                 "operations": ["bookmarks"],
                 "files": ["go.mod", "go.sum", "main.go", "main_test.go", "README.md", "schema.sql"],
-                "context": INSTRUCTIONS,
+                "context": INSTRUCTIONS
+                + "\nDocument installation with search_path set to work. Copy exactly into schema.sql\n"
+                + application_schema(mapping()),
             }
         ],
         exclusions={

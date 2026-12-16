@@ -76,6 +76,13 @@ TEXT = {
     ".rs",
     ".go",
     ".c",
+    ".cpp",
+    ".cc",
+    ".cxx",
+    ".kt",
+    ".kts",
+    ".swift",
+    ".dart",
     ".html",
     ".htm",
     ".vue",
@@ -212,6 +219,7 @@ class _Side:
         self.docs = {}
         self.names = {}
         self.labels = {}
+        self.routes = set()
         self.count = 0
 
     def add(self, kind, key, path, position, basis, signature=None):
@@ -221,6 +229,7 @@ class _Side:
         ident = kind + "." + fingerprint([kind, key])[:20]
         if kind == "http" and key[0] in METHODS:
             self.labels[ident] = key[0].upper() + " endpoint"
+            self.routes.add(tuple(key))
         evidence = {"path": path, "line": position, "origin": basis}
         self.rows[ident].append((evidence, signature))
 

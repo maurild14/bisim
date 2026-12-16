@@ -12,6 +12,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from . import repo_technologies
 from .repo_discover import discover
 from .repo_intake import safe_path
 from .repo_planning import assigned_hints, order_tasks
@@ -29,6 +30,13 @@ class Record(BaseModel):
         return self.model_dump(by_alias=True, mode="json")
 
 
+class Lookup(Record):
+    table: Name
+    local: Name
+    remote: Name
+    columns: dict[Name, Name] = Field(min_length=1, max_length=64)
+
+
 class Reader(Record):
     id: Name
     kind: Literal["sqlite", "postgres"]
@@ -38,6 +46,7 @@ class Reader(Record):
     order: list[Name] = Field(min_length=1, max_length=8)
     identity: list[Name] = Field(default_factory=list, max_length=8)
     booleans: list[Name] = Field(default_factory=list, max_length=64)
+    lookup: Lookup | None = None
 
 
 class Environment(Record):
@@ -46,6 +55,7 @@ class Environment(Record):
     build: list[Command] = Field(default=[], max_length=16)
     start: Command = []
     ready: str = ""
+    port: int | None = Field(default=None, ge=1024, le=65535)
     seed: list[Command] = Field(default=[], max_length=16)
     invoke: Command = []
     env: dict[str, str] = {}
@@ -146,26 +156,7 @@ def engine():
 
 
 def template(ws):
-    def side(info, role):
-        entries = [c for c in info.get("components", []) if c.get("entrypoint")]
-        invoke = []
-        if len(entries) == 1:
-            entry = entries[0]
-            command = {"python": "python3", "javascript": "node"}.get(entry["kind"])
-            if command:
-                invoke = [command, entry["entrypoint"]]
-        return {
-            "image": os.environ.get(f"BISIM_{role}_IMAGE", ""),
-            "invoke": invoke,
-            "locks": {f["path"]: f["sha256"] for f in info.get("files", []) if f["role"] == "lock"},
-        }
-
-    return {
-        "schema": "runner-profile/v1",
-        "release": os.environ.get("BISIM_REPO_RELEASE", ""),
-        "source": side(ws["inputs"]["source"], "SOURCE"),
-        "target": side(ws["inputs"].get("target", {}), "TARGET"),
-    }
+    return repo_technologies.profile(ws)
 
 
 def validate_profile(data):
@@ -184,6 +175,14 @@ def validate_profile(data):
         )
         require(len({r.id for r in env.readers}) == len(env.readers))
         for reader in env.readers:
+            if reader.lookup:
+                require(
+                    reader.kind == "sqlite"
+                    and reader.lookup.local in reader.columns
+                    and reader.lookup.local not in reader.lookup.columns
+                    and reader.lookup.columns.keys() <= set(reader.columns),
+                    "invalid_projection",
+                )
             require(
                 set(reader.order) <= set(reader.columns)
                 and len(reader.columns) == len(set(reader.columns))
@@ -223,13 +222,7 @@ def work_order(ws):
     components = ws["inputs"]["source"]["components"]
     hints = assigned_hints(components, ws["discoveries"])
     contract = ", ".join(f"{key} {value}" for key, value in ws["target"].items() if value)
-    language = (ws["target"]["language"] or "").casefold()
-    layout = {
-        "python": ["pyproject.toml", "main.py", "tests/test_main.py"],
-        "go": ["go.mod", "main.go", "main_test.go"],
-        "javascript": ["package.json", "index.js", "test/index.test.js"],
-        "rust": ["Cargo.toml", "src/main.rs", "tests/application.rs"],
-    }.get(language, [])
+    layout = repo_technologies.layout(ws["target"]["language"])
     draft = {
         "schema": "scope/v1",
         "operations": [],
@@ -269,7 +262,24 @@ def work_order(ws):
     return draft
 
 
-def validate_scope(data, ws):
+def _stimulus(case):
+    """Only hash inputs consumed by the source. Exclude labels and output selectors."""
+    inputs = []
+    for step in case.steps:
+        b = step.source
+        if b.channel in ("browser", "http"):
+            headers = {key.casefold(): value for key, value in b.headers.items()}
+            require(len(headers) == len(b.headers), "duplicate_header")
+            inputs.append(
+                [b.channel, b.method if b.channel == "http" else "GET", b.path, headers, b.body]
+            )
+        else:
+            inputs.append(["invoke", b.argv, b.stdin, b.files])
+    return digest(inputs)
+
+
+def validate_scope(data, ws, *, learning=False):
+    from .repo_effects import contracts
     from .repo_evaluate import equal, project
 
     scope = Scope.model_validate(data)
@@ -291,9 +301,14 @@ def validate_scope(data, ws):
         by_kind = {case.kind for case in op.cases}
         require({"challenge", "control", "counterexample"} <= by_kind, "missing_control")
         control_rules = {}
+        inputs = {}
         for case in op.cases:
             require(case.id not in ids, "duplicate_case")
             ids.add(case.id)
+            if case.kind != "example":
+                require(
+                    inputs.setdefault(_stimulus(case), case.kind) == case.kind, "duplicate_stimulus"
+                )
             steps = {step.id for step in case.steps}
             require(
                 len(steps) == len(case.steps) and len({r.id for r in case.rules}) == len(case.rules)
@@ -308,7 +323,7 @@ def validate_scope(data, ws):
                         safe_path(path)
             for r in case.rules:
                 require(r.path.startswith("/") and len(r.path) <= 512)
-                control_rules.setdefault((r.id, r.at), set()).add(case.kind)
+                control_rules.setdefault((r.id, r.step, r.at, r.path), set()).add(case.kind)
                 if r.normalize != "strict":
                     require(
                         r.reason.strip() and r.counterexample is not None,
@@ -329,6 +344,7 @@ def validate_scope(data, ws):
                         ),
                         "missing_initial_read",
                     )
+            contracts(case.export(), ws.get("profile"), learning=learning)
         require(
             all(
                 {"control", "counterexample", "challenge"} <= kinds
@@ -364,10 +380,22 @@ def validate_scope(data, ws):
     return scope.export()
 
 
-def commitment(ws):
+def capture_identity(ws):
+    """Pin the exact execution and review context independently of the observations."""
+    from . import repo_driver
+    from .repo_store import Denied
+
+    worker = os.getenv("BISIM_REPO_RELEASE")
+    if os.getenv("BISIM_REPO_DRIVER"):
+        try:
+            repo_driver.installed(worker)
+        except (Denied, OSError):
+            worker = "invalid"
     return digest(
         [
             engine(),
+            worker,
+            bool(os.getenv("BISIM_REPO_DRIVER")),
             os.getenv("BISIM_OBSERVER_IMAGE"),
             os.getenv("BISIM_REPO_ISOLATION", "runsc"),
             os.getenv("BISIM_CODEX_MODEL") if ws["plan"]["client"] == "codex" else None,
@@ -378,11 +406,23 @@ def commitment(ws):
             ws.get("profile"),
             ws["plan"],
             hashlib.sha256(json.dumps(ws["plan"], separators=(",", ":")).encode()).hexdigest(),
-            ws.get("baseline"),
             ws.get("discoveries"),
             ws.get("fix"),
             ws.get("imported"),
+            ws.get("automation"),
         ]
+    )
+
+
+def commitment(ws):
+    return digest([capture_identity(ws), ws.get("baseline")])
+
+
+def valid_capture(ws):
+    return bool(
+        ws.get("baseline")
+        and ws["baseline"].get("identity") == capture_identity(ws)
+        and ws["baseline"]["verdict"] == "pass"
     )
 
 
@@ -391,9 +431,7 @@ def prepare(ws, paths, args):
     data = args.get("document")
     if action == "approve":
         require(
-            args["confirm"]
-            and ws.get("digest") == args["digest"]
-            and ws.get("baseline", {}).get("verdict") == "pass",
+            args["confirm"] and ws.get("digest") == args["digest"] and valid_capture(ws),
             "stable_capture_required",
         )
         require(commitment(ws) == args["digest"], "stale_scope")
@@ -414,6 +452,9 @@ def prepare(ws, paths, args):
         return
     if action == "plan" and data is None:
         if ws.get("plan"):
+            if ws.get("baseline") and not valid_capture(ws):
+                invalidate(ws)
+                ws["reason"] = "stale_capture"
             ws["digest"] = commitment(ws)
             ws["next"] = (
                 "Approve this digest." if ws.get("baseline") else "Capture both source controls."
@@ -427,8 +468,13 @@ def prepare(ws, paths, args):
                 next="Import operations, controls and challenges with plan --import.",
             )
         return
+    learning = bool(action == "profile" and ws.get("automation", {}).get("learn"))
+    if not learning:
+        ws.pop("automation", None)
     if action == "profile":
         ws["profile"] = validate_profile(data)
+        if ws.get("plan"):
+            validate_scope(ws["plan"], ws, learning=learning)
     if action == "discover" or not ws.get("discovered"):
         ws["discoveries"] = discover(paths, ws["inputs"], data if action == "discover" else None)
         ws["discovered"] = True
@@ -440,9 +486,15 @@ def prepare(ws, paths, args):
                 total = sum(sizes.get(path, 0) for path in task["files"] + task["deletes"])
                 require(total < task["max_bytes"], "unreachable_task")
                 require(all(path in sizes for path in task["deletes"]), "missing_preimage")
+    invalidate(ws)
+
+
+def invalidate(ws):
     for key in (
         "grant",
         "baseline",
+        "partial_capture",
+        "transfer_accepted",
         "task",
         "candidate",
         "digest",

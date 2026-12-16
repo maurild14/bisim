@@ -20,9 +20,9 @@ import zlib
 from contextlib import nullcontext
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
-from . import inventory
+from . import inventory, repo_detect
 from .rehearsal import canonical
 
 MIB = 1024 * 1024
@@ -36,6 +36,9 @@ LIMITS = {
     "metadata": 16 * MIB,
 }
 GITHUB = re.compile(r"https://github\.com/([A-Za-z0-9_-]{1,100})/([A-Za-z0-9_.-]{1,104})/?")
+GITHUB_SELECTION = re.compile(
+    r"(https://github\.com/[^/?#]{1,100}/[^/?#]{1,104})/(tree|commit)/([^?#]{1,4096})"
+)
 SHA1 = re.compile("[0-9a-f]{40}")
 GENERATED = inventory.SKIP - {"vendor", "third_party", "third-party", ".git"}
 SECRETS = {".npmrc", ".netrc", ".pypirc", ".env", ".secrets", ".aws", ".ssh", ".bisim"}
@@ -455,33 +458,6 @@ def _github(repo, ref, component, tree):
     return revision
 
 
-EXTRA_MARKERS = {
-    "configure.ac": "c",
-    "configure.in": "c",
-    "Makefile.am": "c",
-    "meson.build": "c",
-    "CMakeLists.txt": "c",
-    "setup.cfg": "python",
-    "go.work": "go",
-    "pnpm-workspace.yaml": "javascript",
-}
-ENTRYPOINTS = {
-    "main.go": "go",
-    "main.rs": "rust",
-    "main.c": "c",
-    "main.cpp": "c",
-    "__main__.py": "python",
-    "main.py": "python",
-    "manage.py": "python",
-    "cli.py": "python",
-    "server.py": "python",
-    "app.py": "python",
-    "cli.js": "javascript",
-    "server.js": "javascript",
-    "cli.ts": "javascript",
-    "server.ts": "javascript",
-    "Program.cs": "dotnet",
-}
 LOCKS = {
     "package-lock.json",
     "pnpm-lock.yaml",
@@ -490,6 +466,7 @@ LOCKS = {
     "yarn.lock",
     "Gemfile.lock",
     "packages.lock.json",
+    "Package.resolved",
 }
 
 
@@ -508,7 +485,7 @@ def _role(path, mode):
         "configure.in",
     ):
         return "build"
-    if inventory._marker(name) or name in EXTRA_MARKERS:
+    if inventory._marker(name) or name in repo_detect.EXTRA_MARKERS:
         return "manifest"
     if ".github" in path.parts or name in (".gitlab-ci.yml", "Jenkinsfile"):
         return "ci"
@@ -524,7 +501,7 @@ def _role(path, mode):
         or ".test." in name
     ):
         return "test"
-    if name in ENTRYPOINTS:
+    if name in repo_detect.ENTRYPOINTS:
         return "entrypoint"
     if name.upper().startswith("README") or "docs" in path.parts:
         return "documentation"
@@ -533,72 +510,6 @@ def _role(path, mode):
     if mode == "100755":
         return "executable"
     return "source"
-
-
-def _components(tree, files):
-    # A root may contain several stacks. Build hints do not override an identified stack.
-    groups = {}
-    remaining = inventory.TOTAL_BYTES
-    for file in files:
-        path = PurePosixPath(file["path"])
-        root = str(path.parent)
-        file["role"] = role = _role(path, file["mode"])
-        marker = inventory._marker(path.name)
-        kind = EXTRA_MARKERS.get(path.name, inventory.MARKERS.get(marker))
-        if role == "entrypoint":
-            kind = ENTRYPOINTS[path.name]
-        if not kind:
-            continue
-        entry = str(path) if role == "entrypoint" or marker in ("*.csproj", "*.fsproj") else None
-        group = groups.setdefault(
-            (root, kind, entry), {"evidence": [], "hints": [], "dependencies": []}
-        )
-        group["evidence"].append(str(path))
-        if not marker:
-            continue
-        if file["size"] > min(remaining, LIMITS["parse"]):
-            tree.gaps.add("parse_limit")
-            group["hints"].append("parse_limit")
-            continue
-        remaining -= file["size"]
-        try:
-            text = (tree.dest / str(path)).read_text(encoding="utf-8-sig")
-            _, _, runtime, deps, hints = inventory._details(marker, text)
-            group["hints"].extend(hints)
-            if runtime:
-                group["hints"].append("runtime-" + runtime)
-            group["dependencies"].extend(d.lower() for d in deps if d.lower() in inventory.KNOWN)
-        except (ValueError, TypeError, AttributeError, RecursionError, OverflowError):
-            group["hints"].append("manual_review")
-    result = []
-    entries = {(root, kind) for root, kind, entry in groups if entry}
-    detected = {root for root, kind, _ in groups if kind != "unknown"}
-    if not groups:
-        groups[(".", "unknown", None)] = {"evidence": [], "hints": [], "dependencies": []}
-    for (root, kind, entry), group in sorted(groups.items(), key=lambda i: str(i[0])):
-        if kind == "unknown" and root in detected:
-            continue
-        if not entry and (root, kind) in entries:
-            continue
-        if kind == "unknown":
-            tree.gaps.add("profile_required")
-        sources = [group]
-        if entry:
-            sources.append(groups.get((root, kind, None), {}))
-        if kind != "unknown":
-            sources.append(groups.get((root, "unknown", None), {}))
-        result.append(
-            {
-                "id": "component-" + str(len(result) + 1),
-                "root": root,
-                "kind": kind,
-                "entrypoint": entry,
-                **{
-                    field: sorted({v for s in sources for v in s.get(field, [])}) for field in group
-                },
-            }
-        )
-    return result
 
 
 def _local(root, component, tree):
@@ -623,6 +534,28 @@ def _local(root, component, tree):
     return untracked
 
 
+def _selection(match, ref, component):
+    """Interpret a GitHub permalink before preview, without probing possible branch names."""
+    repo, kind, suffix = match.groups()
+    if not GITHUB.fullmatch(repo) or re.search(r"%(?![a-fA-F0-9]{2})", suffix):
+        raise _Refusal("invalid_repository")
+    path = unquote(suffix.removesuffix("/"), errors="strict")
+    if kind == "commit":
+        if not SHA1.fullmatch(path) or ref not in (None, path):
+            raise _Refusal("invalid_ref")
+        return repo, path, component
+    # A slash in the ref is ambiguous in the GitHub UI. An explicit ref fixes the split.
+    ref = ref if ref is not None else path.partition("/")[0]
+    if path == ref:
+        return repo, ref, component
+    if not path.startswith(ref + "/"):
+        raise _Refusal("invalid_ref")
+    selected = safe_path(path[len(ref) + 1 :])
+    if component not in (".", selected):
+        raise _Refusal("conflicting_component")
+    return repo, ref, selected
+
+
 def snapshot(value: str, dest: Path, *, ref=None, component=None, fetch=False) -> dict:
     """Materialize one new broker-owned tree, or preview a public fetch without touching disk."""
     created = False
@@ -632,6 +565,8 @@ def snapshot(value: str, dest: Path, *, ref=None, component=None, fetch=False) -
             raise _Refusal("invalid_source")
         component = "." if component in (None, ".") else safe_path(component)
         dest = Path(dest).absolute()
+        if selection := GITHUB_SELECTION.fullmatch(value):
+            value, ref, component = _selection(selection, ref, component)
         remote = GITHUB.fullmatch(value)
         if remote:
             name = remote[2].removesuffix(".git")
@@ -692,7 +627,9 @@ def snapshot(value: str, dest: Path, *, ref=None, component=None, fetch=False) -
         files = tree.files()
         if not files:
             tree.gaps.add("empty_input")
-        components = _components(tree, files)
+        for file in files:
+            file["role"] = _role(PurePosixPath(file["path"]), file["mode"])
+        components = repo_detect.components(tree, files)
         omitted = sorted(tree.omitted, key=lambda o: o["path"])
         pin = _digest([_hash_files(files), _digest(omitted)])
         digest = tree_digest(dest)

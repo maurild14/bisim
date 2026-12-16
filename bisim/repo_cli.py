@@ -22,11 +22,17 @@ def parser():
         for part in ("ref", "component"):
             start.add_argument(f"--{side}-{part}")
     start.add_argument("--fetch", action="store_true")
+    start.add_argument(
+        "--auto",
+        action="store_true",
+        help="Generate a private draft without running either project",
+    )
     for field in ("language", "framework", "runtime", "platform", "store"):
         start.add_argument("--" + field)
     start.add_argument("--data", choices=["retain", "move", "only"], default="retain")
     for name in (
         "inspect",
+        "auto",
         "doctor",
         "profile",
         "discover",
@@ -73,8 +79,23 @@ def parser():
             cmd.add_argument("--digest", required=name != "transfer")
         if name in ("profile", "plan", "transfer", "qualify", "discover"):
             cmd.add_argument("--import", dest="file")
-        if name in ("run", "resume"):
+        if name in ("run", "resume", "auto"):
             cmd.add_argument("--client", choices=["cli", "mcp", "claude", "codex"], default="cli")
+        if name == "auto":
+            cmd.add_argument("--share-context", action="store_true")
+        if name == "approve":
+            cmd.add_argument(
+                "--run",
+                action="store_true",
+                help="Continue within this exact grant until review or an external handoff",
+            )
+        if name == "accept":
+            cmd.add_argument(
+                "--deliver",
+                metavar="NEW_DIRECTORY",
+                help="Export this accepted run and immediately verify the delivered bytes",
+            )
+        if name in ("run", "resume"):
             cmd.add_argument("--until", choices=["review"])
         if name in ("replay", "fix", "qualify"):
             cmd.add_argument("--case", required=True)
@@ -118,10 +139,36 @@ def dispatch(args):
     from .repo_service import execute
 
     try:
+        if args.get("deliver"):
+            require(Store().read(args["id"])["schema"] == "decision/v3", "run_required")
+            new_output(args["deliver"])
         if args.get("file"):
             with Path(args.pop("file")).open("rb") as f:
                 args["document"] = load(f.read(2**20 + 1))
         result, code = execute(args)
+        if (
+            args["action"] == "open"
+            and args.get("auto")
+            and args["data"] == "retain"
+            and result.get("id")
+        ):
+            return execute({"action": "auto", "id": result["id"]})
+        if not code and args["action"] == "approve" and args.get("run"):
+            return execute(
+                {
+                    "action": "run",
+                    "id": result["id"],
+                    "confirm": True,
+                    "client": result["plan"]["client"],
+                    "until": "review",
+                    "approved_digest": args["digest"],
+                }
+            )
+        if not code and args["action"] == "accept" and args.get("deliver"):
+            delivery, code = execute({"action": "export", "id": args["id"], "out": args["deliver"]})
+            if code:
+                return delivery, code
+            return execute({"action": "verify", "id": delivery["id"], "confirm": True})
         if args.get("out") and args["action"] == "profile":
             with new_output(args["out"]).open("xb") as stream:
                 stream.write(json.dumps(result["profile"], indent=2).encode())
@@ -203,7 +250,7 @@ class WorkspaceViewer:
                     "action": "transfer",
                     "id": body["id"],
                     "source": self.databases[body["source"]],
-                    "document": load(body["document"].encode()),
+                    "document": load(body["document"].encode()) if "document" in body else None,
                     "digest": body.get("digest"),
                     "confirm": body.get("confirm") is True,
                 }
@@ -216,13 +263,24 @@ class WorkspaceViewer:
                 "initial": item.get("workspace", self.initial),
                 "run": item.get("id") if item.get("schema") == "decision/v3" else None,
             }
-        if action == "export":
+        if action in ("export", "recovery"):
             from .repo_store import valid
 
             key = valid(body["id"])
+            if action == "recovery":
+                require(body.get("confirm") is True)
             path = choose_folder(repository=True)
             if not path:
                 return {"state": "cancelled"}
+            if action == "recovery":
+                return dispatch(
+                    {
+                        "action": action,
+                        "id": key,
+                        "confirm": True,
+                        "out": str(path / ("bisim-recovery-" + key)),
+                    }
+                )[0]
             report = body.get("report_only") is True
             return dispatch(
                 {
@@ -243,6 +301,7 @@ class WorkspaceViewer:
             action
             in (
                 "open",
+                "auto",
                 "inspect",
                 "doctor",
                 "discover",
@@ -282,6 +341,10 @@ class WorkspaceViewer:
                     "target_component",
                     "mode",
                     "fetch",
+                    "auto",
+                    "run",
+                    "share_context",
+                    "until",
                     "language",
                     "framework",
                     "platform",

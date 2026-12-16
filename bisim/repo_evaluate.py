@@ -7,7 +7,8 @@ from copy import deepcopy
 from dataclasses import dataclass
 
 from . import evaluator
-from .repo_store import digest, require
+from .repo_effects import contracts
+from .repo_store import Denied, digest, require
 
 BOUNDARIES = ("before", "response", "event", "commit")
 INVALID = (ValueError, TypeError, IndexError, KeyError, RecursionError, OverflowError)
@@ -242,7 +243,7 @@ def _assess(rows, roles, controls, checks, gaps, violations, proofs):
     # A missing independent reader does not invalidate a different reader's proof.
     ready = set()
     missing = set()
-    inconsistent = False
+    inconsistent = set()
     for where, expected, actual, raw, control in rows:
         reader = where["path"].split("/", 2)[1]
         at = where["at"]
@@ -257,24 +258,32 @@ def _assess(rows, roles, controls, checks, gaps, violations, proofs):
         if not stable:
             gaps.append({**where, "reason": "unstable_or_unexpected_reference"})
         if at == "before":
-            if any(not equal(v, expected) for v in actual.values()):
-                inconsistent = True
-            if matched and credible:
-                ready.add(reader)
-            else:
-                missing.add(reader)
-                gaps.append({**where, "reason": "invalid_starting_state"})
-        elif at == "commit" and (reader not in ready or reader in missing):
-            gaps.append({**where, "reason": "missing_initial_read"})
-            credible = False
-        elif at != "commit" and missing:
-            credible = False
-        credible = credible and not inconsistent
-        for candidate in ("T", "M"):
+            for role in roles:
+                if credible and stable and _matches(expected, actual, [role]):
+                    ready.add((reader, role))
+                else:
+                    missing.add((reader, role))
+                    if role in actual and not equal(actual[role], expected):
+                        inconsistent.add(role)
+                    gaps.append({**where, "side": role, "reason": "invalid_starting_state"})
+        for candidate in roles:
+            if at == "before":
+                continue
+            independent = ("R1", "R2", candidate)
+            valid = credible and inconsistent.isdisjoint(independent)
+            if at == "commit":
+                if any(
+                    (reader, role) not in ready or (reader, role) in missing for role in independent
+                ):
+                    gaps.append({**where, "side": candidate, "reason": "missing_initial_read"})
+                    valid = False
+            elif any(role in independent for _, role in missing):
+                valid = False
+            matched = matched and valid
             if (
-                at == "before"
+                candidate in ("R1", "R2")
                 or not stable
-                or not credible
+                or not valid
                 or candidate not in actual
                 or equal(actual[candidate], expected)
             ):
@@ -301,11 +310,122 @@ def _assess(rows, roles, controls, checks, gaps, violations, proofs):
         )
 
 
-def evaluate(plan, results, *, capture=False, only=None, combined=False):
+def _journal(op, case, records, rows, proofs, deltas, profile, controls, checks, gaps, violations):
+    """A history depends on its own initial cut and reference effects, never another response."""
+    readers = {r["table"]: r["id"] for r in (profile or {}).get("target", {}).get("readers", [])}
+    checkpoints = {
+        (w["step"], w["at"], w["path"]): (expected, actual, control)
+        for w, expected, actual, _, control in rows
+        if w["at"] in ("before", "commit")
+    }
+    for role in ("T", "M"):
+        context = {"operation": op["id"], "case": case["id"], "side": role}
+        record = records.get(role)
+        history = record.get("journal") if isinstance(record, dict) else None
+        steps = history.get("steps") if isinstance(history, dict) else None
+        if (
+            not isinstance(steps, list)
+            or not steps
+            or steps[0] != []
+            or len(steps) > len(case["steps"]) + 1
+        ):
+            gaps.append({**context, "reason": "journal_unavailable"})
+            continue
+        if len(steps) < len(case["steps"]) + 1:
+            gaps.append({**context, "reason": "incomplete_journal"})
+        first = prior = (case["steps"][0]["id"], "before")
+        for step, changes in zip(case["steps"][: len(steps) - 1], steps[1:], strict=True):
+            where = {
+                **context,
+                "step": step["id"],
+                "at": "commit",
+                "rule": "change_history",
+                "entity": case["entity"],
+                "actor": case["actor"],
+                "path": "/changes",
+            }
+            expected = step.get("changes")
+            start = prior
+            prior = (step["id"], "commit")
+            if expected is None:
+                gaps.append({**where, "reason": "change_contract_required"})
+                continue
+            if type(changes) is not list or not all(
+                type(row) is list
+                and len(row) in (3, 5)
+                and type(row[0]) is int
+                and type(row[1]) is str
+                and row[2] in ("INSERT", "UPDATE", "DELETE")
+                for row in changes
+            ):
+                gaps.append({**where, "reason": "journal_unavailable"})
+                continue
+            events = [f"{row[1]}.{row[2]}" for row in changes]
+            tables = {event.split(".")[0] for event in expected + events}
+            # A read-only step still requires independent evidence of its starting state.
+            paths = {"/" + readers.get(table, table) for table in tables or readers}
+            valid = bool(paths)
+            for path in paths:
+                before = checkpoints.get((*start, path))
+                after = checkpoints.get((*prior, path))
+                origin = checkpoints.get((*first, path))
+                if not before or not after or not origin:
+                    valid = False
+                    break
+                base, initial, control = before
+                final, committed, end_control = after
+                if (
+                    not _matches(base, initial, ("R1", "R2", role))
+                    or not _matches(final, committed, ("R1", "R2"))
+                    or not _matches(origin[0], origin[1], ("R1", "R2", role))
+                    or (_empty(origin[0]) and (origin[2], type(origin[0])) not in controls)
+                    or (_empty(base) and (control, type(base)) not in controls)
+                    or (_empty(final) and (end_control, type(final)) not in controls)
+                ):
+                    valid = False
+                    break
+            if not valid:
+                gaps.append({**where, "reason": "unverified_change_history"})
+                continue
+            if events == expected:
+                if any(len(row) != 5 or (step["id"], row[1]) not in deltas for row in changes):
+                    gaps.append({**where, "reason": "missing_row_history"})
+                    continue
+                # Match action, old and new values, including logical owner and identity.
+                # Sort within an action to avoid inventing a row order for SQL sets.
+                expected = [
+                    [table, *change] for table in tables for change in deltas[step["id"], table]
+                ]
+                events = [row[1:] for row in changes]
+                expected.sort(key=digest)
+                events.sort(key=digest)
+            matched = equal(events, expected)
+            checks.append(
+                {**where, "matched": matched, "raw": {role: events}, "projection": {role: events}}
+            )
+            if not matched:
+                violations.append(
+                    {
+                        **where,
+                        "expected": expected,
+                        "observed": events,
+                        "basis": "observed",
+                        "cause": "unknown",
+                        "receipts": proofs,
+                        "location": "/changes" + locate(expected, events),
+                    }
+                )
+
+
+def roles_for(*, capture=False, combined=False):
+    if capture:
+        return ("R1", "R2")
+    return ("R1", "R2", "T", "M") if combined else ("R1", "R2", "T")
+
+
+def evaluate(plan, results, *, capture=False, only=None, combined=False, profile=None):
     violations, gaps, checks = [], [], []
-    roles = ("R1", "R2") if capture else ("R1", "R2", "T")
-    if combined and not capture:
-        roles = (*roles, "M")
+    roles = roles_for(capture=capture, combined=combined)
     selected = []
     work = []
     receipts = Counter()
@@ -346,61 +466,12 @@ def evaluate(plan, results, *, capture=False, only=None, combined=False):
             for key in ("generation", "reset")
             if type(records[role].get(key)) is str
         ]
-        observations.append((rows, proofs))
-        if combined and not capture:
-            for role in ("T", "M"):
-                history = records.get(role, {}).get("journal") or {}
-                steps = history.get("steps", [])
-                if len(steps) != len(case["steps"]) + 1 or steps[0]:
-                    gaps.append(
-                        {
-                            "operation": op["id"],
-                            "case": case["id"],
-                            "side": role,
-                            "reason": "journal_unavailable",
-                        }
-                    )
-                    continue
-                for step, changes in zip(case["steps"], steps[1:], strict=True):
-                    expected = step.get("changes")
-                    where = {
-                        "operation": op["id"],
-                        "case": case["id"],
-                        "side": role,
-                        "step": step["id"],
-                        "at": "commit",
-                        "rule": "change_history",
-                        "entity": case["entity"],
-                        "actor": case["actor"],
-                        "path": "/changes",
-                    }
-                    if expected is None:
-                        gaps.append({**where, "reason": "change_contract_required"})
-                        continue
-                    events = [f"{table}.{event}" for _, table, event in changes]
-                    checks.append(
-                        {
-                            **where,
-                            "matched": events == expected,
-                            "raw": {role: events},
-                            "projection": {role: events},
-                        }
-                    )
-                    if events != expected:
-                        if len(proofs) == 8 and not any(v.get("case") == case["id"] for v in gaps):
-                            violations.append(
-                                {
-                                    **where,
-                                    "expected": expected,
-                                    "observed": events,
-                                    "basis": "observed",
-                                    "cause": "unknown",
-                                    "receipts": proofs,
-                                    "location": "/changes",
-                                }
-                            )
-                        else:
-                            gaps.append({**where, "reason": "unverified_change_history"})
+        try:
+            deltas = contracts(case, profile)
+        except Denied as exc:
+            gaps.append({"operation": op["id"], "case": case["id"], "reason": str(exc)})
+            deltas = {}
+        observations.append((rows, proofs, op, case, records, deltas))
         if (
             case.get("kind") == "control"
             and len(gaps) == start
@@ -417,8 +488,12 @@ def evaluate(plan, results, *, capture=False, only=None, combined=False):
                     and _matches(expected, actual, roles)
                 ):
                     controls.add((control, type(expected)))
-    for rows, proofs in observations:
+    for rows, proofs, op, case, records, deltas in observations:
         _assess(rows, roles, controls, checks, gaps, violations, proofs)
+        if combined and not capture:
+            _journal(
+                op, case, records, rows, proofs, deltas, profile, controls, checks, gaps, violations
+            )
     dependencies = {op["id"]: i for i, op in enumerate(plan["operations"])}
     positions = {
         (case["id"], step["id"]): i for _, case, _ in work for i, step in enumerate(case["steps"])

@@ -23,11 +23,12 @@ def observed(profile,path,role,case,**kwargs):
     if binding["channel"]=="browser":
         response={"status":200,"body":[step["name"] for step in binding["body"] if step["action"]=="read"]}
     return dict(generation=secrets.token_hex(16), reset=secrets.token_hex(16),
-        artifact="1"*64, facts={"action":{"response":response}},gaps=[])
+        artifact="1"*64, facts={case["steps"][0]["id"]:{"response":response}},gaps=[])
 
 with TemporaryDirectory() as home:
     root = Path(home).resolve()
     os.environ["BISIM_STATE_HOME"] = str(root / "state")
+    os.environ.update(BISIM_SOURCE_IMAGE="sha256:"+"1"*64, BISIM_TARGET_IMAGE="sha256:"+"2"*64, BISIM_REPO_RELEASE="3"*64)
     # Pin the verifier code for the lifetime of a test even during local edits.
     shutil.copytree("bisim", root/"bisim",ignore=shutil.ignore_patterns("__pycache__"))
     sys.path.insert(0, str(root))
@@ -52,6 +53,13 @@ with TemporaryDirectory() as home:
         threading.Thread(target=server.serve_forever,daemon=True).start()
         print(server.link()+"repo",flush=True)
         while token := input():
+            if token=="expand":
+                for i in range(105):
+                    (root/"new"/("z%03d.txt"%i)).write_text("synthetic")
+                    (root/"old"/("private%03d"%i)).mkdir()
+                    (root/"old"/("private%03d"%i)/".env").write_text("")
+                print("expanded", flush=True)
+                continue
             if token.startswith("view "):
                 repository.initial = token[5:]
                 print("ready", flush=True)
@@ -409,12 +417,29 @@ async function rehearse(page, mode) {
     edits: [{ table: "items", key: ["a", 1], column: "live", value: true }],
   };
   const edit = page.getByLabel("Transfer plan JSON");
+  if (mode === "only") {
+    await button(page, "Suggest mapping").click();
+    await expect(edit).toHaveValue(/offline-transfer/);
+  }
   await edit.fill(JSON.stringify(doc));
   await button(page, "Preview transfer").click();
+  if (mode === "move") {
+    await expect(page.getByRole("alert")).toContainText(
+      "target store mismatch",
+    );
+    await expect(button(page, "Confirm transfer")).toHaveCount(0);
+    doc.target = "postgres";
+    await edit.fill(JSON.stringify(doc));
+    await button(page, "Preview transfer").click();
+  }
   await expect(button(page, "Confirm transfer")).toBeVisible();
   await edit.fill(JSON.stringify({ ...doc, interrupt: "before" }));
   await expect(button(page, "Confirm transfer")).toHaveCount(0);
   await button(page, "Preview transfer").click();
+  if (mode === "move" && process.env.BISIM_TRANSFER_E2E !== "1") {
+    await expect(button(page, "Confirm transfer")).toBeVisible();
+    return;
+  }
   await button(page, "Confirm transfer").click();
   await expect(
     page.getByRole("heading", { name: "Transfer · pass" }),
@@ -425,11 +450,52 @@ test("Data-only rehearsal requires an exact preview and keeps the application un
   page,
 }) => {
   await rehearse(page, "only");
+  await expect(button(page, "Export recovery kit")).toHaveCount(0);
+  await button(page, "Accept transfer").click();
+  await button(page.getByRole("dialog"), "Accept result").click();
+  await expect(button(page, "Export recovery kit")).toBeVisible();
 });
-test("Move can continue into application review after transfer", async ({
+test("Independent inventory pages include uneven omissions and files", async ({
   page,
 }) => {
+  server.stdin.write("expand\n");
+  await once(server.stdout, "data");
+  for (const side of ["source", "target"])
+    await button(page, "Choose " + side + " folder").click();
+  await button(page, "Inspect repositories").click();
+  await button(page, "Browse files").click();
+  const left = page.getByRole("navigation", { name: "Source inventory pages" });
+  const right = page.getByRole("navigation", {
+    name: "Target inventory pages",
+  });
+  await button(right, "Next").click();
+  await expect(page.getByText("z104.txt", { exact: true })).toBeVisible();
+  await expect(left).toContainText("Page 1 of 2");
+  await button(left, "Next").click();
+  await expect(left).toContainText("Page 2 of 2");
+  await expect(right).toContainText("Page 2 of 2");
+  await expect(button(right, "Next")).toBeDisabled();
+});
+test("Generate, inspect and capture a draft without automatic approval", async ({
+  page,
+}) => {
+  for (const side of ["source", "target"])
+    await button(page, "Choose " + side + " folder").click();
+  await button(page, "Inspect repositories").click();
+  await button(page, "Generate checks").click();
+  await expect(page.getByText(/Generated inputs/)).toBeVisible();
+  await button(page, "Capture source").click();
+  await button(page.getByRole("dialog"), "Capture source").click();
+  await expect(page.getByText(/Expectations derived/)).toBeVisible();
+  await expect(button(page, "Approve scope")).toBeVisible();
+  await expect(button(page, "Run approved scope")).toHaveCount(0);
+});
+test("Move rejects a mismatched store and permits PostgreSQL review", async ({
+  page,
+}) => {
+  test.setTimeout(150000);
   await rehearse(page, "move");
+  if (process.env.BISIM_TRANSFER_E2E !== "1") return;
   await page.reload();
   await expect(button(page, "Edit profile")).toBeVisible();
   await approve(page, true);
