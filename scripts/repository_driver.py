@@ -81,10 +81,34 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+_ENV = ("PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "COMSPEC", "WINDIR", "LANG", "LC_ALL")
+
+
+def _env(discover):
+    """Allowlist only. Never inherit proxies, credentials or Docker client config."""
+    env = {k: os.environ[k] for k in _ENV if k in os.environ}
+    if discover:  # Endpoint lookup starts no container.
+        for k in ("HOME", "USERPROFILE", "DOCKER_CONFIG", "DOCKER_CONTEXT"):
+            if k in os.environ:
+                env[k] = os.environ[k]
+    else:
+        import tempfile
+
+        env["DOCKER_CONFIG"] = _EMPTY.setdefault("dir", tempfile.mkdtemp(prefix="bisim-docker-"))
+    return env
+
+
+_EMPTY = {}
+
+
 def _command(argv, timeout, data=b""):
     """Bound both streams independently, even while writing a large tree."""
     with subprocess.Popen(
-        argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        argv,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=_env("context" in argv),
     ) as proc:
         outputs = [b"", b""]
 

@@ -14,8 +14,39 @@ def _text(raw):
     return raw.decode("utf-8", "replace")[:65536]
 
 
+_COMPARE = r"(?:===|!==|==|!=|<=|>=|<|>)"
+SYMBOLS = ["a.b", "a-b", "a*b", "a+b", "(a)", "[a]", "a\\b", "$a", "a^b", "a|b", "a?b", "{a}"]
+UNICODE = [
+    "caf\u00e9",
+    "cafe\u0301",
+    "\u65e5\u672c\u8a9e",
+    "\U0001f600",
+    "\u05e9\u05dc\u05d5\u05dd",
+]
+NEWLINES = ["a\n", "a\r\n"]
+
+
+def _boundaries(source):
+    """Integer comparison constants seen in the public source, with omission counts."""
+    found, other = [], 0
+    for match in re.finditer(
+        rf"(?<![\w.])(-?\d+(?:\.\d+)?)\s*{_COMPARE}(?!=)|(?<!=){_COMPARE}\s*(-?\d+(?:\.\d+)?)(?![\w.])",
+        source,
+    ):
+        raw = match[1] or match[2]
+        if re.fullmatch(r"-?\d{1,6}", raw) and int(raw) >= 0:
+            found.append(int(raw))
+        else:
+            other += 1
+    seen = sorted(set(found))
+    return seen[:8], {"boundaries": max(len(seen) - 8, 0), "non_integer_conditions": other}
+
+
 def mine(files, entry):
-    source = _text(files[entry])
+    raw_source = files[entry]
+    source = _text(raw_source)
+    boundaries, omitted = _boundaries(source)
+    omitted["truncated_source"] = len(raw_source) > 65536
     declarations = "\n".join(_text(f) for k, f in files.items() if k.endswith(".d.ts"))
     tests = [_text(f) for k, f in files.items() if re.search(r"\b(test|spec)s?\b", k)]
     texts = "\n".join(tests + [declarations])[:131072]
@@ -24,8 +55,12 @@ def mine(files, entry):
     options = sorted(set(re.findall(r"\b([a-z][a-zA-Z0-9_]{0,23})\?\s*:\s*boolean", declarations)))
     require(len(options) <= 6, "review_library_options")
     terms = source + "\n" + declarations
+    escapes = bool(re.search(r"\.replace(?:All)?\(|\bRegExp\b|\bescape\w*\(", source))
     evidence = {
         "operation": "default export",
+        "boundaries": boundaries,
+        "escapes": escapes,
+        "omitted": omitted,
         "options": [
             {
                 "name": key,
@@ -65,6 +100,7 @@ def mine(files, entry):
             if re.fullmatch(r"(?:[a-z ]|\\[rnt])+", item):
                 probes.append([ast.literal_eval("'" + item + "'")])
     evidence["literal_examples"] = len({digest(p) for p in probes})
+    omitted["literals"] = max(len(probes) - 48, 0)
     return evidence, probes[:48]
 
 
@@ -114,18 +150,47 @@ def _family(tag, info, public):
         yield [int(hashlib.sha256(tag.encode()).hexdigest()[:7], 16)]
 
 
+def _public(info):
+    """Boundary and symbol stimuli derived only from public source and fixed vocabularies."""
+    for n in info.get("boundaries", []):
+        for k in range(max(n - 1, 0), n + 2):
+            yield [k], "boundary"
+            if k <= 100:
+                yield ["a" * k], "boundary"
+    kind = "escape" if info.get("escapes") else "symbol"
+    for i, text in enumerate(SYMBOLS):
+        yield [text], kind
+        if info["binary"]:
+            yield [{"$bytes": text.encode().hex()}], kind
+        if i < 3:
+            for option in info["options"]:
+                yield [text, {option["name"]: True}], kind
+                yield [text, {option["name"]: False}], kind
+    for text in UNICODE + NEWLINES:
+        yield [text], "unicode"
+        if info["binary"]:
+            yield [{"$bytes": text.encode().hex()}], "unicode"
+    for option in info["options"][:3]:
+        yield [UNICODE[0], {option["name"]: True}], "unicode"
+        yield [UNICODE[0], {option["name"]: False}], "unicode"
+
+
 def probes(info, literals, seed, *, fresh=False):
     require(isinstance(seed, str) and bool(seed), "missing_seed")
     rows = {}
 
-    def add(args, origin):
-        rows.setdefault(digest(args), {"args": args, "origin": origin})
+    def add(args, origin, provenance=None):
+        rows.setdefault(
+            digest(args), {"args": args, "origin": origin, "provenance": provenance or origin}
+        )
 
     if not fresh:
         for args in _family("q", info, True):
             add(args, "development")
         for args in literals:
             add(args, "upstream")
+        for args, provenance in _public(info):
+            add(args, "development", provenance)
     for i in range(1 if fresh else 4):
         tag = digest([seed, i])[:10]
         for args in _family(tag, info, False):
@@ -140,7 +205,7 @@ def _valid(value, depth=0):
     if value is None or type(value) in (bool, int):
         return True
     if type(value) is str:
-        return bool(re.fullmatch(r"[a-zA-Z0-9_./: %#?+&=\t\r\n-]{0,128}", value))
+        return len(value) <= 128 and all(c in "\t\r\n" or c.isprintable() for c in value)
     if type(value) is list:
         return len(value) <= 12 and all(_valid(x, depth + 1) for x in value)
     if type(value) is dict:
@@ -170,15 +235,21 @@ def proposed(items):
             and len(canonical(item)) <= 1024,
             "invalid_proposal",
         )
-        yield {"args": item["args"], "origin": "proposed"}
+        yield {"args": item["args"], "origin": "proposed", "provenance": "proposed"}
 
 
 def describe(rows):
     values = [row["args"] for row in rows]
     binary = sum(type(v[0]) is dict and "$bytes" in v[0] for v in values)
     options = sum(len(v) > 1 for v in values)
+    provenance = {}
+    for row in rows:
+        tag = row.get("provenance", row["origin"])
+        provenance[tag] = provenance.get(tag, 0) + 1
     return {
         "inputs": len(values),
+        "stimuli": len({digest(v) for v in values}),
+        "provenance": provenance,
         "strings": len({v[0] for v in values if type(v[0]) is str}),
         "options": options,
         "binary": binary,
@@ -197,6 +268,32 @@ def strength(rows):
     default = {digest(r["args"][:1]): r["expected"] for r in rows if len(r["args"]) == 1}
     mutants = {"identity": [], "constant": []}
     constant = rows[0]["expected"]
+    # An off-by-one at a mined boundary changes only the boundary value itself, so
+    # it is visible only if the reference differs from a neighbour there.
+    edge = {}
+    for r in rows:
+        tag, first = r.get("provenance"), r["args"][0]
+        if tag == "boundary" and len(r["args"]) == 1:
+            edge[(type(first).__name__, first if type(first) is int else len(first))] = r[
+                "expected"
+            ]
+    kills = [
+        any(
+            (kind, n + d) in edge and canonical(value) != canonical(edge[(kind, n + d)])
+            for d in (-1, 1)
+        )
+        for (kind, n), value in edge.items()
+    ]
+    if kills:
+        mutants["off_by_one"] = kills
+    # Escaping only some metacharacters leaves the other symbol rows unchanged.
+    partial = [
+        canonical(r["expected"]) != canonical({"value": r["args"][0]})
+        for r in rows
+        if r.get("provenance") == "escape" and len(r["args"]) == 1
+    ]
+    if partial:
+        mutants["partial_escape"] = partial
     for row in rows:
         args = row["args"]
         expected = row["expected"]

@@ -133,6 +133,7 @@ export type Job = Recent & {
   progress?: { completed: number; total: number };
   inventory?: {
     files: number;
+    revision?: string;
     components: number;
     omitted: number;
     languages: string[];
@@ -148,6 +149,8 @@ export type Job = Recent & {
   resumable?: boolean;
   repairable?: boolean;
   install?: string;
+  eligibility?: string;
+  next?: string;
 };
 
 export function auto<T>(action: string, fields: object = {}) {

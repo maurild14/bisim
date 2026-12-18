@@ -130,7 +130,8 @@ class LibraryTests(unittest.TestCase):
     def test_package_and_clean_failure(self):
         ledger = self.lib.capture("seed")
         self.assertTrue(self.lib.compare(ledger, self.project)["passed"])
-        data, test = self.lib.deliver(ledger, self.project)
+        challenge = [self.lib.challenge(ledger)]
+        data, test = self.lib.deliver(ledger, self.project, challenge)
         self.assertGreater(test["fresh"], 0)
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             self.assertIn(WHEEL, archive.namelist())
@@ -138,10 +139,10 @@ class LibraryTests(unittest.TestCase):
             self.assertNotIn("rows", json.loads(archive.read("evidence.json")))
         self.lib.worker.fault = "delivery"
         with self.assertRaisesRegex(Denied, "delivery_failed"):
-            self.lib.deliver(ledger, self.project)
+            self.lib.deliver(ledger, self.project, challenge)
         self.lib.notices = {}
         with self.assertRaisesRegex(Denied, "missing_notice"):
-            self.lib.deliver(ledger, self.project)
+            self.lib.deliver(ledger, self.project, challenge)
 
     def test_refusals(self):
         for value in [{"$bytes": "bad"}, {"$integer": "1.1"}, {"$missing": True}]:

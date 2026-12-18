@@ -25,8 +25,11 @@ def rpc(host, data, token=""):
             headers.update(Authorization="Bearer " + token)
         connection.request("POST", "/api/auto", json.dumps(data).encode(), headers)
         response = connection.getresponse()
+        body = response.read(64000)
+        # The relay deletes a revoked device, so it answers "invalid device" and never recovers.
+        require(response.status != 403 or b"invalid device" not in body, "device_revoked")
         require(response.status == 200, "runner_connection_refused")
-        return _json(response.read(64000))
+        return _json(body)
     finally:
         connection.close()
 
@@ -41,6 +44,7 @@ class Device:
             namespace="paired-" + self.device,
             authorize=self.authorize,
             connected=lambda: time.monotonic() < self.until,
+            policy=self.policy,
         )
         with self.jobs.store.transaction() as tx:
             tx.db.execute(
@@ -61,6 +65,18 @@ class Device:
             == token,
             "start_allowance_used",
         )
+
+    def policy(self, job):
+        # Withdrawing a commit from local policy stops queued and running work.
+        intent = job["intent"]
+        if intent["mode"] != "inspect":
+            require(
+                all(
+                    not intent.get(k) or intent[k] in self.config["allowed"]
+                    for k in ("source", "target")
+                ),
+                "repository_outside_local_policy",
+            )
 
     def execute(self, packet):
         grant = packet["grant"]
@@ -93,6 +109,7 @@ class Device:
                 "stop",
                 "resume",
                 "repair",
+                "cases",
             ),
             "invalid_action",
         )

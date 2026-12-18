@@ -1,14 +1,51 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, FolderOpen, X } from "lucide-react";
 import { api, go, hosted, useAction } from "./api";
-import { name, start } from "./auto";
+import { auto, name, start, type Job } from "./auto";
 import { AgentSettings, useCatalog } from "./autoSettings";
-import { Input, Busy, Alert } from "./parts";
+import { Input, Busy, Alert, Choice } from "./parts";
 import { Button, IconButton, Selector } from "./ui";
 
 type Source = { url: string; handle?: string };
 const github =
   /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+(?:\/(?:tree|commit)\/[^?#\s\\]+)?\/?$/i;
+type Preview = Job["inventory"] | { error: string } | undefined;
+
+// Passive public lookup: no code runs, nothing installs, no model is called.
+// Only the latest stable URL may update the preview; older answers are dropped.
+function usePreview(url: string, enabled: boolean): Preview {
+  const [preview, set] = useState<Preview>();
+  const latest = useRef(0);
+  useEffect(() => {
+    const ticket = ++latest.current;
+    set(undefined);
+    if (!enabled || !github.test(url)) return;
+    const current = () => ticket === latest.current;
+    const timer = window.setTimeout(async () => {
+      try {
+        let job = await start({
+          mode: "inspect",
+          source: url,
+          language: "",
+          settings: {},
+          export: false,
+        });
+        for (let i = 0; i < 20 && current() && !job.inventory; i++) {
+          if (!["queued", "running"].includes(job.state)) break;
+          await new Promise((r) => setTimeout(r, 500));
+          job = await auto<Job>("status", { id: job.id });
+        }
+        if (current())
+          set(job.inventory ?? { error: job.reason || name(job.state) });
+      } catch (err) {
+        if (current()) set({ error: (err as Error).message });
+      }
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [url, enabled]);
+  return preview;
+}
+
 function draft(side: string): Source {
   return { url: sessionStorage.getItem("auto." + side) ?? "" };
 }
@@ -97,6 +134,10 @@ export function AutoOpen() {
     () => sessionStorage.getItem("auto.language") || "",
   );
   const { busy, error, perform, clear } = useAction();
+  const [lookup, setLookup] = useState(
+    () => localStorage.getItem("auto.lookup") !== "off",
+  );
+  const preview = usePreview(source.handle ? "" : source.url.trim(), lookup);
   const controls = useCatalog();
   const { catalog, available, ready, grant } = controls;
   const languages = catalog?.languages ?? [];
@@ -202,6 +243,32 @@ export function AutoOpen() {
               </label>
             )}
           </div>
+          <Choice
+            checked={lookup}
+            change={(on) => {
+              localStorage.setItem("auto.lookup", on ? "on" : "off");
+              setLookup(on);
+            }}
+          >
+            Inspect public URLs automatically. Bisim reads GitHub metadata
+            after you stop typing and never runs the code.
+          </Choice>
+          {preview && (
+            <p role="status" className="dim">
+              {"error" in preview
+                ? preview.error
+                : [
+                    preview.revision?.slice(0, 12),
+                    preview.components +
+                      (preview.components === 1 ? " component" : " components"),
+                    preview.languages.map(name).join(", "),
+                    preview.omitted ? preview.omitted + " omitted" : "",
+                    ...(preview.gaps ?? []).map(name),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+            </p>
+          )}
           {hosted && !inspect && (
             <p className="dim">
               Use the exact GitHub commit {compare ? "URLs" : "URL"} approved on

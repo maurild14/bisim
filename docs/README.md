@@ -12,7 +12,9 @@ Version 0.4 makes each side's lifecycle, actions, and data readers explicit. It 
 
 **0.7 engineering preview** · [Start a job, provision a runner and recover from interruptions](engineering/autonomous.md) · [Review A01–A13 and the remaining release blockers](product/autonomous-results.md)
 
-**Current implementation brief** · [PRD 0.7 · Autonomous migration and independent review](product/autonomous-migration-prd.md) specifies one proposed delivery covering file-based analysis, migration, review, repair, hosted controls and independent verification.
+**Proposed 0.8 implementation brief** · [Application migration in three phases](product/application-migration-prd.md) covers trustworthy comparison, autonomous application delivery and reversible operational rehearsal. The [Phase 1 record](product/application-results.md) covers V01–V17 in the lab. All three release gates remain open.
+
+**0.7 implementation brief** · [PRD 0.7 · Autonomous migration and independent review](product/autonomous-migration-prd.md) specifies one proposed delivery covering file-based analysis, migration, review, repair, hosted controls and independent verification.
 
 [Generate profiles and checks](engineering/automation.md) · [Reproduce the typed library and operation trials](engineering/auto-library.md) · [Review the public repository trials and audit regressions](product/automation-results.md)
 

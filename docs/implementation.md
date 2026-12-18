@@ -1,5 +1,7 @@
 # Implementation in five phases
 
+The [0.8 application migration proposal](product/application-migration-prd.md) defines three additional deliveries with separate acceptance gates. All are pending.
+
 The [0.7 engineering preview](engineering/autonomous.md) adds one automatic workflow alongside the earlier five deliveries. The [qualification record](product/autonomous-results.md) distinguishes implemented paths, laboratory controls and independent release requirements.
 
 **Compare and Migrate · Engineering preview** · [PRD 0.6](product/repository-migration-prd.md) defines five cumulative deliveries. See [installation and usage](engineering/repositories.md) and [the G01–G15 scorecard](product/repository-results.md). Existing pilot results remain scoped to their tested profiles.

@@ -286,23 +286,46 @@ class Library:
 
     def _tests(self, package, files):
         # No shared process, expected outputs or held-out arguments in author tests.
-        suite = {
-            name: packaging.b64(raw)
-            for name, raw in files.items()
-            if (self.language == "python" and re.search(r"(^|/)test[^/]*\.py$", name))
-            or (
-                self.language == "typescript"
-                and (
-                    name == "index.ts"
-                    or re.search(r"(^|/)(tests?/.*|test[_.].*|.*\.test)\.(?:m?js|ts)$", name)
-                )
-            )
-        }
-        request = dict(packaging.payload(package, self.language), tests=suite, cases=[[]])
+        found = packaging.discover_tests(files, self.language)
+        suite = {name: packaging.b64(files[name]) for name in found["write"]}
+        request = dict(
+            packaging.payload(package, self.language), tests=suite, run=found["run"], cases=[[]]
+        )
         self.worker.run("tests", self.language, request)
 
-    def deliver(self, ledger, project):
+    def challenge(self, ledger):
+        """Seal fresh controls and their reference before any candidate or install runs."""
         self._check(ledger)
+        seed = secrets.token_hex(16)
+        existing = {digest(row["args"]) for row in ledger["rows"]}
+        fresh = [
+            row
+            for row in cases.probes(self.info, [], seed, fresh=True)
+            if digest(row["args"]) not in existing
+        ]
+        require(fresh, "missing_fresh_control")
+        body = {
+            "schema": "challenge/v1",
+            "seed": seed,
+            "generator": _sha(Path(cases.__file__).read_bytes()),
+            "runner_digest": self.runner_digest,
+            "contract": ledger["contract_digest"],
+            "rows": self._reference(fresh),
+        }
+        return dict(body, digest=digest(body))
+
+    def deliver(self, ledger, project, challenges):
+        self._check(ledger)
+        # Replay every sealed challenge first, in its original order. A restart
+        # never resamples: new challenges are only appended by the controller.
+        require(challenges, "missing_fresh_control")
+        for item in challenges:
+            require(
+                item["digest"] == digest({k: v for k, v in item.items() if k != "digest"})
+                and item["contract"] == ledger["contract_digest"]
+                and item["runner_digest"] == self.runner_digest,
+                "challenge_changed",
+            )
         require(all(ledger["mutation_mismatches"].values()), "insufficient_sensitivity")
         files, pin = _read(Path(project))
         package = packaging.prepare(files, self.language, self.notices)
@@ -314,20 +337,17 @@ class Library:
             installed = {name: archive.read(name) for name in package}
         require(installed == package, "artifact_changed")
         self._tests(installed, files)
-        fresh = cases.probes(self.info, [], secrets.token_hex(16), fresh=True)
-        existing = {digest(row["args"]) for row in ledger["rows"]}
-        fresh = [row for row in fresh if digest(row["args"]) not in existing]
-        require(fresh, "missing_fresh_control")
-        rows = ledger["rows"] + self._reference(fresh)
-        test = self._evaluate(rows, installed, "delivery")
+        fresh = [row for item in challenges for row in item["rows"]]
+        test = self._evaluate(fresh + ledger["rows"], installed, "delivery")
         test.pop("readings")
+        self.last_delivery = test
         require(not test["findings"] and not test["counts"]["unstable"], "delivery_failed")
         return data, dict(
             test,
             candidate_digest=pin,
             artifact_digest=_sha(data),
             fresh=len(fresh),
-            install=packaging.INSTRUCTIONS[self.language],
+            install=packaging.instructions(files, self.language),
             candidate_tests="passed",
             gaps=[],
             passed=True,

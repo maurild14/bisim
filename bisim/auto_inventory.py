@@ -1,12 +1,81 @@
 """Bounded static inventory. No repository text is executable configuration."""
 
 import json
+import re
 from collections import Counter
 from pathlib import PurePosixPath
 
-from .repo_discover import discover
+from . import inventory as static
+from .repo_discover import _yaml, discover
+from .repo_intake import LIMITS
 from .repo_store import require
 from .repo_technologies import SUFFIXES
+
+COMPOSE = {"docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"}
+IMPORT = re.compile(
+    r"^\s*(?:from\s+([A-Za-z_][\w]*)[\w.]*\s+import\b|import\s+([A-Za-z_][\w]*)"
+    r"|(?:import|export)\b[^'\"]*?from\s+['\"]([^'\"./][^'\"]*)['\"]"
+    r"|.*\brequire\(\s*['\"]([^'\"./][^'\"]*)['\"]\s*\))",
+    re.MULTILINE,
+)
+IMPORT_FILES = 200
+
+
+def _services(paths, entries):
+    """Service definitions read straight from compose files, bounded by the pilot limit."""
+    found, gaps = [], set()
+    for row in entries:
+        path = PurePosixPath(row["path"])
+        if path.name not in COMPOSE:
+            continue
+        try:
+            if row["size"] > static.FILE_BYTES:
+                raise ValueError
+            doc = _yaml(static._read(paths["source"] / path).decode("utf-8-sig"))
+            names = list(doc["services"])
+        except (OSError, ValueError, TypeError, KeyError, RecursionError, UnicodeError):
+            gaps.add("unreadable_document")
+            continue
+        found.extend(
+            {"id": str(path.parent / name), "file": str(path), "basis": "evidence"}
+            for name in names
+        )
+    if len(found) > LIMITS["services"]:
+        gaps.add("truncated_services")
+    return found[: LIMITS["services"]], gaps
+
+
+def _imports(paths, entries, roots):
+    """Top-level import names per component. Read from files, never resolved or executed."""
+    seen = {name: set() for name in roots.values()}
+    count = 0
+    for row in entries:
+        path = PurePosixPath(row["path"])
+        if path.suffix not in (".py", ".js", ".ts", ".jsx", ".tsx", ".mjs", ".cjs"):
+            continue
+        if row["role"] in ("test", "documentation") or row["size"] > 65536:
+            continue
+        owner = next(
+            (
+                roots[r]
+                for r in sorted(roots, key=lambda r: len(r.parts), reverse=True)
+                if path.is_relative_to(r)
+            ),
+            None,
+        )
+        if owner is None:
+            continue
+        count += 1
+        if count > IMPORT_FILES:
+            return seen, {"truncated_imports"}
+        try:
+            text = static._read(paths["source"] / path).decode("utf-8-sig")
+        except (OSError, UnicodeError):
+            continue
+        for match in IMPORT.finditer(text):
+            name = next(g for g in match.groups() if g)
+            seen[owner].add(name.split("/")[0] if not name.startswith("@") else name)
+    return seen, set()
 
 
 def inventory(paths, inputs):
@@ -65,11 +134,44 @@ def inventory(paths, inputs):
             }
         )
     nodes.sort(key=lambda n: -n["rank"])
+    imports, import_gaps = _imports(
+        paths, entries, {PurePosixPath(c["root"]): c["id"] for c in components[:limit]}
+    )
+    graph_edges = []
+    by_id = {c["id"]: c for c in components}
     for n in nodes:
+        item = by_id[n["id"]]
+        root = PurePosixPath(item["root"])
+        under = [row for row in entries if PurePosixPath(row["path"]).is_relative_to(root)]
         n["requires"] = sorted(
             {i for dep in edges.get(n["id"], ()) for i in local_names.get(dep, ())}
         )
+        n["basis"] = "evidence" if item["evidence"] else "inference"
+        n["surfaces"] = {
+            "manifests": sum(row["role"] == "manifest" for row in under),
+            "locks": sum(row["role"] == "lock" for row in under),
+            "tests": sum(row["role"] == "test" for row in under),
+            "schemas": sum(row["role"] == "migration" for row in under),
+        }
+        n["imports"] = sorted(imports.get(n["id"], ()))[:50]
+        graph_edges += [
+            {"from": n["id"], "to": other, "basis": "evidence", "via": "manifest"}
+            for other in n["requires"]
+        ]
+        graph_edges += [
+            {"from": n["id"], "to": other, "basis": "inference", "via": "import"}
+            for name in n["imports"]
+            for other in sorted(local_names.get(name, ()))
+            if other != n["id"] and other not in n["requires"]
+        ]
+    services, service_gaps = _services(paths, entries)
+    gaps = set(source["gaps"]) | import_gaps | service_gaps
+    if not any(n["entry"] for n in nodes) and not services:
+        gaps.add("no_runnable_components")
     return {
+        "edges": graph_edges,
+        "services": services,
+        "runnable": sum(n["entry"] for n in nodes) + len(services),
         "files": len(entries),
         "components": len(components),
         "omitted": len(source["omitted"]),
@@ -78,11 +180,23 @@ def inventory(paths, inputs):
         "omissions": dict(omissions),
         "graph": nodes,
         "truncated": len(components) > limit,
-        "operations": [{k: o[k] for k in ("id", "status")} for o in operations],
+        "operations": [
+            {
+                "id": o["id"],
+                "status": o["status"],
+                "basis": "evidence"
+                if any(
+                    e["origin"] in ("openapi", "arazzo", "manifest")
+                    for e in o["source"] + o["target"]
+                )
+                else "inference",
+            }
+            for o in operations
+        ],
         "source_pin": source["pin"],
         "revision": source["revision"],
         "notices": len(source["notices"]),
-        "gaps": source["gaps"],
+        "gaps": sorted(gaps),
     }
 
 

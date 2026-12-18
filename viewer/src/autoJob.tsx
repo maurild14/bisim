@@ -19,6 +19,54 @@ const active = (job: Job) => job.state === "running" || job.state === "queued";
 const duration = (seconds: number) =>
   Math.floor(seconds / 60) + "m " + Math.floor(seconds % 60) + "s";
 
+// Added cases create a new revision. Earlier rows and failures are kept.
+function AddCase({ job, onJob }: { job: Job; onJob: (job: Job) => void }) {
+  const [args, setArgs] = useState('["example"]');
+  const { perform, busy, error } = useAction();
+  return (
+    <details>
+      <summary>Add a case</summary>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void perform(async () => {
+            let parsed: unknown;
+            try {
+              parsed = JSON.parse(args);
+            } catch {
+              throw new Error("Enter the call arguments as a JSON list.");
+            }
+            onJob(
+              await auto<Job>("cases", {
+                id: job.id,
+                revision: job.revision,
+                cases: [{ args: parsed }],
+              }),
+            );
+          });
+        }}
+      >
+        <fieldset disabled={busy}>
+          <label>
+            Arguments (JSON list)
+            <textarea
+              value={args}
+              rows={2}
+              spellCheck={false}
+              onChange={(e) => setArgs(e.target.value)}
+            />
+          </label>
+          <Button variant="outline" type="submit">
+            Check case
+          </Button>
+          <Busy active={busy} />
+        </fieldset>
+      </form>
+      <Alert text={error} />
+    </details>
+  );
+}
+
 function Repair({ job, onJob }: { job: Job; onJob: (job: Job) => void }) {
   const controls = useCatalog();
   const { perform, busy, error } = useAction();
@@ -334,6 +382,11 @@ export function AutoJob({ id }: { id: string }) {
       </div>
       <Alert text={error} />
       {job.repairable && !stale && <Repair job={job} onJob={updated} />}
+      {job.profile === "typed-library" &&
+        !stale &&
+        ["matched", "difference", "verified", "blocked"].includes(
+          job.state,
+        ) && <AddCase job={job} onJob={updated} />}
       {job.events.length > 0 && (
         <section>
           <h2>Activity</h2>

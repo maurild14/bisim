@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import os
 import secrets
 import sqlite3
 import tempfile
@@ -13,10 +12,10 @@ from pathlib import Path
 
 from . import auto_agents, auto_inventory, auto_roles
 from . import repo_intake as intake
-from .auto_jobs import LEASE, LIMIT, enabled, event
+from .auto_jobs import LEASE, LIMIT, REPAIRS, authority, enabled, event, receipt_id
 from .auto_library import Library
 from .repo_profile import engine
-from .repo_store import digest, require, uid
+from .repo_store import Denied, digest, require, uid
 
 
 def integrity(root, j):
@@ -36,6 +35,7 @@ def integrity(root, j):
         )
     if "receipt" in j:
         r = j["receipt"]
+        require(receipt_id(r) not in j.get("revocations", []), "receipt_revoked")
         require(
             r["contract"] == digest(j["ledger"])
             and r["target"] == j["candidate"]["digest"]
@@ -44,11 +44,26 @@ def integrity(root, j):
             and not r["revoked"],
             "receipt_changed",
         )
+        # Legacy installation receipts did not bind their original challenge set.
+        require(
+            "artifact_digest" not in r or r.get("challenges") == digest(j.get("challenges")),
+            "fresh_proof_required",
+        )
+
+
+def release(job, attempt):
+    """Return a reservation only with proof that it was never dispatched."""
+    require(attempt["outcome"] == "reserved", "uncertain_dispatch")
+    attempt.update(outcome="released", released=int(time.time()))
+    job["starts"] -= 1
+    job["author_starts"] -= int(attempt["role"] == "author")
+    job["repairs"] = job.get("repairs", 0) - int(attempt.get("repair", False))
 
 
 class Workflow:
-    def __init__(self, store, job, *, connected=lambda: True):
+    def __init__(self, store, job, *, connected=lambda: True, policy=None):
         self.connected = connected
+        self.policy = policy
         self.batch = uid()
         self.job = job
         self.store = store
@@ -67,7 +82,13 @@ class Workflow:
         )
 
     def cancelled(self):
-        return not self.live(self.store.read(self.job["id"]), time.time())
+        current = self.store.read(self.job["id"])
+        if not self.live(current, time.time()):
+            return True
+        # Every effect asks this first: stale authority raises before any work.
+        require(current["generation"] == self.job["generation"], "generation_changed")
+        authority(current, self.policy)
+        return False
 
     def renew(self):
         with self.lock, self.store.transaction() as tx:
@@ -97,6 +118,11 @@ class Workflow:
             if job.get("lease") != self.lease:
                 return
             job.update(lease=None, reason=reason)
+            # Drain to a per-worker barrier: later writes from this lease are ineligible.
+            tx.db.execute(
+                "INSERT INTO automatic_outbox_v1(job,kind,body) VALUES(?,?,?)",
+                (job["id"], "barrier", json.dumps([self.lease, job["generation"]])),
+            )
             state = "difference" if job.get("findings") else "blocked"
             if tx.now >= job["expires"]:
                 state = "expired"
@@ -104,30 +130,66 @@ class Workflow:
             tx.save(job, "interrupted", "worker")
 
     def observed(self, reading):
-        reading.update(candidate=self.job.get("candidate", {}).get("digest"), batch=self.batch)
+        """Journal one completed observation before the worker acknowledges it."""
+        job = self.job
+        reading.update(candidate=job.get("candidate", {}).get("digest"), batch=self.batch)
+        key = (
+            job["id"],
+            job["grants"][-1],
+            reading["case"],
+            reading["side"],
+            str(reading.get("generation")),
+            job["generation"],
+        )
+        payload = reading["result"]
         with closing(sqlite3.connect(self.store.registry.path)) as db, db:
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("BEGIN IMMEDIATE")
             row = db.execute(
                 "SELECT json_extract(body,'$.lease'),json_extract(body,'$.lease_until') FROM repo_records WHERE id=?",
-                (self.job["id"],),
+                (job["id"],),
             ).fetchone()
             if not row:
                 return
+            prior = db.execute(
+                """SELECT digest FROM automatic_observations_v1 WHERE job=? AND revision=?
+                   AND case_id=? AND side=? AND repetition=? AND attempt=?""",
+                key,
+            ).fetchone()
+            if prior:
+                if prior[0] != payload:
+                    # Conflicting payloads for one fact block every later decision.
+                    db.execute(
+                        "INSERT INTO automatic_outbox_v1(job,kind,body) VALUES(?,?,?)",
+                        (job["id"], "conflict", json.dumps(key[2:])),
+                    )
+                return
+            # Late writes from a stale lease are quarantined, never eligible.
             eligible = row[0] == self.lease and reading["at_ms"] < 1000 * min(
-                row[1], self.job["expires"]
+                row[1], job["expires"]
+            )
+            db.execute(
+                "INSERT INTO automatic_observations_v1 VALUES(?,?,?,?,?,?,?,?)",
+                (*key, payload, eligible),
             )
             db.execute(
                 "INSERT INTO automatic_readings_v1 VALUES(?,?,?,?,?)",
-                (
-                    self.job["id"],
-                    self.job["generation"],
-                    reading["at_ms"],
-                    eligible,
-                    json.dumps(reading),
-                ),
+                (job["id"], job["generation"], reading["at_ms"], eligible, json.dumps(reading)),
             )
-        self.job["observations"] += int(eligible)
+            db.execute(
+                "INSERT INTO automatic_outbox_v1(job,kind,body) VALUES(?,?,?)",
+                (job["id"], "observation" if eligible else "quarantined", json.dumps(key[2:])),
+            )
+        job["observations"] += int(eligible)
+
+    def conflicted(self):
+        with self.store.transaction() as tx:
+            return bool(
+                tx.db.execute(
+                    "SELECT 1 FROM automatic_outbox_v1 WHERE job=? AND kind='conflict'",
+                    (self.job["id"],),
+                ).fetchone()
+            )
 
     def execute(self):
         job = self.job
@@ -143,6 +205,7 @@ class Workflow:
             "review": self.review,
             "strengthen": self.strengthen,
             "release": self.release,
+            "cases": self.cases,
         }
         while job["state"] == "running":
             require(not self.cancelled(), "cancelled")
@@ -172,14 +235,7 @@ class Workflow:
 
     def prepare(self):
         job = self.job
-        intent = job["intent"]
-        require(intent["runner"] == os.getenv("BISIM_REPO_ISOLATION", "runsc"), "isolation_changed")
-        if intent["runner"] == "desktop":
-            reviewed = os.getenv("BISIM_REVIEWED_PINS", "").split(",")
-            require(
-                all(info["pin"] in reviewed for info in job["inputs"].values()),
-                "desktop_requires_reviewed_pins",
-            )
+        authority(job, self.policy)
         if not job["language"]:
             target = job["inputs"]["target"]
             job["language"] = (
@@ -228,7 +284,8 @@ class Workflow:
         job = self.job
         require(job["mode"] == "migrate" and not job["intent"]["local"], "public_material_only")
         require(
-            job["starts"] < LIMIT and not any(a["outcome"] == "reserved" for a in job["attempts"]),
+            job["starts"] < LIMIT
+            and not any(a["outcome"] in ("reserved", "dispatched") for a in job["attempts"]),
             "reconcile_prior_start",
         )
         plan = self.adapter().contract(job["ledger"]) if "ledger" in job else job["discovery"]
@@ -253,11 +310,40 @@ class Workflow:
                 "policy": job["grants"][-1],
             }
             attempt["id"] = digest([job["id"], role, attempt["contract"], material, number])
+            # A redelivered or duplicated dispatch never starts the same attempt twice.
+            require(
+                not any(
+                    a["id"] == attempt["id"] and a["outcome"] != "released" for a in job["attempts"]
+                ),
+                "duplicate_dispatch",
+            )
+            repair = role == "author" and bool(job.get("candidate"))
+            require(not repair or job.get("repairs", 0) < REPAIRS, "repair_limit")
+            attempt["repair"] = repair
             job["attempts"].append(attempt)
             job["starts"] = number
             job["author_starts"] += int(role == "author")
-            self.save("Starting the " + role)
+            job["repairs"] = job.get("repairs", 0) + int(repair)
+            self.save("Reserving the " + role)
             require(not self.cancelled(), "cancelled")
+            # Refresh the catalog before launch. A change releases this reservation:
+            # it was durably recorded as not dispatched, so no provider call exists.
+            requested = {
+                name: item.get("requested", {}) for name, item in settings["roles"].items()
+            }
+            try:
+                fresh = auto_agents.resolve(
+                    {"catalog_revision": settings.get("catalog_revision"), "roles": requested}
+                )
+            except auto_agents.AgentError:
+                fresh = None
+            if fresh != settings:
+                release(job, attempt)
+                job["reason"] = "The model catalog changed before launch. Review and resume."
+                self.save(job["reason"], state="blocked")
+                raise Denied("catalog_changed")
+            attempt.update(outcome="dispatched", dispatched=int(time.time()))
+            self.save("Starting the " + role)
             telemetry = auto_agents.launch(
                 role,
                 settings,
@@ -357,7 +443,8 @@ class Workflow:
                 self.block("Resolve unstable observations before requesting another author.")
                 return
             self.record(result)
-        if job["mode"] == "compare":
+        # A recheck (added cases, disputed evidence) compares only: no provider spend.
+        if job["mode"] == "compare" or job.pop("recheck", False):
             if job["findings"]:
                 self.save("Reproduced a difference on fresh workers", state="difference")
             elif job["result"]["passed"]:
@@ -367,6 +454,15 @@ class Workflow:
                 self.save(job["reason"], state="blocked")
             return
         self.save("Checking for missing behavior independently", "review")
+
+    def cases(self):
+        job = self.job
+        job["ledger"] = self.adapter().extend(job["ledger"], job.pop("custom_cases"))
+        job["counts"] = job["ledger"]["counts"]
+        job["findings"] = []
+        job.pop("result", None)
+        job["recheck"] = True
+        self.save("Added custom cases to the sealed observations", "compare")
 
     def review(self):
         job = self.job
@@ -399,6 +495,7 @@ class Workflow:
         if (
             job.get("last_failure") == failure
             or job["author_starts"] >= 3
+            or job.get("repairs", 0) >= REPAIRS
             or job["starts"] + 2 > LIMIT
             or (
                 not job["findings"]
@@ -416,6 +513,7 @@ class Workflow:
     def release(self):
         job = self.job
         require(job["result"]["passed"] and not job["findings"], "incomplete_comparison")
+        require(not self.conflicted(), "conflicting_observation")
         receipt = {
             "schema": "release-receipt/v1",
             "source": job["inputs"]["source"]["pin"],
@@ -429,12 +527,41 @@ class Workflow:
             "audit": job["events"][-1]["chain"],
             "revoked": False,
             "project_verified": False,
+            "supersedes": [receipt_id(r) for r in job.get("superseded", [])],
         }
         if not job["intent"]["export"] or job["mode"] == "compare":
             job["receipt"] = receipt
             self.save("Matched the checked calls without issuing a delivery", state="matched")
             return
-        raw, test = self.adapter().deliver(job["ledger"], self.project())
+        challenges = job.setdefault("challenges", [])
+        if not challenges:
+            # Persist the exact fresh set before the installation probe runs.
+            challenges.append(self.adapter().challenge(job["ledger"]))
+            self.save("Sealed fresh controls before installation")
+        witnesses = job.setdefault("witnesses", [])
+        require(
+            all(w["candidate"] != receipt["target"] for w in witnesses), "witness_blocks_release"
+        )
+        try:
+            raw, test = self.adapter().deliver(job["ledger"], self.project(), challenges)
+        except Denied as exc:
+            if str(exc) != "delivery_failed":
+                raise
+            # One disagreement blocks these bytes forever. A fix must replay it.
+            failed = self.adapter().last_delivery
+            witnesses.append(
+                {
+                    "candidate": receipt["target"],
+                    "challenges": [c["digest"] for c in challenges],
+                    "kind": "intermittent" if failed["counts"]["unstable"] else "difference",
+                    "findings": failed["findings"],
+                }
+            )
+            job["findings"] = failed["findings"]
+            job["exhausted"] = True
+            job["reason"] = "A sealed fresh control disagreed. These files cannot be released."
+            self.save(job["reason"], state="difference")
+            return
         require(
             test["passed"]
             and test["fresh"] > 0
@@ -450,6 +577,7 @@ class Workflow:
             artifact_digest=test["artifact_digest"],
             retest=test,
             install=test["install"],
+            challenges=digest(challenges),
             accepted_by="policy",
         )
         job["receipt"] = receipt

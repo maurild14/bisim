@@ -142,6 +142,11 @@ def dispatch(args):
     from .repo_service import execute
 
     try:
+        if args.get("action") == "open":
+            # Blank text means omitted, so both forms produce the same draft.
+            for key, value in args.items():
+                if isinstance(value, str) and not value.strip() and key != "mode":
+                    args[key] = None
         if args.get("deliver"):
             require(Store().read(args["id"])["schema"] == "decision/v3", "run_required")
             new_output(args["deliver"])

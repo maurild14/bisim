@@ -104,7 +104,9 @@ class Relay(Workspace):
                     sql = "WITH r AS (" + sql + ") SELECT row_to_json(r) FROM r"
                 result = pg.admin.call(sql)
                 return SimpleNamespace(
-                    rowcount=result.rowcount, fetchone=lambda: next(iter(result.rows), None)
+                    rowcount=result.rowcount,
+                    fetchone=lambda: next(iter(result.rows), None),
+                    fetchall=lambda: result.rows,
                 )
 
         with server() as pg:
@@ -145,9 +147,70 @@ class Relay(Workspace):
             self.assertEqual(
                 json.loads(relay.cipher().decrypt(row[0].encode())), [key, {"jobs": []}]
             )
-            relay.browser(db, {"action": "revoke"}, self.owner, now)
+            # V08: revoke one offline device while its replacement is paired and working.
+            old_work = relay.runner(db, poll, secret, now)
+            self.assertEqual(old_work, {})
+            relay.browser(db, {"action": "recent"}, self.owner, now)
+            granted = relay.runner(db, poll, secret, now)
+            self.assertIn("grant", granted)
+            new_secret, new_id, new_code = secrets.token_hex(32), uid(), uid()
+            new = {
+                "account": self.user,
+                "invite": self.invite,
+                "verifier": relay.fingerprint(new_secret),
+                "challenge": relay.fingerprint(new_code),
+                "device": new_id,
+                "kind": "paired",
+            }
+            relay.enroll(db, new, now)
+            relay.browser(db, {"action": "pair", "code": new_code}, self.owner, now)
+            listed = relay.browser(db, {"action": "devices"}, self.owner, now)["devices"]
+            self.assertEqual({d["id"] for d in listed}, {identity, new_id})
+            self.assertNotIn("verifier", json.dumps(listed))
+            self.assertEqual(
+                relay.browser(db, {"action": "devices"}, "unrelated", now), {"devices": []}
+            )
+            revoke = {"action": "revoke", "device": identity}
+            relay.browser(db, revoke, "unrelated", now)
+            self.assertEqual(
+                len(relay.browser(db, {"action": "devices"}, self.owner, now)["devices"]), 2
+            )
+            relay.browser(db, revoke, self.owner, now + 1000)
             with self.assertRaises(Denied):
                 relay.runner(db, poll, secret, now)
+            stale = dict(
+                poll,
+                action="complete",
+                id=granted["grant"]["id"],
+                fence=granted["grant"]["fence"],
+                reply={"jobs": ["stolen"]},
+            )
+            with self.assertRaises(Denied):
+                relay.runner(db, stale, secret, now)
+            self.assertIsNone(
+                db.execute(
+                    "SELECT response FROM bisim_mail_v1 WHERE id=%s", (granted["grant"]["id"],)
+                ).fetchone()
+            )
+            with self.assertRaises(Denied):
+                relay.enroll(db, data, now)
+            fresh = dict(poll, device=new_id)
+            relay.runner(db, fresh, new_secret, now)
+            self.assertEqual(relay.runner(db, fresh, new_secret, now), {})
+            key = relay.browser(db, {"action": "recent"}, self.owner, now)
+            work = relay.runner(db, fresh, new_secret, now)
+            with self.assertRaises(Denied):
+                relay.runner(
+                    db,
+                    dict(poll, action="complete", id=key, fence=work["grant"]["fence"], reply={}),
+                    secret,
+                    now,
+                )
+            done = dict(fresh, action="complete", id=key, fence=work["grant"]["fence"], reply={})
+            self.assertTrue(relay.runner(db, done, new_secret, now)["ack"])
+            relay.browser(db, {"action": "revoke"}, self.owner, now)
+            with self.assertRaises(Denied):
+                relay.runner(db, fresh, new_secret, now)
             self.assertIsNone(
                 db.execute("SELECT response FROM bisim_mail_v1 WHERE id=%s", (key,)).fetchone()
             )

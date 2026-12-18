@@ -19,6 +19,7 @@ readers = [
   "pymongo==4.20.3; python_version >= '3.11'",
 ]
 shared = ["cryptography==51.0.1"]
+pilot = ["flask==3.1.3"]
 agents = [
   "mcp-types==2.3.0",
   "pydantic==2.14.4",

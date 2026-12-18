@@ -1,0 +1,10 @@
+{% extends "layout.html" %}
+{% block content -%}
+<h1>Bookmarks</h1>
+<nav id="tags">{% for t in cloud %}<a class="tag" data-name="{{ t.name }}" data-count="{{ t.count }}" href="/?tag={{ t.name | urlencode }}">{{ t.name }} ({{ t.count }})</a>{{ "\n" if not loop.last }}{% endfor %}</nav>
+<p><a id="new-link" href="/new">New bookmark</a> <a id="archived-link" href="/?archived=1">Archived</a></p>
+<ul id="list" data-tag="{{ data.tag }}" data-archived="{{ data.archived }}">
+{% for b in data["items"] %}<li class="bm" data-id="{{ b.id }}" data-archived="{{ 1 if b.archived else 0 }}"><a class="title" href="{{ b.url }}">{{ b.title }}</a> <span class="tags">{% for t in b.tags %}<span class="chip">{{ t }}</span>{% endfor %}</span> <a class="edit" href="/bookmarks/{{ b.id }}/edit">Edit</a> {% if b.archived %}<form method="post" action="/bookmarks/{{ b.id }}/restore"><button class="restore" type="submit">Restore</button></form>{% else %}<form method="post" action="/bookmarks/{{ b.id }}/archive"><button class="archive" type="submit">Archive</button></form>{% endif %} <form method="post" action="/bookmarks/{{ b.id }}/delete"><button class="delete" type="submit">Delete</button></form></li>{{ "\n" if not loop.last }}{% endfor %}
+</ul>
+<nav id="pager" data-page="{{ data.page }}" data-pages="{{ data.pages }}" data-total="{{ data.total }}">Page {{ data.page }} of {{ data.pages }}</nav>
+{%- endblock %}

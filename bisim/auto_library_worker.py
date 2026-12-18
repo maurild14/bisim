@@ -14,15 +14,33 @@ from pathlib import Path
 from .rehearsal import canonical
 from .repo_images import IMAGES
 from .repo_store import Denied, digest, load, require
+from .workload_env import clean_env
 
 # The controller consumes untrusted observations. There are no expected values,
 # reference files or credentials in a candidate process. No cross-generation cache.
+_NODE_SUITE = r"""
+function runSuite(tests, run) {
+  for (const [path,body] of Object.entries(tests)) {
+    mkdirSync(dirname('suite/'+path),{recursive:true});
+    writeFileSync('suite/'+path,Buffer.from(body,'base64'),{flag:'wx'});
+  }
+  if (!Array.isArray(run) || run[0]!=='--test' || run.length<2) throw Error('no tests');
+  // Exactly the published command, from the candidate root.
+  const out=execFileSync(process.execPath,run,{cwd:'suite',encoding:'utf8',timeout:15000,
+      stdio:['ignore','pipe','ignore']});
+  // A file without tests still reports one passing entry named after the file. Count leaf tests only.
+  const leaf=[...out.matchAll(/^\s*\u2714 (.+) \([\d.]+m?s\)\s*$/gm)].filter(m=>!run.includes(m[1]));
+  const failed=Number((out.match(/^\u2139 fail (\d+)/m)||[0,0])[1]);
+  if (!leaf.length || failed) throw Error('no executed tests');
+}
+"""
+
 _NODE = r"""
 import {readFileSync,writeFileSync,mkdirSync} from "node:fs";
 import {dirname} from "node:path";
 import {execFileSync} from "node:child_process";
 import {Buffer} from "node:buffer";
-const {files,cases,entry,install,tests} = JSON.parse(readFileSync(0,"utf8"));
+const {files,cases,entry,install,tests,run} = JSON.parse(readFileSync(0,"utf8"));
 const bytes = h => Uint8Array.from(Buffer.from(h, "hex"));
 function decode(v) {
   if (Array.isArray(v)) return v.map(decode);
@@ -48,6 +66,7 @@ function encode(v) {
   if (v!==null && !['number','string','boolean'].includes(typeof v)) throw Error();
   return v;
 }
+%SUITE%
 for (const [path,data] of Object.entries(files)) {
   mkdirSync(dirname('lib/'+path),{recursive:true});
   writeFileSync('lib/'+path, Buffer.from(data,'base64'),{flag:'wx'});
@@ -57,14 +76,7 @@ if (install) {
       '--no-audit','--no-fund','./lib'],{stdio:'ignore'});
 }
 if (tests) {
-  const suite=[];
-  for (const [path,body] of Object.entries(tests)) {
-    mkdirSync(dirname('suite/'+path),{recursive:true});
-    writeFileSync('suite/'+path,Buffer.from(body,'base64'),{flag:'wx'});
-    if (path!=='index.ts') suite.push('suite/'+path);
-  }
-  if (!suite.length) throw Error();
-  execFileSync(process.execPath,['--test',...suite],{stdio:'ignore',timeout:15000});
+  runSuite(tests, run);
   process.stdout.write('{"value":true}\n');
   process.exitCode=0;
 } else {
@@ -83,6 +95,25 @@ for (const args of cases) {
 }
 """
 
+_PY_SUITE = r"""
+import os, re
+for path,body in payload["tests"].items():
+    dest=Path('suite')/path
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    dest.write_bytes(base64.b64decode(body))
+run=payload["run"]
+if run[:2]!=["-m","unittest"] or len(run)<3: raise ValueError()
+# Exactly the published command, from the candidate root.
+done=subprocess.run([sys.executable,*run],cwd='suite',stdout=subprocess.PIPE,stderr=subprocess.STDOUT,
+    timeout=40,env={**os.environ,'PYTHONPATH':'/tmp/site','PYTHONDONTWRITEBYTECODE':'1'})
+text=done.stdout.decode('utf-8','replace')
+ran=re.search(r"^Ran (\d+) tests? in",text,re.M)
+skipped=re.search(r"skipped=(\d+)",text)
+if done.returncode or not ran or int(ran[1])<=int(skipped[1] if skipped else 0): raise ValueError()
+print('{"value":true}',flush=True)
+sys.exit()
+"""
+
 _PYTHON = r"""
 import base64, decimal, json, subprocess, sys
 from pathlib import Path
@@ -94,18 +125,7 @@ subprocess.run([sys.executable, '-I', '-m', 'pip', 'install', '--isolated', '--n
     check=True,stdout=subprocess.DEVNULL)
 sys.path.append('/tmp/site')
 if "tests" in payload:
-    import unittest
-    for path,body in payload["tests"].items():
-        dest=Path('suite')/path
-        dest.parent.mkdir(parents=True,exist_ok=True)
-        dest.write_bytes(base64.b64decode(body))
-    tests=unittest.TestSuite()
-    for path in sorted(Path("suite").rglob("test*.py")):
-        tests.addTests(unittest.TestLoader().discover(str(path.parent),pattern=path.name))
-    result=unittest.TextTestRunner().run(tests)
-    if not result.wasSuccessful() or result.testsRun<=len(result.skipped): raise ValueError()
-    print('{"value":true}',flush=True)
-    sys.exit()
+%PYSUITE%
 from rewrite import invoke
 if not callable(invoke): raise ValueError()
 def decode(v):
@@ -136,9 +156,24 @@ for args in payload['cases']:
 """
 
 
+_NODE = _NODE.replace("%SUITE%", _NODE_SUITE)
+_PYTHON = _PYTHON.replace(
+    "%PYSUITE%", "\n".join("    " + x for x in _PY_SUITE.strip().splitlines())
+)
+
+
 def _inspect(cmd):
     try:
-        return subprocess.check_output(cmd, stderr=subprocess.DEVNULL, timeout=10).decode().strip()
+        return (
+            subprocess.check_output(
+                cmd,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+                env=clean_env(docker_config=False),
+            )
+            .decode()
+            .strip()
+        )
     except (OSError, subprocess.SubprocessError, UnicodeError):
         raise Denied("qualified_worker_required") from None
 
@@ -247,7 +282,11 @@ class Worker:
         raw = canonical(payload)
         end = time.monotonic() + 45
         with subprocess.Popen(
-            args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+            args,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=clean_env(),
         ) as proc:
 
             def exchange():
@@ -292,7 +331,11 @@ class Worker:
                 if proc.poll() is None:
                     proc.kill()
                     subprocess.run(
-                        self.host + ["rm", "-f", name], timeout=10, check=False, capture_output=True
+                        self.host + ["rm", "-f", name],
+                        timeout=10,
+                        check=False,
+                        capture_output=True,
+                        env=clean_env(),
                     )
                 stream.join(timeout=5)
             require(not error, error[0] if error else "worker_lost")

@@ -34,7 +34,14 @@ LIMITS = {
     "file": 32 * MIB,
     "parse": inventory.FILE_BYTES,
     "metadata": 16 * MIB,
+    # Pilot bounds. Each trips separately and is reported as a truncation, never a silent cut.
+    "pilot_files": 10000,
+    "pilot_bytes": 50 * MIB,
+    "seconds": 120,
+    "services": 4,
+    "redirects": 3,
 }
+ARCHIVE_HOSTS = ("api.github.com", "codeload.github.com")
 GITHUB = re.compile(r"https://github\.com/([A-Za-z0-9_-]{1,100})/([A-Za-z0-9_.-]{1,104})/?")
 GITHUB_SELECTION = re.compile(
     r"(https://github\.com/[^/?#]{1,100}/[^/?#]{1,104})/(tree|commit)/([^?#]{1,4096})"
@@ -105,8 +112,12 @@ def _hash_files(files):
 class _Tree:
     """Hash while copying, and keep declared omissions distinct from the materialized tree."""
 
-    def __init__(self, dest):
+    def __init__(self, dest, limited=False):
         self.dest = dest
+        self.limited = limited
+        self.started = time.monotonic()
+        self.written = 0
+        self.tripped = None
         self.rows = {}
         self.omitted = []
         self.total = 0
@@ -126,10 +137,27 @@ class _Tree:
         if reason not in ("git_metadata", "generated"):
             self.gaps.add(reason)
 
+    def _trip(self, size):
+        """Name the first pilot limit that tripped. Later files stay omitted, in order."""
+        if self.limited and not self.tripped:
+            if len(self.rows) >= LIMITS["pilot_files"]:
+                self.tripped = "truncated_files"
+            elif self.written + size > LIMITS["pilot_bytes"]:
+                self.tripped = "truncated_bytes"
+            elif time.monotonic() - self.started > LIMITS["seconds"]:
+                self.tripped = "truncated_time"
+        return self.tripped
+
     def write(self, name, stream, size, mode, oid=None):
-        self.total += size
-        if size < 0 or size > LIMITS["file"] or self.total > LIMITS["bytes"]:
+        if size < 0 or size > LIMITS["file"] or self.total + size > LIMITS["bytes"]:
             raise _Refusal("select_smaller_component")
+        if reason := self._trip(size):
+            self.omit(name, reason, oid)
+            return
+        self.total += size
+        self.written += size
+        if name.rsplit("/", 1)[-1] == ".gitmodules":
+            self.omit(name, "submodule", oid)
         if self.dest:
             path = self.dest / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -145,7 +173,7 @@ class _Tree:
                 if not data:
                     raise _Refusal("incomplete_file")
                 if left == size and data.startswith(b"version https://git-lfs.github.com/spec/v1"):
-                    self.gaps.add("lfs")
+                    self.omit(name, "lfs", oid)
                 if out:
                     out.write(data)
                 digest.update(data)
@@ -168,7 +196,7 @@ def _scan(root, tree, *, importing=False):
         if inventory._link(current.lstat()) or not current.is_dir():
             raise _Refusal("unsafe_directory")
         with os.scandir(current) as entries:
-            for entry in entries:
+            for entry in sorted(entries, key=lambda e: e.name):
                 file = Path(entry.path)
                 rel = file.relative_to(root).as_posix()
                 if importing and entry.name.casefold() == ".git" and current == root:
@@ -327,9 +355,11 @@ def _commit(root, ref, component, tree):
 
 
 class _Redirect(urllib.request.HTTPRedirectHandler):
+    max_redirections = LIMITS["redirects"]
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         url = urlsplit(newurl)
-        if url.scheme != "https" or url.netloc not in ("api.github.com", "codeload.github.com"):
+        if url.scheme != "https" or url.netloc not in ARCHIVE_HOSTS:
             raise _Refusal("unapproved_redirect")
         return urllib.request.Request(newurl, headers={"User-Agent": "Bisim-Intake"})
 
@@ -433,6 +463,9 @@ def _github(repo, ref, component, tree):
                 prefix = safe_path(folder)
             if prefix != folder or not sep or member.orig_filename != member.filename:
                 raise _Refusal("unsafe_path")
+            # GitHub names the archive root after the commit. A different one is another input.
+            if not folder.endswith("-" + revision):
+                raise _Refusal("pin_mismatch")
             if not entry:
                 continue
             name = safe_path(entry.removesuffix("/"))
@@ -522,7 +555,7 @@ def _local(root, component, tree):
             if os.path.lexists(parent / ".git"):
                 raise _Refusal("nested_repository")
     _scan(selected, tree, importing=True)
-    check = _Tree(None)
+    check = _Tree(None, limited=True)
     _scan(selected, check, importing=True)
     if tree.rows != check.rows or sorted(tree.omitted, key=lambda o: o["path"]) != sorted(
         check.omitted, key=lambda o: o["path"]
@@ -615,7 +648,7 @@ def snapshot(value: str, dest: Path, *, ref=None, component=None, fetch=False) -
         inventory._local_path(str(dest.parent))
         dest.mkdir(mode=0o700)
         created = True
-        tree = _Tree(dest)
+        tree = _Tree(dest, limited=True)
         untracked = None
         revision = ref
         if remote:

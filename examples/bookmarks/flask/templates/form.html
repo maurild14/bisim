@@ -1,0 +1,11 @@
+{% extends "layout.html" %}
+{% block content -%}
+<h1>{{ "New bookmark" if token else "Edit bookmark" }}</h1>
+<form method="post" action="{{ action }}">
+{% if token %}<input type="hidden" name="token" value="{{ token }}">{% endif %}
+<label>Title <input id="title" name="title" value="{{ values.title }}"></label>
+<label>URL <input id="url" name="url" value="{{ values.url }}"></label>
+<label>Tags <input id="tags-input" name="tags" value="{{ values.tags }}"></label>
+<button id="save" type="submit">Save</button>
+</form>
+{%- endblock %}

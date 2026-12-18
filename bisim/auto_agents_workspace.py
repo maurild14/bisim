@@ -12,6 +12,7 @@ from contextlib import contextmanager, suppress
 from pathlib import Path
 
 from . import inventory, repo_codex, repo_intake
+from .workload_env import clean_env
 
 LIMIT = 2**21
 DENY = repo_codex.PRIVATE.pattern + (
@@ -69,9 +70,22 @@ def check(condition, reason):
         raise AgentError(reason)
 
 
-def _docker(command, *args, data=b""):
+# Provider CLIs load these as instructions. Source material is untrusted data.
+INSTRUCTIONS = re.compile(
+    r"(?:^|/)(?:agents|claude|gemini|copilot-instructions|\.cursorrules|\.windsurfrules)"
+    r"(?:\.local)?(?:\.md|\.mdc)?$|(?:^|/)\.(?:cursor|claude|codex|github)/",
+    re.IGNORECASE,
+)
+
+
+def _docker(command, *args, data=b"", discover=False):
     result = subprocess.run(
-        [*command, *args], input=data, capture_output=True, timeout=10, check=True
+        [*command, *args],
+        input=data,
+        capture_output=True,
+        timeout=10,
+        check=True,
+        env=clean_env(docker_config=not discover),
     )
     return result.stdout
 
@@ -82,7 +96,14 @@ def worker():
     binary = shutil.which("docker")
     check(binary and Path(binary).is_absolute(), UNAVAILABLE)
     endpoint = (
-        _docker([binary], "context", "inspect", "--format", "{{.Endpoints.docker.Host}}")
+        _docker(
+            [binary],
+            "context",
+            "inspect",
+            "--format",
+            "{{.Endpoints.docker.Host}}",
+            discover=True,
+        )
         .decode()
         .strip()
     )
@@ -168,6 +189,8 @@ def projection(view):
         if stat.S_ISDIR(info.st_mode):
             continue
         name = path.relative_to(view).as_posix()
+        if INSTRUCTIONS.search(name):
+            continue
         size += info.st_size
         check(
             stat.S_ISREG(info.st_mode)
@@ -218,7 +241,7 @@ def collect(docker, container, output, view, inputs):
         COLLECT,
         output,
     )
-    files = json.loads(data)
+    files = {k: v for k, v in json.loads(data).items() if not INSTRUCTIONS.search(k)}
     _validate(files)
     previous = {
         name.removeprefix(output + "/"): value

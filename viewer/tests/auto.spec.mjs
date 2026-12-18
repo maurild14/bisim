@@ -108,6 +108,21 @@ async function fixture(
       calls.push(body);
       switch (body.action) {
         case "start":
+          if (body.mode === "inspect")
+            return route.fulfill({
+              json: {
+                id: "inspection",
+                state: "inspected",
+                revision: 1,
+                inventory: {
+                  revision: "a".repeat(40),
+                  files: 3,
+                  components: 2,
+                  omitted: 1,
+                  languages: ["javascript"],
+                },
+              },
+            });
           if (loseAck) {
             loseAck = false;
             return route.abort();
@@ -174,7 +189,7 @@ test("Losing a start acknowledgement preserves the request identity through relo
   await page.reload();
   await button(page, "Migrate").click();
   await expect(button(page, "Stop")).toBeVisible();
-  const requests = calls.filter((c) => c.action === "start");
+  const requests = calls.filter((c) => c.action === "start" && c.mode !== "inspect");
   expect(requests).toHaveLength(2);
   expect(requests[0]).toEqual(requests[1]);
 });
@@ -213,6 +228,23 @@ test("Repair reuses the compared pins and a modified delivery is refused", async
   await expect(page.getByRole("alert")).toContainText("Download blocked");
   expect(downloads).toEqual([]);
 });
+test("Public lookup waits for a stable URL, drops stale answers and can be disabled", async ({
+  page,
+}) => {
+  const { calls } = await fixture(page);
+  const lookups = () =>
+    calls.filter((c) => c.action === "start" && c.mode === "inspect");
+  const field = page.getByLabel("Source GitHub URL");
+  await field.fill("https://github.com/synthetic/draft");
+  await field.fill(source);
+  await expect(page.getByRole("status").filter({ hasText: "2 components" })).toBeVisible();
+  expect(lookups().map((c) => c.source)).toEqual([source]);
+  await page.getByRole("checkbox", { name: /Inspect public URLs/ }).click();
+  await field.fill("https://github.com/synthetic/other");
+  await page.waitForTimeout(900);
+  expect(lookups()).toHaveLength(1);
+});
+
 test("Start from two fields, retain focus on refresh, recover and download verified scope", async ({
   page,
 }) => {
@@ -222,7 +254,7 @@ test("Start from two fields, retain focus on refresh, recover and download verif
   await button(page, "Migrate").focus();
   await page.keyboard.press("Enter");
   await expect(heading(page, "Capturing reference")).toBeVisible();
-  expect(calls.filter((c) => c.action === "start")).toEqual([
+  expect(calls.filter((c) => c.action === "start" && c.mode !== "inspect")).toEqual([
     expect.objectContaining({
       source,
       language: "python",
@@ -258,7 +290,7 @@ test("Start from two fields, retain focus on refresh, recover and download verif
   await button(page, "Download verified scope").click();
   expect((await download).suggestedFilename()).toBe("bisim-verified.zip");
   expect(calls.at(-1)).toEqual({ action: "download", id: job.id, revision: 4 });
-  expect(calls.filter((c) => c.action === "start")).toHaveLength(1);
+  expect(calls.filter((c) => c.action === "start" && c.mode !== "inspect")).toHaveLength(1);
 });
 test("Role pins reset effort, reject a stale choice and submit the refreshed revision", async ({
   page,
@@ -289,7 +321,7 @@ test("Role pins reset effort, reject a stale choice and submit the refreshed rev
   await page.getByLabel("Export privately").uncheck();
   await button(page, "Migrate").click();
   await expect(button(page, "Stop")).toBeVisible();
-  const start = calls.find((c) => c.action === "start");
+  const start = calls.find((c) => c.action === "start" && c.mode !== "inspect");
   expect(start.settings).toEqual({
     catalog_revision: "r2",
     model: "auto",
@@ -332,7 +364,7 @@ test("Compare uses folder handles without a provider and displays the first disc
     page.getByText("Check the return type.", { exact: true }),
   ).toBeVisible();
   await expect(button(page, "Repair with AI")).toHaveCount(0);
-  expect(calls.find((c) => c.action === "start")).toMatchObject({
+  expect(calls.find((c) => c.action === "start" && c.mode !== "inspect")).toMatchObject({
     mode: "compare",
     local: true,
     source: "private-handle",
@@ -370,7 +402,7 @@ test("Hosted sign-in, pairing, application zoom and draft recovery", async ({
   await layout(page);
   await button(page, "Migrate").click();
   await expect(heading(page, "Capturing reference")).toBeVisible();
-  expect(calls.filter((c) => c.action === "start")).toHaveLength(1);
+  expect(calls.filter((c) => c.action === "start" && c.mode !== "inspect")).toHaveLength(1);
   await button(page, "New workspace").click();
   await page.getByText("Pair a runner").click();
   await button(page, "Disconnect runners").click();

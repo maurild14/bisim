@@ -66,11 +66,18 @@ def enroll(db, data, now):
     assigned = kind == "assigned"
     if assigned:
         require(account(user).get("assigned") is True, "assignment_not_allowed")
+    device = valid(data["device"])
+    require(
+        not db.execute(
+            "SELECT 1 FROM bisim_revoked_devices_v1 WHERE device=%s", (device,)
+        ).fetchone(),
+        "invalid_device",
+    )
     db.execute(
         "INSERT INTO bisim_devices_v1 VALUES(%s,%s,%s,%s,%s,%s,0,%s)",
         (
             fingerprint(user),
-            valid(data["device"]),
+            device,
             data["verifier"],
             None if assigned else data["challenge"],
             assigned,
@@ -219,13 +226,40 @@ def browser(db, data, owner, now):
         )
         require(result.rowcount == 1, "invalid_device_code")
         return {"paired": True}
+    if action == "devices":
+        rows = db.execute(
+            """SELECT device,kind,paired,last_seen,expires FROM bisim_devices_v1
+                WHERE owner_id=%s AND expires>%s ORDER BY expires""",
+            (owner, now),
+        ).fetchall()
+        keys = ("id", "kind", "paired", "last_seen", "expires")
+        return {"devices": [dict(zip(keys, row, strict=True)) for row in rows]}
     if action == "revoke":
-        db.execute("DELETE FROM bisim_devices_v1 WHERE owner_id=%s", (owner,))
-        db.execute("DELETE FROM bisim_inspections_v1 WHERE owner_id=%s", (owner,))
+        # Deleting the device cascades to its mail, so a granted fence can never be acknowledged.
+        scope = " AND device=%s" if data.get("device") else ""
+        args = (owner, valid(data["device"])) if scope else (owner,)
+        db.execute(
+            "INSERT INTO bisim_revoked_devices_v1 SELECT device,owner_id,%s FROM bisim_devices_v1"
+            " WHERE owner_id=%s" + scope + " ON CONFLICT DO NOTHING",
+            (now, *args),
+        )
+        db.execute("DELETE FROM bisim_devices_v1 WHERE owner_id=%s" + scope, args)
+        if not scope:
+            db.execute("DELETE FROM bisim_inspections_v1 WHERE owner_id=%s", (owner,))
         return {"revoked": True}
     require(
         action
-        in ("recent", "status", "capabilities", "start", "download", "stop", "repair", "resume"),
+        in (
+            "recent",
+            "status",
+            "capabilities",
+            "start",
+            "download",
+            "stop",
+            "repair",
+            "resume",
+            "cases",
+        ),
         "invalid_action",
     )
     if action == "start":
@@ -241,7 +275,8 @@ def browser(db, data, owner, now):
             return json.loads(row[0])
     row = db.execute(
         """SELECT device FROM bisim_devices_v1 WHERE owner_id=%s AND expires>%s
-                        AND paired AND last_seen>%s""",
+                        AND paired AND last_seen>%s
+                        ORDER BY last_seen DESC""",
         (owner, now, now - 35),
     ).fetchone()
     if not row:

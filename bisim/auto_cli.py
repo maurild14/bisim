@@ -19,6 +19,7 @@ def register(parser):
         "resume",
         "stop",
         "repair",
+        "cases",
         "capabilities",
         "recent",
         "download",
@@ -43,6 +44,8 @@ def register(parser):
             for prefix in ("", *ROLES):
                 for field in FIELDS:
                     cmd.add_argument("--" + (prefix + "-" if prefix else "") + field)
+        if name == "cases":
+            cmd.add_argument("file", help='JSON list of {"args": [...]} cases')
         if name == "ci":
             cmd.add_argument("--project", action="store_true")
         if name == "download":
@@ -131,6 +134,8 @@ def run(args):
         if op == "ci":
             return status, code(status, args["project"])
         body.update(id=key, revision=status["revision"])
+        if op == "cases":
+            body["cases"] = json.loads(Path(args["file"]).read_text(encoding="utf8"))
     try:
         report = jobs.request(body, local=True, background=False)
     except (Denied, AgentError) as exc:
@@ -139,6 +144,6 @@ def run(args):
         with new_output(args["out"]).open("xb") as f:
             f.write(base64.b64decode(report["zip"], validate=True))
         return status, 0
-    if op in ("start", "resume", "repair", "stop") and report["state"] != "inspected":
+    if op in ("start", "resume", "repair", "stop", "cases") and report["state"] != "inspected":
         return report, code(report)
     return report, 0

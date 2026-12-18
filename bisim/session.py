@@ -11,6 +11,7 @@ from pathlib import Path
 from threading import Thread, Timer
 
 from .source import ConfigurationError
+from .workload_env import is_proxy
 
 # Leave authentication and project configuration in the installed client. Pass
 # desktop and shell essentials, never inherited API credentials or endpoint overrides.
@@ -54,6 +55,15 @@ _ENV = {
     "CLAUDE_CONFIG_DIR",
 }
 _WINDOWS = sys.platform == "win32"
+
+
+def provider_env(drop=()):
+    """Allowlisted client environment. A provider keeps only its own signed-in profile."""
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if k.upper() in _ENV and k.upper() not in drop and not is_proxy(k)
+    }
 
 
 def _executable(name: str, root: Path) -> str | None:
@@ -284,7 +294,7 @@ def launch_session(
         binary = _executable(provider, root)
         if not binary:
             raise ConfigurationError("Install the selected client outside the project.")
-        env = {key: value for key, value in os.environ.items() if key.upper() in _ENV}
+        env = provider_env()
         if repository_task:
             if not re.fullmatch("[0-9a-f]{32}", repository_task) or any(root.iterdir()):
                 raise ConfigurationError("Expected an empty repository author workspace.")

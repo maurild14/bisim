@@ -6,6 +6,7 @@ import os
 import re
 
 from . import repo_auto, repo_evaluate, repo_profile, repo_service, repo_technologies
+from .auto_jobs import receipt_id
 from .repo_intake import tree_digest
 from .repo_store import digest, require, uid
 
@@ -132,6 +133,13 @@ def compare(flow):
     runner = digest(
         [profile, os.getenv("BISIM_REPO_ISOLATION", "runsc"), os.getenv("BISIM_OBSERVER_IMAGE")]
     )
+    # Persist the exact cases, order, generator and environment before execution.
+    job["case_set"] = {
+        "plan": digest(ws["plan"]),
+        "profile": digest(profile),
+        "runner": runner,
+        "order": [c["id"] for op in ws["plan"]["operations"] for c in op["cases"]],
+    }
     flow.save("Capturing two independent original generations")
     _, source, report = _generations(flow, ws, paths, True)
     if report["verdict"] != "pass" and ws["automation"].get("adjustment"):
@@ -174,6 +182,7 @@ def compare(flow):
     if report["verdict"] != "pass":
         job["reason"] = "Resolve missing observations before comparing the full scope."
         return flow.save(job["reason"], state="blocked")
+    require(not flow.conflicted(), "conflicting_observation")
     job["receipt"] = {
         "schema": "release-receipt/v1",
         "source": job["inputs"]["source"]["pin"],
@@ -186,5 +195,6 @@ def compare(flow):
         "decision": digest(job["result"]),
         "attempts": digest(job["attempts"]),
         "revoked": False,
+        "supersedes": [receipt_id(r) for r in job.get("superseded", [])],
     }
     flow.save("The checked operations matched", state="matched")

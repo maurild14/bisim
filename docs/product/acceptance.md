@@ -1,5 +1,7 @@
 # Acceptance and measurement
 
+The proposed [0.8 application migration gates](application-migration-prd.md#release-decision) add V01–V17, M01–M10 and S01–S07. They preserve the earlier controls and require a separate application cohort. Qualification is pending.
+
 These are proposed release criteria. The [initial experiments](experiments.md) and [Python-to-TypeScript trial](compatibility.md#what-the-cross-language-trial-established) are the observations recorded in PRD 0.4. Before measuring a release, fix the reference machine, browser versions, data, revisions, and test suite. Preserve a sanitized description of the setup and results.
 
 The [Phase 1 evidence](../quickstart.md#a3-and-a4-results) covers A3 and A4 on the bundled store. The [executable cases](../../tests/test_pilot.py) use the CLI, real browser actions, and persisted orders. Their results do not establish the pilot thresholds or the other delivery tests.

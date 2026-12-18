@@ -119,11 +119,7 @@ def author(task, directory: Path, deadline, permission):
     prompt = request(task)
     model = model_name()
     binary = session._executable("codex", directory)
-    env = {
-        k: v
-        for k, v in os.environ.items()
-        if k.upper() in session._ENV and k.upper() != "BISIM_STATE_HOME"
-    }
+    env = session.provider_env(drop=("BISIM_STATE_HOME",))
     require(
         model and binary and session._signed_in(binary, "codex", directory, env),
         "subscription_required",

@@ -173,10 +173,42 @@ function Pair({
   const [code, enter] = useState("");
   const [paired, done] = useState(false);
   const [revoking, revoke] = useState(false);
+  const [devices, list] = useState<
+    { id: string; kind: string; paired: boolean }[]
+  >([]);
   const { perform, error, busy } = useAction();
+  const load = () =>
+    perform(async () => {
+      list((await auto<{ devices: typeof devices }>("devices")).devices);
+    });
   return (
-    <details>
+    <details onToggle={(e) => e.currentTarget.open && load()}>
       <summary>Pair a runner</summary>
+      {devices.length > 0 && (
+        <ul>
+          {devices.map((d) => (
+            <li key={d.id}>
+              {d.kind} runner �{d.id.slice(-6)}
+              {d.paired ? "" : " (waiting for pairing)"}{" "}
+              <Button
+                variant="ghost"
+                type="button"
+                disabled={busy}
+                aria-label={`Revoke runner ending ${d.id.slice(-6)}`}
+                onClick={() =>
+                  perform(async () => {
+                    await auto("revoke", { device: d.id });
+                    await load();
+                    refresh();
+                  })
+                }
+              >
+                Revoke
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
       <label>
         One-time device code
         <Input
@@ -205,6 +237,7 @@ function Pair({
             done(result.paired);
             enter("");
             await refresh(true, result.paired);
+            await load();
           })
         }
       >

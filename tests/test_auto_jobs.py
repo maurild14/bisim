@@ -180,7 +180,7 @@ class JobsTests(Workspace):
             self.assertEqual(client.call_count, 1)
             self.assertFalse(r["resumable"])
             self.assertEqual(r["starts"], 1)
-            self.assertEqual(r["attempts"][0]["outcome"], "reserved")
+            self.assertEqual(r["attempts"][0]["outcome"], "dispatched")
         with self.assertRaisesRegex(Denied, "key_conflict"):
             self.jobs.create(dict(self.request, language="go"))
 

@@ -1,5 +1,32 @@
 {
   "$defs": {
+    "Action": {
+      "additionalProperties": false,
+      "properties": {
+        "argv": {
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "title": "Argv",
+          "type": "array"
+        },
+        "node": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Node",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "argv"
+      ],
+      "title": "Action",
+      "type": "object"
+    },
     "Environment": {
       "additionalProperties": false,
       "properties": {
@@ -28,6 +55,17 @@
           },
           "title": "Env",
           "type": "object"
+        },
+        "graph": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Graph"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "image": {
           "maxLength": 65536,
@@ -124,6 +162,60 @@
       "title": "Environment",
       "type": "object"
     },
+    "Graph": {
+      "additionalProperties": false,
+      "properties": {
+        "deadline_ms": {
+          "default": 30000,
+          "maximum": 120000,
+          "minimum": 100,
+          "title": "Deadline Ms",
+          "type": "integer"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "title": "Nodes",
+          "type": "array"
+        },
+        "probe": {
+          "$ref": "#/$defs/Probe"
+        },
+        "reset": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "maxItems": 16,
+          "title": "Reset",
+          "type": "array"
+        },
+        "schema": {
+          "const": "service-graph/v1",
+          "default": "service-graph/v1",
+          "title": "Schema",
+          "type": "string"
+        },
+        "seed": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "maxItems": 16,
+          "title": "Seed",
+          "type": "array"
+        }
+      },
+      "required": [
+        "nodes",
+        "probe"
+      ],
+      "title": "Graph",
+      "type": "object"
+    },
     "Lookup": {
       "additionalProperties": false,
       "properties": {
@@ -169,6 +261,119 @@
         "columns"
       ],
       "title": "Lookup",
+      "type": "object"
+    },
+    "Node": {
+      "additionalProperties": false,
+      "properties": {
+        "depends_on": {
+          "default": [],
+          "items": {
+            "maxLength": 65536,
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Depends On",
+          "type": "array"
+        },
+        "env": {
+          "additionalProperties": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "default": {},
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Env",
+          "type": "object"
+        },
+        "health": {
+          "default": [],
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "title": "Health",
+          "type": "array"
+        },
+        "http": {
+          "default": "",
+          "maxLength": 65536,
+          "pattern": "^(/[A-Za-z0-9._~/-]{0,255})?$",
+          "title": "Http",
+          "type": "string"
+        },
+        "image": {
+          "maxLength": 65536,
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Image",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "port": {
+          "maximum": 65535,
+          "minimum": 1024,
+          "title": "Port",
+          "type": "integer"
+        },
+        "start": {
+          "default": [],
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "title": "Start",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "image",
+        "port"
+      ],
+      "title": "Node",
+      "type": "object"
+    },
+    "Probe": {
+      "additionalProperties": false,
+      "properties": {
+        "argv": {
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "title": "Argv",
+          "type": "array"
+        },
+        "expect": {
+          "default": "",
+          "maxLength": 4096,
+          "title": "Expect",
+          "type": "string"
+        },
+        "node": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Node",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "argv"
+      ],
+      "title": "Probe",
       "type": "object"
     },
     "Reader": {

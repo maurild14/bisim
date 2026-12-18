@@ -38,9 +38,16 @@ def fingerprint(path):
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
 
 
-def current(tx, key, *, submitted=False):
+# A task grant is audience-bound: the client chosen when the task was issued may
+# use only its own transport. Native clients read through either transport.
+AUDIENCES = {"cli": {"cli", "codex", "claude"}, "mcp": {"mcp", "codex", "claude"}}
+UNSTABLE = {"unstable_or_unexpected_reference", "unstable_reference", "unstable_source"}
+
+
+def current(tx, key, *, submitted=False, audience=None):
     token = tx.get(valid(key))
-    require(token["schema"] == "attempt/v1")
+    require(token["schema"] == "attempt/v1", "invalid_grant")
+    require(audience is None or token["client"] in AUDIENCES[audience], "audience_mismatch")
     ws = tx.get(token["workspace"])
     active(ws)
     task = ws.get("task")
@@ -58,6 +65,7 @@ def schedule(store, ws, args):
     plan = ws["plan"]
     client = plan["client"]
     require(args.get("client", "cli") == client, "client_not_authorized")
+    require(not ws.get("authorship_blocked"), ws.get("authorship_blocked") or "blocked")
     task = ws.get("task")
     if task and task["state"] in ("submitted", "review"):
         return None
@@ -156,9 +164,9 @@ def schedule(store, ws, args):
     return summary(ws), 0
 
 
-def read(key):
+def read(key, audience=None):
     with Store().transaction() as tx:
-        ws, task = current(tx, key)
+        ws, task = current(tx, key, audience=audience)
         unit = ws["plan"]["tasks"][len(ws.get("completed", []))]
         return {
             "schema": "author-task/v1",
@@ -232,12 +240,12 @@ def apply(base, dest, proposal, task, unit, ws):
     return tree_digest(dest), "".join(diff)
 
 
-def submit(key, data):
+def submit(key, data, audience=None):
     store = Store()
     proposal = Proposal.model_validate(data)
     proof = digest(proposal.export())
     with store.transaction() as tx:
-        ws, task = current(tx, key, submitted=True)
+        ws, task = current(tx, key, submitted=True, audience=audience)
         require(proposal.base == task["base"])
         if task["state"] == "submitted":
             require(proof == task["receipt"])
@@ -291,6 +299,22 @@ def feedback(ws, result):
     ]
     ws["attempts"][-1]["state"] = "failed" if failed else "verified"
     if failed:
+        # Two original generations that disagree make every expectation unreliable.
+        # Never ask an author to chase a moving reference.
+        if any(
+            v.get("reason") in UNSTABLE
+            or v.get("reason") == "no_independent_generation"
+            and v.get("side") in ("R1", "R2")
+            for v in result["coverage"]["gaps"]
+        ):
+            ws["attempts"][-1]["state"] = "submitted"
+            ws["authorship_blocked"] = "unstable_reference"
+            ws.update(
+                state="needs-input",
+                reason="unstable_reference",
+                next="Stabilize the original project, then capture again. No further authorship.",
+            )
+            return
         # Worker loss and an unstable reference cannot justify another paid
         # turn. Keep the submitted bytes and retry verification on resume.
         setup_failure = None
@@ -324,7 +348,17 @@ def feedback(ws, result):
             for c in op["cases"]
             if c["kind"] != "challenge"
         }
-        first = next((v for v in failed if v.get("case") in public), {})
+        matches = [v for v in failed if v.get("case") in public]
+        # Feedback must identify one operation. Never guess among several.
+        if not setup_failure and len({v.get("operation") for v in matches}) > 1:
+            ws["attempts"][-1]["state"] = "submitted"
+            ws.update(
+                state="needs-input",
+                reason="ambiguous_feedback",
+                next="Several operations differ. Review them and narrow the scope before another turn.",
+            )
+            return
+        first = matches[0] if matches else {}
         ws["feedback"] = {
             k: first[k] for k in ("operation", "case", "step", "at", "rule", "basis") if k in first
         }
@@ -349,8 +383,8 @@ def transport(args):
     if args["action"] == "task":
         key = valid(os.getenv("BISIM_REPO_TASK"))
         if args["operation"] == "read":
-            return read(key), 0
-        return submit(key, load(sys.stdin.buffer.read(1048577))), 0
+            return read(key, "cli"), 0
+        return submit(key, load(sys.stdin.buffer.read(1048577)), "cli"), 0
     from .protocol import Stdio, serve
 
     report = args.get("id")
@@ -362,7 +396,7 @@ def transport(args):
                 item = Store().read(report)
                 require(item["schema"] == "decision/v3")
             else:
-                read(key)
+                read(key, "mcp")
 
         def inventory(self):
             names = ["read_report"] if report else ["read_task", "submit_task"]
@@ -385,9 +419,9 @@ def transport(args):
                 require(name == "read_report" and not arguments)
                 return execute({"action": "ci", "id": report})[0]
             if name == "read_task" and not arguments:
-                return read(key)
+                return read(key, "mcp")
             require(name == "submit_task")
-            return submit(key, arguments)
+            return submit(key, arguments, "mcp")
 
     serve(Tools(), sys.stdin.buffer, sys.stdout.buffer)
     return None, 0

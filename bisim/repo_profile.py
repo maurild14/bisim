@@ -49,6 +49,39 @@ class Reader(Record):
     lookup: Lookup | None = None
 
 
+Digest = Annotated[str, Field(pattern="^sha256:[0-9a-f]{64}$")]
+MAX_SERVICES = 4
+
+
+class Node(Record):
+    name: Name
+    image: Digest
+    port: int = Field(ge=1024, le=65535)
+    start: Command = []
+    health: Command = []
+    http: str = Field(default="", pattern=r"^(/[A-Za-z0-9._~/-]{0,255})?$")
+    depends_on: list[Name] = Field(default=[], max_length=MAX_SERVICES)
+    env: dict[str, str] = {}
+
+
+class Action(Record):
+    node: Name
+    argv: Command = Field(min_length=1)
+
+
+class Probe(Action):
+    expect: str = Field(default="", max_length=4096)
+
+
+class Graph(Record):
+    schema_id: Literal["service-graph/v1"] = Field(default="service-graph/v1", alias="schema")
+    nodes: list[Node] = Field(min_length=1, max_length=64)
+    probe: Probe
+    seed: list[Action] = Field(default=[], max_length=16)
+    reset: list[Action] = Field(default=[], max_length=16)
+    deadline_ms: int = Field(default=30000, ge=100, le=120000)
+
+
 class Environment(Record):
     image: Annotated[str, Field(pattern="^sha256:[0-9a-f]{64}$")]
     root: str = "."
@@ -61,6 +94,7 @@ class Environment(Record):
     env: dict[str, str] = {}
     locks: dict[str, Hash] = {}
     readers: list[Reader] = Field(default=[], max_length=4)
+    graph: Graph | None = None
 
 
 class Profile(Record):
@@ -68,6 +102,13 @@ class Profile(Record):
     release: Hash
     source: Environment
     target: Environment
+
+    def export(self):
+        data = super().export()
+        for side in ("source", "target"):
+            if data[side].get("graph") is None:
+                data[side].pop("graph", None)
+        return data
 
 
 class Binding(Record):
@@ -164,7 +205,10 @@ def validate_profile(data):
     for env in (profile.source, profile.target):
         if env.root != ".":
             safe_path(env.root)
-        require(env.invoke or (env.start and env.ready.startswith("/")), "missing_entrypoint")
+        if env.graph:
+            check_graph(env.graph)
+        else:
+            require(env.invoke or (env.start and env.ready.startswith("/")), "missing_entrypoint")
         require(
             all(
                 re.fullmatch("[A-Z][A-Z0-9_]{0,63}", k)
@@ -397,6 +441,25 @@ def validate_scope(data, ws, *, learning=False):
     return scope.export()
 
 
+def equivalent_scope(left, right):
+    """Compare plans by content. Order of independent items and files never matters."""
+
+    def norm(value, key=None):
+        if key in ("body", "expected", "counterexample", "headers", "files"):
+            return value  # Opaque data keeps its own order.
+        if isinstance(value, dict):
+            return {k: norm(v, k) for k, v in sorted(value.items())}
+        if isinstance(value, list):
+            items = [norm(v) for v in value]
+            # Steps and arguments are sequential. Other lists are unordered sets.
+            if key in ("steps", "argv"):
+                return items
+            return sorted(items, key=lambda item: json.dumps(item, sort_keys=True))
+        return value
+
+    return norm(left) == norm(right)
+
+
 def capture_identity(ws):
     """Pin the exact execution and review context independently of the observations."""
     from . import repo_driver
@@ -491,7 +554,9 @@ def prepare(ws, paths, args):
             if action == "profile"
             else validate_scope(data, ws, learning=ws.get("automation", {}).get("learn", False))
         )
-        if json.dumps(normalized) == json.dumps(ws[action]):
+        if json.dumps(normalized) == json.dumps(ws[action]) or (
+            action == "plan" and equivalent_scope(normalized, ws[action])
+        ):
             return
     learning = bool(action == "profile" and ws.get("automation", {}).get("learn"))
     if not learning:
@@ -533,6 +598,7 @@ def invalidate(ws):
         "completed",
         "author_error",
         "feedback",
+        "authorship_blocked",
     ):
         ws.pop(key, None)
     ws.update(
@@ -545,3 +611,274 @@ def invalidate(ws):
     )
     if ws.get("plan"):
         ws["digest"] = commitment(ws)
+
+
+# --- V15: bounded service graphs -------------------------------------------------
+
+
+class GraphFault(Exception):
+    """A typed startup diagnosis. The code is never replaced by a generic error."""
+
+    def __init__(self, code, node="", detail=""):
+        super().__init__(code)
+        self.code, self.node, self.detail = code, node, detail
+
+    def export(self):
+        return {"diagnosis": self.code, "node": self.node, "detail": self.detail}
+
+
+def to_graph(env):
+    """Convert a legacy single environment into a one-node graph."""
+    if env.graph:
+        return env.graph
+    node = Node(
+        name="app",
+        image=env.image,
+        port=env.port or 8080,
+        start=env.start,
+        http=env.ready if env.ready.startswith("/") else "",
+        health=[] if env.ready.startswith("/") else ["true"],
+        env=env.env,
+    )
+    probe = Probe(node="app", argv=env.invoke or ["true"])
+    return Graph(nodes=[node], probe=probe, seed=[Action(node="app", argv=c) for c in env.seed])
+
+
+def check_graph(graph):
+    names = [n.name for n in graph.nodes]
+    require(len(graph.nodes) <= MAX_SERVICES, "too_many_services")
+    require(len(set(names)) == len(names), "duplicate_service")
+    require(all(n.http or n.health for n in graph.nodes), "missing_health_check")
+    require(
+        all(
+            re.fullmatch("[A-Z][A-Z0-9_]{0,63}", k)
+            and not re.search("SECRET|TOKEN|PASSWORD|KEY|PROXY", k)
+            for n in graph.nodes
+            for k in n.env
+        ),
+        "environment_denied",
+    )
+    refs = [*graph.seed, *graph.reset, graph.probe]
+    require(all(a.node in names for a in refs), "unknown_service")
+    # A dangling depends_on is a runtime diagnosis, not a schema error.
+    return graph
+
+
+def start_order(graph):
+    """Dependency order. Absent targets raise missing_dependency before any start."""
+    names = {n.name for n in graph.nodes}
+    for node in graph.nodes:
+        for dep in node.depends_on:
+            if dep not in names:
+                raise GraphFault("missing_dependency", node.name, dep)
+    try:
+        order = TopologicalSorter({n.name: n.depends_on for n in graph.nodes}).static_order()
+    except Exception as exc:
+        raise GraphFault("unbootable", "", "dependency_cycle") from exc
+    by_name = {n.name: n for n in graph.nodes}
+    return [by_name[k] for k in order]
+
+
+class Clock:
+    def now(self):
+        import time
+
+        return time.monotonic()
+
+    def sleep(self, seconds):
+        import time
+
+        time.sleep(seconds)
+
+
+def _poll(runner, node, clock, deadline_s):
+    """Wait for one node. Diagnose by what is observable once the deadline passes."""
+    end = clock.now() + deadline_s
+    while True:
+        if not runner.alive(node.name):
+            raise GraphFault("unbootable", node.name, "process_exited")
+        if runner.healthy(node):
+            return
+        if clock.now() >= end:
+            break
+        clock.sleep(min(0.25, max(0.0, end - clock.now())))
+    ports = sorted(runner.listening(node.name))
+    if ports and node.port not in ports:
+        raise GraphFault("incorrect_port", node.name, f"declared={node.port} listening={ports}")
+    raise GraphFault("late_readiness", node.name, f"deadline_ms={int(deadline_s * 1000)}")
+
+
+def _observe(runner, graph, clock):
+    code, out = runner.run(graph.probe.node, graph.probe.argv)
+    if code != 0:
+        node = next(n for n in graph.nodes if n.name == graph.probe.node)
+        ports = sorted(runner.listening(node.name))
+        if ports and node.port not in ports:
+            raise GraphFault("incorrect_port", node.name, f"declared={node.port} listening={ports}")
+        raise GraphFault("unbootable", node.name, "probe_failed")
+    require(not graph.probe.expect or graph.probe.expect in out, "probe_mismatch")
+    return hashlib.sha256(out.encode()).hexdigest()
+
+
+def _apply(runner, actions, kind):
+    for action in actions:
+        code, _ = runner.run(action.node, action.argv)
+        if code != 0:
+            raise GraphFault("unbootable", action.node, kind + "_failed")
+
+
+def run_graph(graph, runner, clock=None):
+    """Start in order, wait for readiness, probe, then seed and reset twice.
+
+    Returns {"state": digest, ...}. Two cold starts agree when `state` matches.
+    Raises GraphFault with a distinct code for every failure class.
+    """
+    clock = clock or Clock()
+    check_graph(graph)
+    order = start_order(graph)
+    started = set()
+    try:
+        for node in order:
+            failed = [d for d in node.depends_on if d not in started]
+            if failed:
+                raise GraphFault("missing_dependency", node.name, failed[0])
+            try:
+                runner.start(node)
+            except GraphFault:
+                raise
+            except Exception as exc:
+                dependents = any(node.name in n.depends_on for n in graph.nodes)
+                raise GraphFault(
+                    "missing_dependency" if dependents else "unbootable", node.name, "start_failed"
+                ) from exc
+            try:
+                _poll(runner, node, clock, graph.deadline_ms / 1000)
+            except GraphFault as fault:
+                if fault.code == "unbootable" and any(
+                    node.name in n.depends_on for n in graph.nodes
+                ):
+                    raise GraphFault("missing_dependency", node.name, fault.detail) from fault
+                raise
+            started.add(node.name)
+        baseline = _observe(runner, graph, clock)
+        seen = []
+        for _ in range(2):
+            _apply(runner, graph.seed, "seed")
+            seen.append(_observe(runner, graph, clock))
+            _apply(runner, graph.reset, "reset")
+            if graph.reset:
+                require(_observe(runner, graph, clock) == baseline, "reset_incomplete")
+        require(seen[0] == seen[1], "seed_not_repeatable")
+        ports = {n.name: n.port for n in graph.nodes}
+        return {
+            "state": digest(
+                {
+                    "ports": ports,
+                    "images": {n.name: n.image for n in graph.nodes},
+                    "seeded": seen[0],
+                    "baseline": baseline,
+                }
+            ),
+            "order": [n.name for n in order],
+        }
+    finally:
+        runner.stop()
+
+
+def isolation_flags(runtime=None):
+    """Flags for every graph container. Network and volume are added per run."""
+    flags = [
+        "--pull=never",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--user=10001:10001",
+        "--log-driver=none",
+        "--memory=512m",
+        "--memory-swap=512m",
+        "--cpus=1",
+        "--pids-limit=128",
+        "--tmpfs=/tmp:rw,nosuid,nodev,noexec,size=64m",
+    ]
+    for key in ("HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "NO_PROXY", "ALL_PROXY"):
+        flags += ["--env", key + "=", "--env", key.lower() + "="]
+    return ([f"--runtime={runtime}"] if runtime else []) + flags
+
+
+class DockerRunner:
+    """Execute a graph with Docker. Images must already be present (no pulls)."""
+
+    def __init__(self, runtime=None, docker="docker", timeout=30):
+        import secrets
+
+        self.runtime, self.docker, self.timeout = runtime, docker, timeout
+        self.tag = "bisim-graph-" + secrets.token_hex(8)
+        self.network, self.volume, self.names = self.tag, self.tag, {}
+        self.made = False
+
+    def _docker(self, *args, check=True):
+        import subprocess
+
+        from .workload_env import clean_env
+
+        done = subprocess.run(
+            [self.docker, *args],
+            capture_output=True,
+            text=True,
+            timeout=self.timeout,
+            check=False,
+            env=clean_env(),
+        )
+        if check and done.returncode:
+            raise RuntimeError("docker_failed")
+        return done
+
+    def start(self, node):
+        require(re.fullmatch("sha256:[0-9a-f]{64}", node.image), "unpinned_image")
+        if not self.made:
+            self._docker("network", "create", "--internal", self.network)
+            self._docker("volume", "create", self.volume)
+            self.made = True
+        name = f"{self.tag}-{node.name}"
+        args = ["run", "-d", "--rm", *isolation_flags(self.runtime), "--name", name]
+        args += ["--network", self.network, "--network-alias", node.name]
+        args += ["--mount", f"type=volume,src={self.volume},dst=/data,volume-nocopy"]
+        for key, value in node.env.items():
+            args += ["--env", f"{key}={value}"]
+        args += [node.image, *node.start]
+        self._docker(*args)
+        self.names[node.name] = name
+
+    def run(self, node, argv):
+        done = self._docker("exec", self.names[node], *argv, check=False)
+        return done.returncode, done.stdout
+
+    def alive(self, node):
+        done = self._docker("inspect", "-f", "{{.State.Running}}", self.names[node], check=False)
+        return done.stdout.strip() == "true"
+
+    def healthy(self, node):
+        if node.health:
+            return self.run(node.name, node.health)[0] == 0
+        script = (
+            "import sys,urllib.request as u\n"
+            f"sys.exit(0 if u.urlopen('http://127.0.0.1:{node.port}{node.http}',timeout=2).status<500 else 1)"
+        )
+        return self.run(node.name, ["python3", "-c", script])[0] == 0
+
+    def listening(self, node):
+        _, out = self.run(node, ["cat", "/proc/net/tcp", "/proc/net/tcp6"])
+        ports = set()
+        for line in out.splitlines():
+            cols = line.split()
+            if len(cols) > 3 and cols[3] == "0A" and ":" in cols[1]:
+                ports.add(int(cols[1].rsplit(":", 1)[1], 16))
+        return ports
+
+    def stop(self):
+        for name in self.names.values():
+            self._docker("rm", "-f", name, check=False)
+        if self.made:
+            self._docker("network", "rm", self.network, check=False)
+            self._docker("volume", "rm", self.volume, check=False)
+        self.names, self.made = {}, False

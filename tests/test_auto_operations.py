@@ -60,6 +60,9 @@ class Flow:
     def observed(self, reading):
         self.job.setdefault("seen", []).append(reading)
 
+    def conflicted(self):
+        return False
+
     def save(self, message, step=None, state=None):
         if state:
             self.job["state"] = state

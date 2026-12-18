@@ -94,6 +94,43 @@ def _python(raw):
             require(len(node.keys) < 24, "review_lookup_table")
 
 
+_PY_TEST = re.compile(r"(^|/)test[^/]*\.py$")
+_NODE_TEST = re.compile(r"(^|/)(tests?/.*|test[_.].*|.*\.test)\.(?:m?js|ts)$")
+
+
+def discover_tests(files, language):
+    """The one published test command, derived from the candidate's actual test files."""
+    if language == "python":
+        found = sorted(
+            n
+            for n, raw in files.items()
+            if _PY_TEST.search(n) and not n.startswith("rewrite/") and raw.strip()
+        )
+        modules = [n[:-3].replace("/", ".") for n in found]
+        require(
+            all(re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*", m, re.ASCII) for m in modules),
+            "invalid_package_path",
+        )
+        run = ["-m", "unittest", *modules]
+        command = "python " + " ".join(run)
+        write = [n for n in files if n.endswith(".py") and not n.startswith("rewrite/")]
+    else:
+        found = sorted(
+            n
+            for n, raw in files.items()
+            if _NODE_TEST.search(n) and not n.endswith(".d.ts") and raw.strip()
+        )
+        run = ["--test", *found]
+        command = "node " + " ".join(run)
+        write = [n for n in files if n.endswith((".js", ".mjs", ".cjs", ".ts", ".json"))]
+    require(found, "missing_candidate_tests")
+    return {"run": run, "command": command, "write": write}
+
+
+def instructions(files, language):
+    return INSTRUCTIONS[language] + "\n" + discover_tests(files, language)["command"]
+
+
 def prepare(files, language, notices):
     """No author-controlled package manager hooks or build backends."""
     require(
@@ -140,7 +177,7 @@ def deliverable(artifact, files, notices, language, evidence):
         ),
         "missing_candidate_tests",
     )
-    test = "python -m unittest discover -s tests" if language == "python" else "node --test"
+    test = discover_tests(files, language)["command"]
     guide = (
         "Verified scope: default export, finite calls only. Upstream suite not run.\n"
         "No runtime dependencies. Use Python 3.12 or Node 24 for the corresponding package.\n"
