@@ -44,9 +44,12 @@ def valid(key):
 
 
 class Store:
-    def __init__(self, roots=()):
-        self.root = state_directory("repositories-v1", list(roots))
+    def __init__(self, roots=(), *, namespace="repositories-v1"):
+        self.root = state_directory(namespace, list(roots))
         self.registry = Registry(self.root)
+        self.sweep()
+
+    def sweep(self):
         with self.registry._transaction() as (db, now):
             db.execute("""CREATE TABLE IF NOT EXISTS repo_records(
               id TEXT PRIMARY KEY, workspace TEXT NOT NULL, created REAL NOT NULL,

@@ -1,5 +1,7 @@
 # Implementation in five phases
 
+The [0.7 engineering preview](engineering/autonomous.md) adds one automatic workflow alongside the earlier five deliveries. The [qualification record](product/autonomous-results.md) distinguishes implemented paths, laboratory controls and independent release requirements.
+
 **Compare and Migrate · Engineering preview** · [PRD 0.6](product/repository-migration-prd.md) defines five cumulative deliveries. See [installation and usage](engineering/repositories.md) and [the G01–G15 scorecard](product/repository-results.md). Existing pilot results remain scoped to their tested profiles.
 
 | Delivery | Current evidence | Open work |
@@ -101,6 +103,8 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 **Exit.** Advertise only combinations with verified [compatibility evidence](product/compatibility.md#when-to-advertise-support). Keep remote operation disabled until isolation has been independently reviewed.
 
 ## Proposed migration initiative
+
+- [ ] Implement and qualify [autonomous migration and independent review](product/autonomous-migration-prd.md) as one delivery, including both provider controls and the two-input hosted experience.
 
 The [migration PRD](product/migration-prd.md#delivery-plan) groups the expansion beyond the bundled store into five phases. It has its own [qualification tests](product/acceptance.md#migration-release-tests). The existing pilot milestones above remain the record of delivered work.
 

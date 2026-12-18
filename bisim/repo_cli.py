@@ -15,6 +15,9 @@ def parser():
         description="Inspect, compare and migrate pinned trees. Add --json for automation.",
     )
     actions = p.add_subparsers(dest="action", required=True)
+    from .auto_cli import register
+
+    register(actions.add_parser("jobs", help="Run or inspect a bounded automatic migration"))
     start = actions.add_parser("open")
     start.add_argument("--mode", choices=["compare", "migrate"], required=True)
     for side in ("source", "target"):
@@ -193,6 +196,13 @@ def dispatch(args):
 def main(tokens, machine):
     try:
         args = vars(parser().parse_args(tokens))
+        if args["action"] == "jobs":
+            from .auto_cli import run
+
+            result, code = run(args)
+            if result is not None:
+                print(json.dumps(result, indent=None if machine else 2, allow_nan=False))
+            return code
         if args["action"] in ("task", "mcp"):
             from .repo_agent import transport
 
@@ -227,6 +237,18 @@ class WorkspaceViewer:
         self.initial = key
         self.handles = {}
         self.databases = {}
+
+    def automatic(self, body):
+        from .auto_jobs import Jobs
+
+        require(type(body) is dict)
+        if body.get("action") == "start" and body.get("local"):
+            for side in ("source", "target"):
+                value = body.get(side)
+                if value and not value.startswith("https://"):
+                    require(value in self.handles, "choose_folder_again")
+                    body[side] = self.handles[value]
+        return Jobs().request(body, local=True)
 
     def request(self, body):
         from .repo_store import uid

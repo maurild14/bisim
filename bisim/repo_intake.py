@@ -86,8 +86,9 @@ def _exclude(path):
     return None
 
 
-def _mode(info):
-    return "100755" if info.st_mode & 0o111 else "100644"
+def physical_mode(info):
+    """Windows synthesizes execute bits from suffixes, independently of Git."""
+    return "100755" if os.name != "nt" and info.st_mode & 0o111 else "100644"
 
 
 def _digest(records):
@@ -192,7 +193,7 @@ def _scan(root, tree, *, importing=False):
                     with file.open("rb") as stream:
                         if not os.path.samestat(info, os.fstat(stream.fileno())):
                             raise _Refusal("input_changed")
-                        tree.write(rel, stream, info.st_size, _mode(info))
+                        tree.write(rel, stream, info.st_size, physical_mode(info))
                         if file.lstat().st_mtime_ns != info.st_mtime_ns:
                             raise _Refusal("input_changed")
 
@@ -545,7 +546,8 @@ def _selection(match, ref, component):
             raise _Refusal("invalid_ref")
         return repo, path, component
     # A slash in the ref is ambiguous in the GitHub UI. An explicit ref fixes the split.
-    ref = ref if ref is not None else path.partition("/")[0]
+    # Encoded slashes belong to the ref. Literal slashes delimit its subtree.
+    ref = ref if ref is not None else unquote(suffix.partition("/")[0], errors="strict")
     if path == ref:
         return repo, ref, component
     if not path.startswith(ref + "/"):

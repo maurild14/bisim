@@ -1,23 +1,38 @@
 import { useEffect, useState } from "react";
 import type { Flow, Run, Side } from "./model";
 
+declare const __HOSTED__: boolean;
+export const hosted = __HOSTED__;
 const params = new URLSearchParams(location.hash.slice(1));
-if (params.has("session")) {
+if (!hosted && params.has("session")) {
   sessionStorage.setItem("review", params.get("session")!);
   history.replaceState(null, "", "#" + (params.get("open") || ""));
 }
 export class Offline extends Error {}
+export class AccessDenied extends Error {}
+let authorization = "";
+export function signIn(username: string, password: string) {
+  authorization =
+    username && password ? "Basic " + btoa(username + ":" + password) : "";
+}
 export async function api<T>(op: string, data: unknown = {}): Promise<T> {
+  if (hosted && op !== "auto") throw new Error("Local operation only.");
   let res: Response;
   try {
     res = await fetch("/api/" + op, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Bisim-Session": sessionStorage.getItem("review") ?? "",
+        ...(hosted
+          ? { Authorization: authorization }
+          : {
+              "X-Bisim-Session": sessionStorage.getItem("review") ?? "",
+            }),
       },
       body: JSON.stringify(data),
       cache: "no-store",
+      redirect: "error",
+      credentials: "omit",
       // The native picker can stay open until the user makes a choice.
       signal:
         op === "folder" || op === "repo"
@@ -27,8 +42,19 @@ export async function api<T>(op: string, data: unknown = {}): Promise<T> {
   } catch {
     throw new Offline("Connection lost");
   }
-  const json = await res.json();
-  if (!res.ok) throw new Error(json.error ?? "Unavailable");
+  const json = await res.json().catch(() => {
+    throw new Error("The server did not return a valid response.");
+  });
+  if (!res.ok) {
+    const error = typeof json.error === "string" ? json.error : "Unavailable";
+    if (
+      op === "auto" &&
+      [401, 403].includes(res.status) &&
+      !error.includes("runner offline")
+    )
+      throw new AccessDenied(error);
+    throw new Error(error);
+  }
   return json;
 }
 export type Pins = Record<Side, string>;

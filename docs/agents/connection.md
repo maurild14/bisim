@@ -1,5 +1,7 @@
 # Connect Codex or Claude Code
 
+For automatic jobs use the [private runner connection guide](auto.md). The manual integration below keeps its own permissions.
+
 Use the [checkout quickstart](../quickstart.md) to build the image and verify a trusted full clone. The agent integration adds a project skill and a local MCP server. Each is optional. The standalone CLI continues to work without either.
 
 ## Install in one project

@@ -1,5 +1,7 @@
 # Bisim
 
+**0.7 engineering preview** · [Start a migration or a provider-free comparison](docs/engineering/autonomous.md) and [check the release gates](docs/product/autonomous-results.md). Automatic exports currently cover a dependency-free JavaScript default export rewritten in Python or TypeScript. Use Guided mode for the existing repository and data workflows.
+
 **Compare and Migrate** · [Generate checks from GitHub or local folders](docs/engineering/automation.md), [rehearse a database move](docs/engineering/repo-transfer.md) or [review observed results and limits](docs/product/automation-results.md).
 
 ## Examples

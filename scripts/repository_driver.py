@@ -405,7 +405,7 @@ else:
 
 
 def _stage(path, resource, locks):
-    from bisim.repo_intake import tree_digest
+    from bisim.repo_intake import physical_mode, tree_digest
 
     require(tree_digest(path) == resource, "stale_tree")
     wire = bytearray()
@@ -419,8 +419,9 @@ def _stage(path, resource, locks):
         with file.open("rb") as stream:
             raw = stream.read(32 * LIMIT + 1)
         require(len(raw) <= 32 * LIMIT and len(wire) + len(raw) <= 300 * LIMIT, "input_limit")
-        executable = bool(file.stat().st_mode & 0o111)
-        catalog[name] = [name, "100755" if executable else "100644", len(raw), sha(raw)]
+        mode = physical_mode(file.stat())
+        executable = mode == "100755"
+        catalog[name] = [name, mode, len(raw), sha(raw)]
         wire.extend(pack([name, len(raw), executable]) + b"\n")
         wire.extend(raw)
     require(sha(b"".join(pack(r) + b"\n" for r in catalog.values())) == resource, "stale_tree")

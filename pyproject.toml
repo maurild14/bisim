@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bisim-verifier"
-version = "0.2.0"
+version = "0.7.0"
 description = "Inspect migration projects, compare trusted examples and verify checkout revisions"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -36,4 +36,4 @@ bisim = ["web/index.html", "web/styles.css", "web/viewer.js", "web/notices.txt",
 
 [tool.ruff]
 line-length = 100
-include = ["bisim/**/*.py", "scripts/**/*.py", "tests/**/*.py"]
+include = ["bisim/**/*.py", "scripts/**/*.py", "tests/**/*.py", "api/**/*.py"]

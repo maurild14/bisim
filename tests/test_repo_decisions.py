@@ -47,6 +47,37 @@ class DecisionTests(compare.Base):
             self.assertFalse(report["coverage"]["complete"])
             self.assertEqual(report["reason"], "diagnostic_replay")
 
+    def test_contradictory_replay_revokes_until_new_full_run(self):
+        key = self.start()
+        with patch.object(repo_driver, "observe", compare.observe):
+            good = self.cli("run", key, "--confirm")
+            self.cli("accept", good["id"], "--digest", good["digest"], "--confirm")
+        with patch.object(repo_driver, "observe", wrong):
+            self.cli("replay", good["id"], "--case", "challenge", "--confirm", code=1)
+            self.assertEqual(self.cli("status", key)["reason"], "disputed")
+            self.cli("ci", good["id"], code=2)
+            red = self.cli("run", key, "--confirm", code=1)
+            self.assertNotEqual(red["id"], good["id"])
+
+    def test_restored_export_never_revives_an_old_retest(self):
+        key = self.start()
+        with patch.object(repo_driver, "observe", compare.observe):
+            good = self.cli("run", key, "--confirm")
+            self.cli("accept", good["id"], "--digest", good["digest"], "--confirm")
+            out = self.root / "artifact"
+            export = self.cli("export", good["id"], "--out", out)
+            retest = self.cli("verify", export["id"], "--confirm")
+            path = out / "main.py"
+            raw = path.read_bytes()
+            path.write_text("changed")
+            self.cli("ci", retest["id"], code=2)
+            path.write_bytes(raw)
+            fresh = self.cli("run", key, "--confirm")
+            self.cli("accept", fresh["id"], "--digest", fresh["digest"], "--confirm")
+            self.cli("ci", retest["id"], code=2)
+            self.cli("ci", good["id"], code=2)
+            self.assertNotIn("delivery", self.cli("status", key))
+
     def test_inspect_paginates_uneven_trees_and_omissions(self):
         for index in range(105):
             (self.target / f"public-{index}.txt").write_text("simple")

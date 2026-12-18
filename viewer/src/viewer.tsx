@@ -7,7 +7,8 @@ import { Home } from "./home";
 import { Result } from "./report";
 import { HistoryPanel } from "./history";
 import { example, type Run } from "./model";
-import { api, go, Offline, type History } from "./api";
+import { api, go, hosted, Offline, type History } from "./api";
+import { Hosted } from "./hosted";
 import { Button, IconButton } from "./ui";
 import { Agents } from "./agents";
 import { Project } from "./project";
@@ -136,6 +137,7 @@ function App() {
   }, []);
   useEffect(() => {
     if (
+      hosted ||
       route.split("/")[0] === "repo" ||
       route === "record" ||
       route === "home" ||
@@ -165,6 +167,14 @@ function App() {
       current = false;
     };
   }, [route]);
+  if (hosted)
+    return (
+      <>
+        <Contours animate={animate} />
+        {control}
+        <Hosted route={route} />
+      </>
+    );
   if (route.split("/")[0] === "repo")
     return (
       <>

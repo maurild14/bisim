@@ -11,6 +11,14 @@ import json, os, threading, secrets, shutil, sqlite3, subprocess, sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from io import BytesIO
+
+def public_fixture(project, ref, component, tree):
+    assert project == "synthetic/example"
+    for path, data in [("index.js", b"export default value => value;"), ("package.json", b'{"type":"module","main":"index.js"}')]:
+        tree.claim(path)
+        tree.write(path, BytesIO(data), len(data), "100644")
+    return "f"*40
 
 def observed(profile,path,role,case,**kwargs):
     binding=case["steps"][0]["target" if role=="T" else "source"]
@@ -28,6 +36,8 @@ def observed(profile,path,role,case,**kwargs):
 with TemporaryDirectory() as home:
     root = Path(home).resolve()
     os.environ["BISIM_STATE_HOME"] = str(root / "state")
+    os.environ.pop("BISIM_AGENT_CLAUDE_KEY", None)
+    os.environ.pop("BISIM_AGENT_CODEX_HOME", None)
     os.environ.update(BISIM_SOURCE_IMAGE="sha256:"+"1"*64, BISIM_TARGET_IMAGE="sha256:"+"2"*64, BISIM_REPO_RELEASE="3"*64)
     # Pin the verifier code for the lifetime of a test even during local edits.
     shutil.copytree("bisim", root/"bisim",ignore=shutil.ignore_patterns("__pycache__"))
@@ -49,9 +59,9 @@ with TemporaryDirectory() as home:
         (path / "go.mod").write_text("module synthetic\n")
         (path / "main.go").write_text("package main\nfunc main() {}\n")
     repository = PickDatabase()
-    with patch("bisim.viewer.choose_folder", side_effect=[root/"old",root/"new",root]), patch("bisim.repo_driver.observe",observed), Server(None, repository=repository) as server:
+    with patch("bisim.repo_intake._github", public_fixture), patch("bisim.viewer.choose_folder", side_effect=[root/"old",root/"new",root]), patch("bisim.repo_driver.observe",observed), Server(None, repository=repository) as server:
         threading.Thread(target=server.serve_forever,daemon=True).start()
-        print(server.link()+"repo",flush=True)
+        print(server.link()+"repo/guided",flush=True)
         while token := input():
             if token=="expand":
                 for i in range(105):
@@ -176,6 +186,34 @@ async function approve(page, migrate = false) {
       .click();
   }
 }
+
+test("Authenticated repository viewer inspects an intake fixture without an agent and reopens its record", async ({
+  page,
+}) => {
+  await button(page, "Bisim").click();
+  await expect(
+    page.getByRole("heading", { name: "Migrate a repository" }),
+  ).toBeVisible();
+  const url = "https://github.com/synthetic/example";
+  await page.getByLabel("Source GitHub URL").fill(url);
+  await page.getByLabel("Destination language").fill("Python");
+  await button(page, "Inspect repository").click();
+  const result = page.getByRole("heading", { name: "Inspected", exact: true });
+  await expect(result).toBeVisible();
+  await expect(page.getByText(/0 agent starts/)).toBeVisible();
+  await page.reload();
+  await expect(result).toBeVisible();
+  await button(page, "Return to draft").click();
+  await expect(page.getByLabel("Source GitHub URL")).toHaveValue(url);
+  await button(page, "Recent workspaces").click();
+  await page
+    .getByRole("button", { name: /Inspect Python .* Inspected/ })
+    .click();
+  await expect(result).toBeVisible();
+  await button(page, "New workspace").click();
+  await button(page, "Guided mode").click();
+  await expect(button(page, "Choose source folder")).toBeVisible();
+});
 
 async function guided(page, migrate = false) {
   if (migrate) {

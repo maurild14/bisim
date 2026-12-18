@@ -1,5 +1,7 @@
 # Compare and Migrate qualification record
 
+See the [0.7 qualification record](autonomous-results.md) for subsequent regression checks and open requirements. The G01–G15 assessments below describe the earlier implementation.
+
 **15 December 2026 · Local engineering trials after checkpoint `47f0140`**. The [requirements](repository-migration-prd.md) describe a wider qualification program. This record counts the six real upstream inputs separately from unit tests, simulated clients and the historical pilot.
 
 | Question | Current evidence |

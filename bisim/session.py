@@ -1,5 +1,6 @@
 """Open an ordinary interactive client after the user authorizes a project handoff."""
 
+import hashlib
 import json
 import os
 import re
@@ -121,6 +122,11 @@ def _model_flags(result):
 
 def _codex_default(binary, root, env, permission=nullcontext):
     """Ask the native client for its signed-in default without creating a conversation."""
+    return _model_flags(_codex_catalog(binary, root, env, permission))
+
+
+def _codex_catalog(binary, root, env, permission=nullcontext, *, identify=False):
+    """Bound native discovery. Do not create threads, emit account details or submit tasks."""
     command = [binary, "app-server", "-c", "model_provider='openai'"]
     # Stop can revoke the attempt during login. Hold the lock only for spawning.
     with permission():
@@ -143,6 +149,8 @@ def _codex_default(binary, root, env, permission=nullcontext):
         def request(index, method, **params):
             send(id=index, method=method, params=params)
             for line in client.stdout:
+                if len(line) > 2**20:
+                    raise ConfigurationError("Oversized model catalog.")
                 result = json.loads(line)
                 if isinstance(result, dict) and result.get("id") == index:
                     return result.get("result")
@@ -152,7 +160,34 @@ def _codex_default(binary, root, env, permission=nullcontext):
             if not request(1, "initialize", clientInfo={"name": "bisim", "version": "1"}):
                 raise ConfigurationError("Codex model lookup unavailable.")
             send(method="initialized", params={})
-            return _model_flags(request(2, "model/list"))
+            cursor = None
+            seen = set()
+            models = []
+            for index in range(2, 18):
+                page = request(index, "model/list", **({"cursor": cursor} if cursor else {}))
+                if not isinstance(page, dict) or not isinstance(page.get("data"), list):
+                    break
+                models.extend(page["data"])
+                cursor = page.get("nextCursor")
+                if cursor is None:
+                    result = {"data": models}
+                    if identify:
+                        info = request(18, "account/read")
+                        account = info.get("account") if isinstance(info, dict) else None
+                        if not (
+                            isinstance(account, dict)
+                            and account.get("type") == "chatgpt"
+                            and account.get("email")
+                        ):
+                            break
+                        result["identity"] = hashlib.sha256(
+                            json.dumps(account, sort_keys=True).encode()
+                        ).hexdigest()
+                    return result
+                if not isinstance(cursor, str) or not cursor or cursor in seen:
+                    break
+                seen.add(cursor)
+            raise ConfigurationError("Codex model lookup unavailable.")
         finally:
             try:
                 client.stdin.close()

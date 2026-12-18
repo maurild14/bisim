@@ -167,6 +167,20 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self.rfile.read(int(length))
             if repository is not None:
+                if self.path == "/api/auto" and hasattr(repository, "automatic"):
+                    from .auto_agents import AgentError
+                    from .inventory import _json
+                    from .repo_store import Denied
+
+                    try:
+                        return self.reply(200, repository.automatic(_json(body)))
+                    except (Denied, AgentError) as exc:
+                        return self.reply(
+                            409 if str(exc) == "stale_revision" else 422,
+                            {"error": str(exc).replace("_", " ")},
+                        )
+                    except (KeyError, AttributeError):
+                        return self.reply(400, {"error": "Invalid request."})
                 if self.path != "/api/repo":
                     return self.reply(403, {"error": "Repository session only."})
                 from .inventory import _json

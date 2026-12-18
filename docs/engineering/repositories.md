@@ -1,5 +1,7 @@
 # Compare and Migrate
 
+In 0.7 the viewer opens [automatic jobs](autonomous.md). Choose **Guided mode** for the workspace operations described here.
+
 Use this preview for authorized local rehearsals with synthetic data. Keep Bisim and its private state outside both input trees. [Check current evidence and open gates](../product/repository-results.md) before interpreting any verdict.
 
 ## Install from the trusted checkout

@@ -91,6 +91,8 @@ class IntakeTests(unittest.TestCase):
             self.assertEqual(result["component"], "src/my app")
             self.assertEqual(intake.snapshot(url + "/commit/" + pin, self.dest)["ref"], pin)
             explicit = intake.snapshot(url + "/tree/new/feature/api", self.dest, ref="new/feature")
+            encoded = intake.snapshot(url + "/tree/new%2Ffeature/api", self.dest)
+            self.assertEqual(encoded, explicit)
             self.assertEqual(explicit["component"], "api")
             for suffix, args in (
                 ("/commit/main", {}),

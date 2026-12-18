@@ -241,6 +241,18 @@ def execute(args):
     store = Store()
     item = store.read(args["id"])
     ws = store.read(item["workspace"]) if "workspace" in item else item
+    if ws.get("delivery") and ws["state"] == "accepted" and action != "verify":
+        try:
+            exported = store.read(ws["delivery"]["id"])
+            intact = exported["digest"] == intake.tree_digest(Path(exported["path"]))
+            trees(store, ws)
+        except (ValueError, OSError):
+            intact = False
+        if not intact:
+            revoke_acceptance(ws)
+            ws["reason"] = "modified_delivery"
+            with store.transaction() as tx:
+                tx.save(ws, "modified_delivery", "worker")
     if action == "accept" and item["id"] == ws["id"] and ws["target"]["data"] == "only":
         trees(store, ws)
         require(
@@ -513,8 +525,11 @@ def active(ws):
     require(ws.get("deadline", 0) > time.time(), "approval_expired")
 
 
-def observe_cases(ws, paths, checkpoint, cases, cancelled, learning):
+def observe_cases(ws, paths, checkpoint, cases, cancelled, learning, *, commit=None):
     """Order independent disposable generations and bound their combined evidence."""
+    import time
+    from threading import Lock
+
     from . import repo_driver, repo_evaluate
     from .repo_records import Observation
 
@@ -542,18 +557,31 @@ def observe_cases(ws, paths, checkpoint, cases, cancelled, learning):
                 "gaps": [str(exc) if isinstance(exc, Denied) else "worker_unavailable"],
             }
 
+    lock = Lock()
+
+    def finish(role):
+        nonlocal used
+        reading = observation(role, case)
+        observed = time.time()
+        # Persist on the last validated return, before executor cleanup, yielding,
+        # or polling again. Apply the byte budget in stable role order.
+        with lock:
+            pending[role] = reading, observed
+            if len(pending) != len(roles):
+                return
+            for side in roles:
+                record, _ = pending[side]
+                used += len(json.dumps(record).encode())
+                readings[side] = record if used <= 750000 else {"gaps": ["evidence_budget"]}
+            if commit:
+                commit(operation, case, readings, {s: pending[s][1] for s in roles})
+
     for operation, case in cases:
-        readings = {}
-        # Only independent disposable generations can overlap. Authorization,
-        # evidence accounting and workspace writes remain serialized.
+        pending, readings = {}, {}
         with ThreadPoolExecutor(
             max_workers=2 if os.getenv("BISIM_REPO_WORKERS") == "2" else 1
         ) as pool:
-            for role, reading in zip(
-                roles, pool.map(observation, roles, [case] * len(roles)), strict=True
-            ):
-                used += len(json.dumps(reading).encode())
-                readings[role] = reading if used <= 750000 else {"gaps": ["evidence_budget"]}
+            list(pool.map(finish, roles))
         yield operation, case, readings
 
 
@@ -600,15 +628,11 @@ def run(store, ws, args, paths, *, parent=None, delivery=None):
         require(ws["state"] == "draft", "preview_required")
         repo_profile.validate_scope(plan, ws, learning=learning)
         identity = repo_profile.capture_identity(ws)
-    if (
-        not capture
-        and not parent
-        and not delivery
-        and ws.get("last")
-        and ws["state"] in ("review", "accepted")
-    ):
-        previous = store.read(ws["last"])
-        return public(previous), exit_code(previous)
+    if not capture and not parent and not delivery and ws.get("last"):
+        if args["action"] == "resume" and ws["state"] in ("review", "accepted"):
+            previous = store.read(ws["last"])
+            return public(previous), exit_code(previous)
+        revoke_acceptance(ws)
     state = ws["state"]
     lease = reserve(store, ws, args["action"])
     if lease is None:
@@ -629,16 +653,17 @@ def run(store, ws, args, paths, *, parent=None, delivery=None):
     def cancelled():
         return store.read(ws["id"]).get("lease") != lease or time.time() >= deadline
 
-    for operation, case, readings in observe_cases(
-        ws, paths, checkpoint, cases, cancelled, learning
-    ):
-        if cancelled():
+    def commit(operation, case, readings, observed):
+        save_case(
+            store, ws, checkpoint, operation, len(cases), case["id"], readings, observed, deadline
+        )
+
+    for _ in observe_cases(ws, paths, checkpoint, cases, cancelled, learning, commit=commit):
+        if cancelled() or checkpoint.get("late"):
             current = store.read(ws["id"])
             if current.get("lease") != lease:
                 return summary(current), 5
             return expire(store, ws)
-        evidence[case["id"]] = readings
-        save_case(store, ws, checkpoint, operation, len(cases))
     if learning:
         from .repo_auto import check_capture, learn
 
@@ -722,9 +747,17 @@ def run(store, ws, args, paths, *, parent=None, delivery=None):
             from .repo_agent import feedback
 
             feedback(ws, decision)
+    if (
+        parent
+        and verdict == "regression"
+        and ws.get("last")
+        and store.read(ws["last"])["verdict"] == "pass"
+    ):
+        revoke_acceptance(ws)
+        ws.update(reason="disputed", next="Run the full scope to resolve the contradictory replay.")
     if delivery:
-        ws["delivery"]["retest"] = run_id
         if verdict == "pass":
+            ws["delivery"]["retest"] = run_id
             ws["state"] = "accepted"
         else:
             revoke_acceptance(ws)
@@ -784,7 +817,9 @@ def result_action(store, ws, item, args):
             item["verdict"] == "pass"
             and not item.get("parent")
             and (
-                ws.get("delivery", {}).get("retest") != item["id"] or not ws.get("accepted")
+                ws.get("delivery", {}).get("id") != item["delivery"]
+                or ws.get("delivery", {}).get("retest") != item["id"]
+                or not ws.get("accepted")
                 if item.get("delivery")
                 else ws.get("last") != item["id"]
             )

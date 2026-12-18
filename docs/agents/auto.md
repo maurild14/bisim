@@ -1,0 +1,39 @@
+# Autonomous agent connections
+
+The [automatic path](../product/autonomous-migration-prd.md) uses [one resolver](../../bisim/auto_agents.py) for the viewer, CLI and worker. The [manual connection](connection.md) and the low-effort 0.6 text author retain their existing grants. A ready connection only establishes that the runner can discover an authorized client and a compatible local Docker engine. It does not establish that a particular repository can run or that the provider will accept a request.
+
+## Provision a private runner
+
+1. Use one trusted OS account per runner owner. Install the official client outside the projects and use a trusted, absolute executable search path. Keep unrelated MCP servers, skills, plugins and hooks out of the runner account, including managed policy. Do not let a server choose environment variables, commands or local directories. Remote production operation requires independent review.
+2. Install a reviewed local Linux image with Python 3, a POSIX shell, coreutils and any approved offline development tools. Set `BISIM_AGENT_IMAGE` to the output of `docker image inspect python:3.12-slim --format '{{.Id}}'` or the equivalent immutable ID of the prepared image. Do not embed credentials or project content in it. The Python image used in the lab lacks Node. The independent checker uses separate runtime images. The default runtime requires gVisor (`runsc`). Docker Desktop requires `BISIM_REPO_ISOLATION=desktop` and independently reviewed source pins in `BISIM_REVIEWED_PINS`. Restrict desktop use to low-risk approved projects.
+3. Configure at least one of the following connections **on the runner only**. Avoid shell history, logs, repository files, client JavaScript and shared environments. Keep the default per-owner authentication and billing agreements intact.
+4. Run `bisim repo jobs capabilities` to inspect the connection without starting a model turn. In the viewer choose **Refresh** after a policy or account change. Use a fresh authorized Start to change the account, disclosed material or charge route.
+
+| Provider | Connection, discovery and billing |
+| --- | --- |
+| Codex | On the account holder's own machine create an empty private directory. Select it as `CODEX_HOME` for a native [Codex login](https://developers.openai.com/codex/auth/) with ChatGPT. Point `BISIM_AGENT_CODEX_HOME` to the same absolute directory. Do not move an existing login cache. Keep custom configuration and instruction files out of that directory. Bisim requires a subscription login and checks the account through the [App Server](https://learn.chatgpt.com/docs/app-server). It pages through visible models, requires one unique default and uses the supported reasoning efforts for each. [Codex exec](https://developers.openai.com/codex/noninteractive/) receives the model and reasoning setting. Windows requires MXC with split read restrictions. |
+| Claude Code | Provision the owner's API key as `BISIM_AGENT_CLAUDE_KEY` via the runner's secret manager. Use only under the [applicable integration conditions](https://code.claude.com/docs/en/legal-and-compliance). The [Models API](https://platform.claude.com/docs/en/api/models/list) lists active models on this account. Bisim intersects each model's reported effort support with the installed [CLI](https://code.claude.com/docs/en/cli-reference) options. A missing effort capability leaves only the client default. The unmodified client receives the key in a temporary environment for bare mode. There is no Claude.ai login proxy or subscription transfer. The API key owner pays. |
+
+Auto selects the first ready connection in Codex, Claude Code order. An explicit pin cannot fall through to a different billing route. Role overrides inherit common values. A different provider resets model and effort, while a changed model resets effort. A repair inherits the author settings. Claude Auto omits the corresponding flags when no default is reported. The worker rechecks the revision before launch. Discovery is uncached, which adds latency but avoids sharing capabilities between accounts.
+
+The runner can restrict explicit choices using comma-separated `BISIM_AGENT_CODEX_EFFORTS` or `BISIM_AGENT_CLAUDE_EFFORTS`. If a default is unknown or excluded under such a cap, select a permitted explicit level. Set `BISIM_AGENT_REQUIRE_TELEMETRY=1` to reject results missing either observed field. Some client versions report token usage without model or effort. In normal mode those fields remain unreported. A contradictory observation blocks submission. CLI arguments document the requested setting only.
+
+## Disclosure and recovery
+
+Each [role workspace](../../bisim/auto_agents_workspace.py) is a new, non-root, networkless container without host mounts. A [stdio MCP bridge](../../bisim/auto_agents_bridge.py) offers a single shell tool in that container. The client receives a short navigation prompt. Inside the workspace read `job/goal.md` and the public plan. The author writes `work/project`. The analyst and reviewer write `work/findings`. All roles can experiment in `work/scratch`. Only the assigned output is collected. Existing destination file deletion is denied. Never place private evidence or agent credentials in these views. A content filter checks approved inputs, shell output and submitted files, including local `BISIM_PRIVATE_MARKERS`. It cannot reliably recognize every sensitive string. Keep the approved source scope narrow and use only authorized synthetic inputs.
+
+Each role may make 100 workspace calls, each allowing 20 seconds with up to 32 KiB of output. The view and submitted tree each allow 512 UTF-8 files and 2 MiB. The job controller caps role starts and elapsed time. Multiple inference requests can occur within one start. There is no enforceable monetary cap on these routes. Do not authorize them when a hard currency limit is required.
+
+Stop the job before revoking credentials. Remove the runner connection and revoke authorization through the provider. Check the provider's usage report for interrupted calls. An ambiguous start can incur charges and must be reconciled before retry. On a hard crash, review isolated containers labeled `org.bisim.agent=1` and temporary client folders on that owner’s machine. Containers have a bounded lifetime and automatic removal. The controller keeps job evidence under the [data retention policy](../security.md). On guided comparisons, each completed case records the observing lease and per-side microsecond timestamps before the next progress poll. A late observation is a gap. Cancelled and expired decisions cannot approve a delivery.
+
+## Reproduce the controls
+
+Run `python -m unittest discover -s tests -p test_auto_agents.py -v` and `python -m unittest discover -s tests -p test_repo_case_boundary.py -v`. On a prepared Docker Desktop test machine with the image ID set, run the opt-in native suite in an isolated test shell.
+
+```powershell
+$env:BISIM_REPO_ISOLATION = "desktop"
+$env:BISIM_AGENT_NATIVE_TEST = "1"
+python -m unittest discover -s tests -p test_auto_agents_native.py -v
+```
+
+The Windows lab exercised Codex CLI 0.166.0 and Claude Code 2.1.347 with scripted loopback model servers, disposable client homes and real Python 3.12.16 containers. Each client sent the selected model and both medium and high effort in separate trials. Each executed the tool, saved a file, ran it and returned the expected snapshot. A third test removed all Codex session state, transferred the saved file into a new Claude reviewer container and confirmed that Claude could run the candidate and propose probes without write access to the candidate or access to the previous scratch directory. These tests demonstrate the client protocol and filesystem boundary for those versions. Authenticated catalog availability, live inference, provider billing, independent security review and both hosted journeys remain unqualified.

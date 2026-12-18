@@ -112,6 +112,8 @@ def main():
             BISIM_REPO_ISOLATION="desktop" if args.desktop else "runsc",
             BISIM_REPO_WORKERS=args.workers,
         )
+        if observer:
+            os.environ.setdefault("BISIM_AGENT_IMAGE", observer)
         for key, image in (
             ("BISIM_SOURCE_IMAGE", args.source_image),
             ("BISIM_TARGET_IMAGE", args.target_image),

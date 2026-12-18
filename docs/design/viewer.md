@@ -4,6 +4,38 @@
 
 ## Launch
 
+### Repository viewer
+
+Build the local bundle with `npm run build --prefix viewer` and open `bisim repo view` from the trusted checkout. Choose a public GitHub project, commit or subtree and a destination language. **Agent settings** shows the runner's catalog, per-role overrides and private export preference. The action beside the consent statement starts the bounded job. The account and runner determine whether a migration or only an inspection is available. A language in the list can still have an unsupported execution profile.
+
+**Compare** takes public URLs and, locally, folders selected by the native picker. It starts a provider-free comparison. Eligible public differences offer **Repair with AI** against the recorded pins. **Guided mode** opens the existing local workflow for a manual profile, partial destination or CLI handoff. Use the Bisim mark to return.
+
+**Recent workspaces** reopens an authorized job. A reload restores its progress from the controller. A hosted reload asks for Bisim access again. The browser retains drafts and settings for the current tab, never provider credentials. After an ambiguous start, retrying the unchanged request in the same tab reuses the request key. Check history before changing the request. A report download requests current JSON. A verified download also checks the archive bytes against the receipt. A scoped pass leaves all unverified obligations visible.
+
+Hosted execution requires the exact public commit URLs approved on the runner. To pair, enter the one-time code from your own runner under **Pair a runner**, confirm it and refresh connections after the first heartbeat. **Disconnect runners** revokes all relay devices for the account. Stop jobs first since disconnecting can leave them running.
+
+The [browser tests](../../viewer/tests/auto.spec.mjs) exercise both builds with synthetic transport responses. Build the hosted variant using `npm run build:hosted --prefix viewer` before running them. The [repository tests](../../viewer/tests/repo.spec.mjs) also cover a real loopback service with a synthetic intake.
+
+### Opt-in browser trials
+
+Use a trusted checkout with the repository extras, both viewer builds and Playwright Chromium installed. Run `node viewer/trial.mjs inspect` for the [pinned URL project](https://github.com/sindresorhus/is-url-superb/commit/9a3d124e5513af792aa46174bf7ab17fcc10b91e). This opens the actual local form in a disposable browser, fetches the public pin, downloads the report and checks its revision and zero model starts. It disables autonomous execution. This test requires GitHub access.
+
+Run `node viewer/trial.mjs hosted` only on a separately authorized, isolated deployment. Each invocation can charge the runner's provider account for up to seven starts. Supply these variables privately to the trial process. Never use provider credentials as Bisim credentials.
+
+| Variable | Purpose |
+| --- | --- |
+| `BISIM_TRIAL_SITE` | Reviewed HTTPS origin of the private viewer |
+| `BISIM_TRIAL_ACCOUNT`, `BISIM_TRIAL_PASSWORD` | Assigned Bisim account with a ready runner |
+| `BISIM_TRIAL_PROVIDER` | `codex` or `claude` |
+| `BISIM_TRIAL_MODEL`, `BISIM_TRIAL_EFFORT` | Confirmed non-default model ID and supported effort |
+| `BISIM_AUTHORIZE_TRIAL` | Set to `one-public-migration` only for that run |
+
+The [trial](../../viewer/trial.mjs) checks the pin, interventions, observed model and effort for each role, installation receipt and archive digest. Unreported telemetry fails this proof. It reports whether repair occurred and discards downloads. Retain the separate private job receipt for review. A failed trial can leave a running job. Check history before retrying. Keep both trials out of untrusted CI.
+
+**Local inspection evidence.** On Windows x64 with Node 24.13.0, Playwright 1.66.0 and headless Chromium 160, the first attempt under restricted networking returned a blocker in 1,793 ms after a 165 ms receipt. A fresh browser with public fetch access returned a receipt in 127 ms and completed in 3,663 ms, including the report download. The report matched the pinned commit and listed 12 files, one component and one omission. Each attempt recorded zero starts and zero interventions. These are single observations on a local runner. They establish no live provider, hosting or migration result. The accessibility checks use keyboard navigation, browser semantics and axe. Human screen-reader qualification remains open.
+
+### Checkout viewer
+
 [Build and install](../../README.md#open-the-viewer) from a full trusted clone. Run `bisim view` in that clone or select another compatible project with `bisim --project PATH view`. The launcher opens a tab for that project only. Keep the process running during review. Ctrl+C closes the server. Reopen with `bisim view RUN_ID --flow wholesale` to jump directly to one case.
 
 **View example** works with the local assets alone. To make a real purchase in the synthetic store, start the [trusted checkout runtime](../quickstart.md#start-from-a-trusted-clone), choose **Open project** and keep the suggested revisions for the lost discount. Run both flows, then compare with `9944233` for the fix. **Pin for agents** saves both revisions for future client setup.

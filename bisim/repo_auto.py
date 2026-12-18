@@ -252,6 +252,8 @@ def _learn_operation(op, evidence):
                 outcomes.add(digest(body))
                 positive = True
             elif step["source"]["channel"] == "http":
+                if step["source"]["method"] == "GET" and "?" in step["source"]["path"]:
+                    outcomes.add(digest([response["status"], response.get("body")]))
                 if 200 <= response["status"] < 300 and (
                     response.get("has_body") or step["changes"]
                 ):

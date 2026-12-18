@@ -3,19 +3,33 @@
 from .repo_store import digest
 
 
-def save_case(store, ws, checkpoint, operation, total):
+def save_case(store, ws, checkpoint, operation, total, case, readings, observed, deadline):
     """Persist completed evidence and position in one optimistic, lease-fenced update."""
-    ws["progress"] = {
-        "operation": operation,
-        "completed": len(checkpoint["evidence"]),
-        "total": total,
-    }
-    ws["checkpoint"] = checkpoint
     with store.transaction() as tx:
+        current = tx.get(ws["id"])
+        if not ws.get("lease") or current.get("lease") != ws["lease"]:
+            return  # Cancellation or another generation already owns the record.
+        if max(observed.values()) >= deadline:
+            checkpoint["late"] = case
+        else:
+            checkpoint["evidence"][case] = {
+                **readings,
+                "completion": {
+                    "lease": ws["lease"],
+                    "observed_us": {role: int(at * 1_000_000) for role, at in observed.items()},
+                },
+            }
+        ws["progress"] = {
+            "operation": operation,
+            "completed": len(checkpoint["evidence"]),
+            "total": total,
+        }
+        ws["checkpoint"] = checkpoint
         tx.save(ws, "case", "worker")
 
 
 def revoke_acceptance(ws):
+    ws.pop("delivery", None)
     for key in ("last", "accepted", "transfer_accepted"):
         ws.pop(key, None)
     ws.update(state="ready", next="Run the complete scope again before accepting.")
@@ -39,6 +53,10 @@ def interrupt(tx, ws, reason):
         profile=ws["profile"],
     )
     evaluation["coverage"]["gaps"].append({"reason": reason})
+    if checkpoint.get("late"):
+        evaluation["coverage"]["gaps"].append(
+            {"reason": "late_observation", "case": checkpoint["late"]}
+        )
     evaluation["coverage"]["complete"] = False
     if evaluation["verdict"] == "pass":
         evaluation["verdict"] = "inconclusive"

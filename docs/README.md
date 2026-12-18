@@ -10,7 +10,11 @@ Version 0.4 makes each side's lifecycle, actions, and data readers explicit. It 
 
 ## Repository migration
 
-[Generate profiles and checks](engineering/automation.md) · [Review the public repository trials and audit regressions](product/automation-results.md)
+**0.7 engineering preview** · [Start a job, provision a runner and recover from interruptions](engineering/autonomous.md) · [Review A01–A13 and the remaining release blockers](product/autonomous-results.md)
+
+**Current implementation brief** · [PRD 0.7 · Autonomous migration and independent review](product/autonomous-migration-prd.md) specifies one proposed delivery covering file-based analysis, migration, review, repair, hosted controls and independent verification.
+
+[Generate profiles and checks](engineering/automation.md) · [Reproduce the typed library and operation trials](engineering/auto-library.md) · [Review the public repository trials and audit regressions](product/automation-results.md)
 
 [Install and use Compare and Migrate](engineering/repositories.md) · [Set up checks in the viewer](engineering/guided.md) · [Inspect the G01–G15 results](product/repository-results.md)
 
@@ -18,7 +22,7 @@ For local repository rehearsals, [configure a reviewed Linux worker](engineering
 
 Reproduce [CLI and HTTP comparisons](engineering/pairs.md), [stateful browser and persistence checks](engineering/stateful-rehearsal.md) or [a subscription-backed rewrite](engineering/rewrite-trials.md).
 
-**Implementation brief** · [PRD 0.6 · Compare and Migrate](product/repository-migration-prd.md) defines the five phases and their external qualification criteria.
+**Baseline requirements** · [PRD 0.6 · Compare and Migrate](product/repository-migration-prd.md) defines the five prior phases and their external qualification criteria.
 
 **Phase 5 preview** · [Rehearse a data transfer and recovery](engineering/transfer.md) or [test PostgreSQL 18 replay](engineering/transfer-incremental.md) with synthetic data.
 
@@ -46,6 +50,7 @@ Reproduce [CLI and HTTP comparisons](engineering/pairs.md), [stateful browser an
 | 7 | [MCP server](agents/mcp.md) | What can a client request, and which protocol versions need testing? |
 | 8 | [Supervised repair](agents/repair.md) | How does R1–R5 govern a patch attempt? |
 | 8.1 | [Flow migration](agents/migration.md) | Who can authorize a candidate change and accept its results? |
+| 8.2 | [Autonomous agent connections](agents/auto.md) | How do I provision clients and verify isolated role workspaces? |
 | 9 | [Behavioral comparison](engineering/comparison.md) | Which differences matter and how are exceptions approved? |
 | 10 | [Viewer](design/viewer.md) and [design system](design/system.md) | How do V1–V6, the implemented screens, and the visual rules fit together? |
 | 11 | [State and recovery](engineering/state.md) | What survives a disconnect, cancellation, or retry? |

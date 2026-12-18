@@ -1,5 +1,7 @@
 # Verifier security and data handling
 
+For 0.7, read the [runner, disclosure, retention and rollback procedures](engineering/autonomous.md) and [agent isolation limits](agents/auto.md). Remote production execution remains blocked pending independent security review.
+
 Protect the developer's machine, credentials, private code, evidence, and verdict. Treat candidate code, dependencies, web pages, images, instructions, traces, and model responses as untrusted input. Enforce permissions outside the model, starting before any unfamiliar code runs. The [repository security policy](../SECURITY.md) also covers documentation.
 
 ## Phase 1 boundary

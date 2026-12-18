@@ -38,7 +38,7 @@ DISABLED = (
 )
 PRIVATE = re.compile(
     r"(?i)(?:[a-z]:[\\/]+users[\\/]|/(?:users|home)/[^/\s]+/|"
-    r"[\w.+-]+@[\w.-]+\.[a-z]{2,}|-----BEGIN .{0,30}PRIVATE KEY-----|"
+    r"(?<![\w.+-])[\w.+-]+@[\w.-]+\.[a-z]{2,}|-----BEGIN .{0,30}PRIVATE KEY-----|"
     r"\b(?:gh[pousr]_|github_pat_|sk-)[a-z0-9_-]{16,}|"
     r"\b(?:password|token|secret|api[_-]?key)\s*[:=]\s*\S+)"
 )
@@ -105,6 +105,16 @@ def proposal(task, response):
     return {"schema": "proposal/v1", "base": task["base"], "changes": changes}
 
 
+def model_flags(model, effort):
+    """Render only validated pins. A missing effort leaves the provider default intact."""
+    require(isinstance(model, str) and re.fullmatch(r"[\w][\w.-]{0,95}", model), "invalid_model")
+    flags = ["--model", model]
+    if effort is not None:
+        require(isinstance(effort, str) and re.fullmatch("[a-z]{1,24}", effort), "invalid_effort")
+        flags += ["-c", f'model_reasoning_effort="{effort}"']
+    return flags
+
+
 def author(task, directory: Path, deadline, permission):
     prompt = request(task)
     model = model_name()
@@ -130,10 +140,7 @@ def author(task, directory: Path, deadline, permission):
         "--skip-git-repo-check",
         "--sandbox",
         "read-only",
-        "--model",
-        model,
-        "-c",
-        'model_reasoning_effort="low"',
+        *model_flags(model, "low"),  # The signed 0.6 text-only scope reserves low effort.
         "-c",
         'web_search="disabled"',
         "-c",

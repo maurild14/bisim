@@ -270,8 +270,25 @@ def _stimulus(case):
         if b.channel in ("browser", "http"):
             headers = {key.casefold(): value for key, value in b.headers.items()}
             require(len(headers) == len(b.headers), "duplicate_header")
+            body = b.body
+            if b.channel == "browser":
+                require(isinstance(body, list), "invalid_browser_actions")
+                body = []
+                for action in b.body:
+                    require(isinstance(action, dict), "invalid_browser_actions")
+                    kind = action.get("action")
+                    if kind == "read":
+                        continue
+                    require(kind in ("back", "click", "fill"), "invalid_browser_actions")
+                    body.append(
+                        {
+                            key: value
+                            for key, value in action.items()
+                            if key != "value" or kind == "fill"
+                        }
+                    )
             inputs.append(
-                [b.channel, b.method if b.channel == "http" else "GET", b.path, headers, b.body]
+                [b.channel, b.method if b.channel == "http" else "GET", b.path, headers, body]
             )
         else:
             inputs.append(["invoke", b.argv, b.stdin, b.files])
@@ -468,6 +485,14 @@ def prepare(ws, paths, args):
                 next="Import operations, controls and challenges with plan --import.",
             )
         return
+    if action in ("plan", "profile") and ws.get(action):
+        normalized = (
+            validate_profile(data)
+            if action == "profile"
+            else validate_scope(data, ws, learning=ws.get("automation", {}).get("learn", False))
+        )
+        if json.dumps(normalized) == json.dumps(ws[action]):
+            return
     learning = bool(action == "profile" and ws.get("automation", {}).get("learn"))
     if not learning:
         ws.pop("automation", None)

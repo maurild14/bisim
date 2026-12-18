@@ -1,5 +1,7 @@
 # Generate repository checks
 
+For the two-field start and private exports, use [automatic jobs](autonomous.md). To reproduce the earlier viewer steps on this page, choose **Guided mode**.
+
 Use **Compare** for two implementations. Use **Migrate** for a reviewed author to create or change a target. Both paths pin the input, infer runnable settings and propose examples before any application code runs. Read [the measured results](../product/automation-results.md) and [worker requirements](repository-driver.md) first. Use synthetic inputs and an isolated state directory outside both projects. Keep reports, drafts, tokens and receipts private.
 
 ## Prepare a trusted host

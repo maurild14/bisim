@@ -1,0 +1,16 @@
+tmp/
+.venv/
+dist/
+build/
+runtime/
+tests/
+examples/
+docs/
+bisim/web/
+viewer/node_modules/
+viewer/dist/
+*.log
+*.sqlite*
+*.zip
+.env*
+__pycache__/

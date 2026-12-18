@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, History, Plus, RefreshCw } from "lucide-react";
-import { api, go, useAction } from "./api";
+import { api, go, hosted, useAction } from "./api";
+import { AutoOpen } from "./autoOpen";
+import { AutoJob } from "./autoJob";
+import { auto, name, type Recent } from "./auto";
 import { Button, IconButton } from "./ui";
 import { Alert, Busy, Choice, Modal } from "./parts";
 import { Mark } from "./identity";
@@ -1181,11 +1184,26 @@ function Workspace({ id, runId }: { id: string; runId?: string }) {
   );
 }
 
-export function Repository({ route }: { route: string }) {
+export function Repository({
+  route,
+  logout,
+}: {
+  route: string;
+  logout?: () => void;
+}) {
   const [, id, run] = route.split("/");
   const [recent, setRecent] = useState<string[]>([]);
+  const [jobs, setJobs] = useState<Recent[]>([]);
   const [history, show] = useState(false);
+  const list = useAction();
+  function openHistory() {
+    show(true);
+    void list.perform(async () =>
+      setJobs((await auto<{ jobs: Recent[] }>("recent")).jobs),
+    );
+  }
   useEffect(() => {
+    if (hosted) return;
     let live = true;
     api<{ ids: string[]; initial?: string; run?: string }>("repo", {
       action: "recent",
@@ -1202,16 +1220,22 @@ export function Repository({ route }: { route: string }) {
   }, [id]);
   return (
     <>
-      <header>
+      <header className="repo-header">
         <button className="brand" onClick={() => go("repo/new")}>
           <Mark />
           Bisim
         </button>
         <nav>
-          <Button variant="muted" onClick={() => go("example")}>
-            Examples
-          </Button>
-          <IconButton label="Recent workspaces" onClick={() => show(true)}>
+          {logout ? (
+            <Button variant="muted" onClick={logout}>
+              Sign out
+            </Button>
+          ) : (
+            <Button variant="muted" onClick={() => go("example")}>
+              Examples
+            </Button>
+          )}
+          <IconButton label="Recent workspaces" onClick={openHistory}>
             <History />
           </IconButton>
           <IconButton label="New workspace" onClick={() => go("repo/new")}>
@@ -1219,18 +1243,39 @@ export function Repository({ route }: { route: string }) {
           </IconButton>
         </nav>
       </header>
-      {id && id !== "new" ? (
+      {id === "job" && run ? (
+        <AutoJob id={run} />
+      ) : !hosted && id === "guided" ? (
+        <OpenWorkspace />
+      ) : !hosted && id && id !== "new" ? (
         <Workspace id={id} runId={run} />
       ) : (
-        <OpenWorkspace />
+        <AutoOpen />
       )}
       {history && (
         <Modal
           title="Recent workspaces"
-          description="Open a saved workspace on this machine."
+          description="Open a saved job or workspace."
           close={() => show(false)}
         >
-          {!recent.length && <p>No saved workspaces</p>}
+          <Alert text={list.error} />
+          <Busy active={list.busy} />
+          {!recent.length && !list.busy && !list.error && !jobs.length && (
+            <p>No saved workspaces</p>
+          )}
+          {jobs.map((job) => (
+            <Button
+              key={job.id}
+              variant="ghost"
+              onClick={() => {
+                show(false);
+                go("repo/job/" + job.id);
+              }}
+            >
+              {job.id.slice(0, 8)} · {name(job.mode)}{" "}
+              {job.language && name(job.language)} · {name(job.state)}
+            </Button>
+          ))}
           {recent.map((key) => (
             <Button
               key={key}
