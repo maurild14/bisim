@@ -193,6 +193,13 @@ export function AutoOpen() {
                 : {}),
               language: compare ? "" : value,
               ...(compare || inspect ? { settings: {}, export: false } : grant),
+              ...(!compare &&
+              !inspect &&
+              preview &&
+              "profile" in preview &&
+              preview.profile
+                ? { profile: preview.profile }
+                : {}),
             });
             go("repo/job/" + job.id);
           });
@@ -250,8 +257,8 @@ export function AutoOpen() {
               setLookup(on);
             }}
           >
-            Inspect public URLs automatically. Bisim reads GitHub metadata
-            after you stop typing and never runs the code.
+            Inspect public URLs automatically. Bisim reads GitHub metadata after
+            you stop typing and never runs the code.
           </Choice>
           {preview && (
             <p role="status" className="dim">
@@ -262,6 +269,7 @@ export function AutoOpen() {
                     preview.components +
                       (preview.components === 1 ? " component" : " components"),
                     preview.languages.map(name).join(", "),
+                    preview.profile ? name(preview.profile) + " profile" : "",
                     preview.omitted ? preview.omitted + " omitted" : "",
                     ...(preview.gaps ?? []).map(name),
                   ]

@@ -234,7 +234,17 @@ export function AutoJob({ id }: { id: string }) {
     if (active(next)) refresh((n) => n + 1);
   };
   const action = (kind: "stop" | "resume") =>
-    perform(async () => updated(await auto<Job>(kind, identity)));
+    perform(async () =>
+      updated(
+        await auto<Job>(kind, {
+          ...identity,
+          // Resuming accepts the detected profile and its displayed budget.
+          ...(kind === "resume" && job.detected_profile
+            ? { profile: job.detected_profile }
+            : {}),
+        }),
+      ),
+    );
   const download = () =>
     perform(async () => {
       try {
@@ -348,7 +358,9 @@ export function AutoJob({ id }: { id: string }) {
           </Button>
         ) : job.resumable ? (
           <Button disabled={blocked} onClick={() => action("resume")}>
-            Resume
+            {job.detected_profile
+              ? "Use " + name(job.detected_profile) + " profile"
+              : "Resume"}
           </Button>
         ) : (
           !job.repairable && (

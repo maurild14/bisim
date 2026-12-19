@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import subprocess
 import tempfile
 import time
@@ -11,6 +12,7 @@ from unittest.mock import Mock, patch
 
 from bisim import auto_agents as clients
 from bisim import auto_agents_workspace as rooms
+from bisim import auto_providers as providers
 from bisim import session
 
 CODEX = {
@@ -105,7 +107,9 @@ class Selection(unittest.TestCase):
             self.catalog,
         )
         roles = plan["roles"]
-        self.assertEqual([roles[r]["effort"] for r in clients.ROLES], ["low", "high", "medium"])
+        self.assertEqual(
+            [roles[r]["effort"] for r in clients.BASE_ROLES], ["low", "high", "medium"]
+        )
         rebuilt = {"roles": {k: v["requested"] for k, v in roles.items()}}
         self.assertEqual(clients._resolve(rebuilt, self.catalog), plan)
         for role, setting in roles.items():
@@ -148,7 +152,7 @@ class Selection(unittest.TestCase):
             patch.object(clients.rooms, "worker", return_value=["worker"]),
             patch.object(session, "_executable", return_value="cli"),
             patch.object(
-                clients,
+                providers,
                 "_query",
                 side_effect=[
                     "2.1.347",
@@ -156,7 +160,7 @@ class Selection(unittest.TestCase):
                 ]
                 * 2,
             ),
-            patch.object(clients, "_claude_catalog", return_value=[CLAUDE]),
+            patch.object(providers.Claude, "catalog", return_value=[CLAUDE]),
         ):
             first = clients.capabilities()
             os.environ["BISIM_AGENT_CLAUDE_KEY"] = "rotated"
@@ -192,8 +196,17 @@ class Selection(unittest.TestCase):
         setting = clients._resolve({}, self.catalog)["roles"]["author"]
         packet = {"type": "turn.completed", "usage": {"input_tokens": 2, "prompt": "private"}}
         observed, usage = clients._telemetry(json.dumps(packet), setting)
-        self.assertEqual(observed, {"model": None, "effort": None})
-        self.assertEqual(usage, {"input_tokens": 2})
+        self.assertEqual(observed, {"model": "unknown", "effort": "unknown"})
+        self.assertEqual(
+            usage,
+            {
+                "input_tokens": 2,
+                "output_tokens": "unknown",
+                "cached_tokens": "unknown",
+                "turns": 1,
+                "duration_ms": "unknown",
+            },
+        )
         with (
             patch.dict(os.environ, BISIM_AGENT_REQUIRE_TELEMETRY="1"),
             self.assertRaises(clients.AgentError),
@@ -235,12 +248,24 @@ class Views(unittest.TestCase):
         with self.assertRaises(clients.AgentError):
             rooms.projection(self.view)
 
+    def test_header_secrets_are_literals_never_ordinary_code(self):
+        cases = {
+            'cookie = r.headers["Set-Cookie"]': False,
+            'cookie = request.cookies.get("session")': False,
+            'authorization = request.headers.get("Authorization", "")': False,
+            "Cookie: session=AbCdEf0123456789XyZ0123456789": True,
+            "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abc": True,
+            'cookie = "s3ss10n-v4lu3"': True,
+        }
+        for text, flagged in cases.items():
+            self.assertEqual(bool(re.search(rooms.DENY, text)), flagged, text)
+
     def test_disclosure_paths_and_required_files(self):
         with patch.dict(os.environ, BISIM_PRIVATE_MARKERS="hidden-canary"):
             for files in (
                 {"../test": "x"},
                 {"file": "hidden-canary"},
-                {"x": "TOKEN=abc123"},
+                {"x": 'TOKEN="abc12345"'},
                 {"key": "https://private:credentials@example.test/"},
                 {".env": "x"},
                 {"a": "a", "A": "a"},
@@ -255,3 +280,41 @@ class Views(unittest.TestCase):
                 )
             with self.assertRaises(clients.AgentError):
                 rooms.collect([], "container", "work/findings", self.view, {})
+        # A note that fails the screen is dropped (or keeps its approved text); code is refused.
+        out = {
+            "app.py": "x = 1\n",
+            "README.md": "Contact ada@example.invalid",
+            "NOTES.md": "bad@x.invalid",
+        }
+        with patch.object(rooms, "_docker", return_value=json.dumps(out).encode()):
+            rooms.collect(
+                [], "container", "work/project", self.view, {"work/project/NOTES.md": "ok\n"}
+            )
+        project = self.view / "work/project"
+        self.assertEqual(sorted(p.name for p in project.iterdir()), ["NOTES.md", "app.py"])
+        self.assertEqual((project / "NOTES.md").read_text(), "ok\n")
+        # A credential-like literal is accepted only when the inbound view already shows it.
+        login = {"app.py": 'password = "alice-pass"\n'}
+        with patch.object(rooms, "_docker", return_value=json.dumps(login).encode()):
+            with self.assertRaises(clients.AgentError):
+                rooms.collect([], "container", "work/project", self.view, {})
+            rooms.collect(
+                [], "container", "work/project", self.view, {"goal.md": "log in with alice-pass"}
+            )
+        # The author's own test with an invented credential is withheld, never sent.
+        invented = {"app.py": "x = 1\n", "tests/test_login.py": 'password = "zz-invented"\n'}
+        with patch.object(rooms, "_docker", return_value=json.dumps(invented).encode()):
+            rooms.collect([], "container", "work/project", self.view, {})
+        self.assertFalse((self.view / "work/project/tests/test_login.py").exists())
+        with (
+            patch.dict(os.environ, BISIM_PRIVATE_MARKERS="alice-pass"),
+            patch.object(rooms, "_docker", return_value=json.dumps(login).encode()),
+            self.assertRaises(clients.AgentError),
+        ):
+            rooms.collect([], "container", "work/project", self.view, {"goal.md": "alice-pass"})
+        bad = {"app.py": "owner = 'ada@example.invalid'\n"}
+        with (
+            patch.object(rooms, "_docker", return_value=json.dumps(bad).encode()),
+            self.assertRaises(clients.AgentError),
+        ):
+            rooms.collect([], "container", "work/project", self.view, {})

@@ -1,6 +1,8 @@
 """Synthetic bookmark manager (candidate implementation): Flask, Jinja and sqlite3.
 
 Set BISIM_PILOT_FAULT=J01..J10 to seed one defect for the pilot mutation controls.
+Set BISIM_DATA_FAULT to seed one data defect for the four-way data controls: wrong_owner_delete,
+seed_bad_value, duplicate_insert, local_timestamp or schema_no_default.
 """
 
 import argparse
@@ -18,13 +20,14 @@ from flask import Flask, abort, jsonify, make_response, redirect, render_templat
 
 PAGE_SIZE = 3
 FAULT = os.environ.get("BISIM_PILOT_FAULT", "")
+DATA_FAULT = os.environ.get("BISIM_DATA_FAULT", "")
 
 SCHEMA = """
 CREATE TABLE users(id INTEGER PRIMARY KEY, username TEXT NOT NULL UNIQUE,
   display_name TEXT NOT NULL, password_sha256 TEXT NOT NULL);
 CREATE TABLE bookmarks(id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id INTEGER NOT NULL
   REFERENCES users(id), title TEXT NOT NULL, url TEXT NOT NULL,
-  archived INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+  archived INTEGER NOT NULL{archived_default}, created_at TEXT NOT NULL);
 CREATE TABLE tags(id INTEGER PRIMARY KEY AUTOINCREMENT, owner_id INTEGER NOT NULL,
   name TEXT NOT NULL, UNIQUE(owner_id, name));
 CREATE TABLE bookmark_tags(bookmark_id INTEGER NOT NULL, tag_id INTEGER NOT NULL,
@@ -32,7 +35,7 @@ CREATE TABLE bookmark_tags(bookmark_id INTEGER NOT NULL, tag_id INTEGER NOT NULL
 CREATE TABLE sessions(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL);
 CREATE TABLE idempotency(owner_id INTEGER NOT NULL, key TEXT NOT NULL,
   bookmark_id INTEGER NOT NULL, PRIMARY KEY(owner_id, key));
-"""
+""".replace("{archived_default}", "" if DATA_FAULT == "schema_no_default" else " DEFAULT 0")
 
 MESSAGES = {
     "unauthenticated": "Sign in required",
@@ -109,7 +112,7 @@ def open_database(path, seed_path):
                     row["id"],
                     owners[row["owner"]],
                     row["title"],
-                    row["url"],
+                    row["url"][:24] if DATA_FAULT == "seed_bad_value" else row["url"],
                     1 if row["archived"] else 0,
                     row["created_at"],
                 ),
@@ -263,6 +266,8 @@ def insert_bookmark(user, fields, tags, key):
             if known:
                 return True, one("SELECT * FROM bookmarks WHERE id = ?", known[0])
         created = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if DATA_FAULT == "local_timestamp":
+            created = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S%z")
         if FAULT == "J10":
             new_id = one("SELECT MAX(id) + 1 FROM bookmarks")[0]
             db.execute(
@@ -274,6 +279,12 @@ def insert_bookmark(user, fields, tags, key):
                 "INSERT INTO bookmarks(owner_id, title, url, created_at) VALUES (?, ?, ?, ?)",
                 (user["id"], fields["title"], fields["url"], created),
             ).lastrowid
+            if DATA_FAULT == "duplicate_insert":
+                copy = db.execute(
+                    "INSERT INTO bookmarks(owner_id, title, url, created_at) VALUES (?, ?, ?, ?)",
+                    (user["id"], fields["title"], fields["url"], created),
+                ).lastrowid
+                set_tags(copy, user["id"], tags)
         set_tags(new_id, user["id"], tags)
         if key:
             db.execute(
@@ -487,7 +498,8 @@ def api_restore(id_param):
 
 def delete_for(user, id_param):
     row, failure = owned(user, id_param)
-    if row is not None and (failure is None or FAULT == "J09"):
+    wrong_owner = FAULT == "J09" or DATA_FAULT == "wrong_owner_delete"
+    if row is not None and (failure is None or wrong_owner):
         tx(lambda: remove_bookmark(row["id"]))
 
 

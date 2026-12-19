@@ -10,7 +10,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from . import auto_agents, auto_inventory, auto_roles
+from . import auto_agents, auto_app, auto_inventory, auto_profiles, auto_roles
 from . import repo_intake as intake
 from .auto_jobs import LEASE, LIMIT, REPAIRS, authority, enabled, event, receipt_id
 from .auto_library import Library
@@ -36,6 +36,16 @@ def integrity(root, j):
     if "receipt" in j:
         r = j["receipt"]
         require(receipt_id(r) not in j.get("revocations", []), "receipt_revoked")
+        if r.get("profile") == "web-app":
+            require(
+                r["target"] == j["candidate"]["digest"]
+                and r["decision"] == digest(j["result"])
+                and r["attempts"] == digest(j["attempts"])
+                and r["rules"] == j["rules_digest"]
+                and not r["revoked"],
+                "receipt_changed",
+            )
+            return
         require(
             r["contract"] == digest(j["ledger"])
             and r["target"] == j["candidate"]["digest"]
@@ -49,6 +59,15 @@ def integrity(root, j):
             "artifact_digest" not in r or r.get("challenges") == digest(j.get("challenges")),
             "fresh_proof_required",
         )
+
+
+FALLBACK = {"scaffold": "author", "repair": "author", "integrator": "reviewer"}
+
+
+def role_setting(settings, role):
+    """Older catalogs resolve three roles. New roles inherit their closest equivalent."""
+    roles = settings["roles"]
+    return roles.get(role) or roles[FALLBACK[role]]
 
 
 def release(job, attempt):
@@ -206,6 +225,7 @@ class Workflow:
             "strengthen": self.strengthen,
             "release": self.release,
             "cases": self.cases,
+            **auto_app.steps(self),
         }
         while job["state"] == "running":
             require(not self.cancelled(), "cancelled")
@@ -225,6 +245,11 @@ class Workflow:
             inputs[side] = intake.snapshot(value, self.root / paths[side], fetch=True)
             self.save("Pinned the " + side + " snapshot")
         report = auto_inventory.inventory({k: self.root / v for k, v in paths.items()}, inputs)
+        try:
+            # Shown before Start so every interface can bind the same profile and budget.
+            report["profile"] = auto_profiles.detect(report["graph"][0])
+        except (Denied, IndexError, KeyError):
+            report["profile"] = None
         job.update(inventory=report, source_root=paths["source"], gaps=list(report["gaps"]))
         if "target" in inputs:
             job["candidate"] = {"digest": inputs["target"]["digest"], "folder": paths["target"]}
@@ -253,6 +278,24 @@ class Workflow:
 
             return compare(self)
         chosen = auto_inventory.selected(job["inputs"]["source"], job["inventory"])
+        try:
+            found = auto_profiles.detect(nodes[0])
+        except Denied:
+            found = None
+        # Start binds the displayed profile and its budget. A different detection pauses.
+        if found != job["intent"].get("profile", "typed-library"):
+            # Metadata-only (hosted) inspection cannot see the profile. Pause for review.
+            job["detected_profile"] = found
+            job["reason"] = "A different profile and budget apply. Review them and resume."
+            self.save(job["reason"], state="blocked")
+            return
+        if found == "web-app":
+            require(chosen["root"] == ".", "select_application_subtree")
+            require(job["language"] == "python", "unsupported_destination")
+            job["profile"] = "web-app"
+            job["gaps"].append("inventory_not_independently_reconciled")
+            self.save("Identified the web application profile", "app_analyse")
+            return
         require(
             chosen["architecture"] == "library" and chosen["language"] == "javascript",
             "automatic_rewrite_requires_supported_library",
@@ -280,19 +323,34 @@ class Workflow:
             )
         return self.library
 
-    def role(self, role):
+    def role(self, role, *, purpose=None, build=None, collect=None):
         job = self.job
+        purpose = purpose or role
         require(job["mode"] == "migrate" and not job["intent"]["local"], "public_material_only")
         require(
-            job["starts"] < LIMIT
+            job["starts"] < job["intent"].get("limit", LIMIT)
             and not any(a["outcome"] in ("reserved", "dispatched") for a in job["attempts"]),
             "reconcile_prior_start",
         )
-        plan = self.adapter().contract(job["ledger"]) if "ledger" in job else job["discovery"]
+        budget = auto_profiles.PROFILES.get(job.get("profile"), {}).get("budget")
+        if budget:
+            # Reserve atomically within the role, lineage and repair limits.
+            used = sum(
+                a.get("purpose", a["role"]) == purpose and a["outcome"] != "released"
+                for a in job["attempts"]
+            )
+            require(used < budget.get(purpose, 0), "role_limit")
+        if build:
+            plan = {"profile": job.get("profile"), "purpose": purpose}
+        else:
+            plan = self.adapter().contract(job["ledger"]) if "ledger" in job else job["discovery"]
         settings = job["intent"]["settings"]
         with tempfile.TemporaryDirectory(dir=self.root) as folder:
             view = Path(folder)
-            auto_roles.build(view, role, self.root, job, plan)
+            if build:
+                build(view)
+            else:
+                auto_roles.build(view, role, self.root, job, plan)
             # Reject disallowed material before reserving or contacting a client.
             auto_agents.rooms.projection(view)
             material = intake.tree_digest(view)
@@ -306,7 +364,8 @@ class Workflow:
                 "started": int(time.time()),
                 "contract": digest(job.get("ledger", plan)),
                 "outcome": "reserved",
-                "provider": settings["roles"][role]["provider"],
+                "purpose": purpose,
+                "provider": role_setting(settings, role)["provider"],
                 "policy": job["grants"][-1],
             }
             attempt["id"] = digest([job["id"], role, attempt["contract"], material, number])
@@ -317,7 +376,9 @@ class Workflow:
                 ),
                 "duplicate_dispatch",
             )
-            repair = role == "author" and bool(job.get("candidate"))
+            repair = (role == "author" and bool(job.get("candidate")) and not build) or (
+                role == "repair"
+            )
             require(not repair or job.get("repairs", 0) < REPAIRS, "repair_limit")
             attempt["repair"] = repair
             job["attempts"].append(attempt)
@@ -344,18 +405,40 @@ class Workflow:
                 raise Denied("catalog_changed")
             attempt.update(outcome="dispatched", dispatched=int(time.time()))
             self.save("Starting the " + role)
-            telemetry = auto_agents.launch(
-                role,
-                settings,
-                view,
-                timeout=min(300, max(1, int(job["expires"] - time.time()))),
-                cancelled=self.cancelled,
-            )
-            result = (
-                self.submit(view / "work/project")
-                if role == "author"
-                else auto_roles.proposals(view)
-            )
+            try:
+                telemetry = auto_agents.launch(
+                    role,
+                    settings,
+                    view,
+                    # Web slices at higher efforts need the build allowance.
+                    timeout=min(
+                        900 if build or job.get("profile") == "web-app" else 300,
+                        max(1, int(job["expires"] - time.time())),
+                    ),
+                    cancelled=self.cancelled,
+                    attempt=attempt["id"],
+                )
+            except auto_agents.AgentError as error:
+                # Durable local evidence decides: a finished client spent the start.
+                state = auto_agents.reconcile(attempt)
+                if state == "sent":
+                    attempt.update(outcome="complete", rejected=str(error)[:200])
+                    attempt["ended"] = int(time.time())
+                    self.save("Refused the " + role + " output")
+                raise
+            try:
+                if collect:
+                    result = collect(view)
+                elif role == "author":
+                    result = self.submit(view / "work/project")
+                else:
+                    result = auto_roles.proposals(view)
+            except Exception as error:
+                # The client finished: the start is spent, never uncertain. Record the refusal.
+                code = str(error) if isinstance(error, Denied) else type(error).__name__
+                attempt.update(telemetry, outcome="complete", rejected=code, ended=int(time.time()))
+                self.save("Refused the " + role + " output")
+                raise
             attempt.update(
                 telemetry, outcome="complete", result=digest(result), ended=int(time.time())
             )
@@ -496,7 +579,7 @@ class Workflow:
             job.get("last_failure") == failure
             or job["author_starts"] >= 3
             or job.get("repairs", 0) >= REPAIRS
-            or job["starts"] + 2 > LIMIT
+            or job["starts"] + 2 > job["intent"].get("limit", LIMIT)
             or (
                 not job["findings"]
                 and any(x == "missing_notice" or x.startswith("surviving_") for x in job["gaps"])

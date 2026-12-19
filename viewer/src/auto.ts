@@ -130,6 +130,7 @@ export type Job = Recent & {
   max_starts?: number;
   expires?: number;
   profile?: string;
+  detected_profile?: string;
   progress?: { completed: number; total: number };
   inventory?: {
     files: number;
@@ -139,6 +140,7 @@ export type Job = Recent & {
     languages: string[];
     gaps?: string[];
     operations?: unknown[];
+    profile?: string | null;
   };
   reason?: string;
   counts?: Record<string, number>;

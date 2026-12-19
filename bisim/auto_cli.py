@@ -33,6 +33,7 @@ def register(parser):
             cmd.add_argument("--mode", choices=("inspect", "compare", "migrate"), default="migrate")
             cmd.add_argument("--target")
             cmd.add_argument("--key")
+            cmd.add_argument("--profile", help="Bind the profile shown by inspection")
         elif name not in ("capabilities", "recent"):
             cmd.add_argument("id")
         if name in ("start", "repair"):
@@ -50,6 +51,12 @@ def register(parser):
             cmd.add_argument("--project", action="store_true")
         if name == "download":
             cmd.add_argument("--out", required=True)
+        if name == "resume":
+            cmd.add_argument(
+                "--acknowledge",
+                action="store_true",
+                help="Accept unconfirmed provider starts as spent before resuming",
+            )
 
 
 def serve_report(jobs, key):
@@ -118,6 +125,8 @@ def run(args):
         body.update(settings=settings, export=args["export"])
     if op == "start":
         body.update(key=args["key"] or uid(), language=args["language"], mode=args["mode"])
+        if args.get("profile"):
+            body["profile"] = args["profile"]
         for side in ("source", "target"):
             value = args.get(side)
             if value:
@@ -134,6 +143,8 @@ def run(args):
         if op == "ci":
             return status, code(status, args["project"])
         body.update(id=key, revision=status["revision"])
+        if op == "resume" and args.get("acknowledge"):
+            body["acknowledge"] = True
         if op == "cases":
             body["cases"] = json.loads(Path(args["file"]).read_text(encoding="utf8"))
     try:

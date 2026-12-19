@@ -874,6 +874,10 @@ class RunError(RuntimeError):
     pass
 
 
+# Storage errors in server logs: SQLite driver messages from Python and Node.
+STORAGE_ERROR = re.compile(r"(?:sqlite3\.\w*Error|SqliteError|SQLITE_\w+)\W{1,3}[^\r\n]{1,160}")
+
+
 @dataclass(frozen=True)
 class Implementation:
     name: str
@@ -882,13 +886,14 @@ class Implementation:
     entry: str
     journeys: tuple
     fault: str = ""
+    data_fault: str = ""
 
     def command(self, port, db, seed):
         runner = sys.executable if self.kind == "python" else "node"
         return [runner, self.entry, "--port", str(port), "--db", str(db), "--seed", str(seed)]
 
 
-def load_implementation(directory, fault="") -> Implementation:
+def load_implementation(directory, fault="", data_fault="") -> Implementation:
     root = Path(directory).resolve()
     manifest = json.loads((root / MANIFEST).read_text(encoding="utf8"))
     if manifest.get("kind") not in ("node", "python"):
@@ -899,6 +904,8 @@ def load_implementation(directory, fault="") -> Implementation:
         raise RunError("invalid_entry")
     if fault and not re.fullmatch(r"J\d\d", fault):
         raise RunError("invalid_fault")
+    if data_fault and not re.fullmatch(r"[a-z][a-z_]{0,39}", data_fault):
+        raise RunError("invalid_fault")
     return Implementation(
         str(manifest.get("name", root.name)),
         root,
@@ -906,6 +913,7 @@ def load_implementation(directory, fault="") -> Implementation:
         entry,
         tuple(manifest.get("journeys", ())),
         fault,
+        data_fault,
     )
 
 
@@ -938,8 +946,12 @@ class AppServer:
     def _env(self):
         env = {key: os.environ[key] for key in ENV_ALLOWLIST if key in os.environ}
         env["PYTHONIOENCODING"] = "utf-8"
+        # Running a candidate never writes into its tree (attested digests stay exact).
+        env["PYTHONDONTWRITEBYTECODE"] = "1"
         if self.impl.fault:
             env["BISIM_PILOT_FAULT"] = self.impl.fault
+        if self.impl.data_fault:
+            env["BISIM_DATA_FAULT"] = self.impl.data_fault
         return env
 
     def start(self, timeout=20):
@@ -1101,15 +1113,42 @@ def _dotted(value, path):
 class Scenario:
     """One journey on one implementation: fresh data, one browser context per actor."""
 
-    def __init__(self, impl, browser, seed, workdir, label, reader):
+    def __init__(
+        self,
+        impl,
+        browser,
+        seed,
+        workdir,
+        label,
+        reader,
+        *,
+        server_factory=AppServer,
+        observe=None,
+        prepare=None,
+    ):
         self.impl, self.browser, self.reader = impl, browser, reader
         self.label = label
         self.workdir = Path(workdir)
         self.db = self.workdir / "data.sqlite"
-        self.server = AppServer(impl, self.db, seed, self.workdir)
+        self.server = server_factory(impl, self.db, seed, self.workdir)
         self.contexts = set()
         self.vars = {}
         self.reader_missing = False
+        # Optional data hooks: observe(db) after start and every step, prepare(db) before start.
+        self.observe, self.prepare = observe, prepare
+        self.states = []
+
+    def _record(self, after):
+        if self.observe is not None:
+            self.states.append({"after": after, "state": self.observe(self.db)})
+
+    def _log_errors(self):
+        log = getattr(self.server, "log", None)
+        try:
+            text = Path(log).read_text(encoding="utf8", errors="replace") if log else ""
+        except OSError:
+            return []
+        return sorted({sanitize(m.group(0), 120) for m in STORAGE_ERROR.finditer(text)})
 
     def _context(self, actor):
         name = f"{self.label}:{actor}"
@@ -1209,14 +1248,24 @@ class Scenario:
 
     def run(self, steps) -> dict:
         observations = []
+        failed = None
         try:
+            if self.prepare is not None:
+                try:
+                    self.prepare(self.db)
+                except (OSError, ValueError, RunError) as error:
+                    raise RunError("prepare_failed") from error
             self.server.start()
+            self._record("start")
             for step in steps:
                 observation = self.execute(step)
                 if observation is not None:
                     observations.append(observation)
+                if step["op"] not in ("reader", "save_cookie"):
+                    self._record(step["id"])
         except (RunError, BrowserError) as error:
-            return {"status": "error", "error": sanitize(error, 80), "observations": []}
+            failed = {"status": "error", "error": sanitize(error, 80), "observations": []}
+            return failed
         finally:
             for name in self.contexts:
                 try:
@@ -1224,34 +1273,60 @@ class Scenario:
                 except BrowserError:
                     pass
             self.server.stop()
-        return {
+            if self.observe is not None and failed is not None:
+                failed.update(states=self.states, log_errors=self._log_errors())
+        result = {
             "status": "ok",
             "error": None,
             "reader_missing": self.reader_missing,
             "observations": observations,
         }
+        if self.observe is not None:
+            result.update(states=self.states, log_errors=self._log_errors())
+        return result
 
 
 class Runner:
     """Runs journey plans for implementations. One server and one scratch directory each."""
 
-    def __init__(self, browser, seed=DEFAULT_SEED, reader=read_committed, workdir=None):
+    def __init__(
+        self,
+        browser,
+        seed=DEFAULT_SEED,
+        reader=read_committed,
+        workdir=None,
+        *,
+        server_factory=AppServer,
+        observe=None,
+    ):
         self.browser, self.seed, self.reader = browser, Path(seed), reader
+        self.server_factory, self.observe = server_factory, observe
         self._own = workdir is None
         self.workdir = Path(workdir or tempfile.mkdtemp(prefix="bisim-pilot-"))
         self._count = 0
         self._lock = threading.Lock()
 
-    def run(self, impl: Implementation, journey: dict, steps=None) -> dict:
+    def run(self, impl: Implementation, journey: dict, steps=None, prepare=None) -> dict:
         if journey["id"] not in impl.journeys:
             return {"status": "unsupported", "error": None, "observations": []}
         with self._lock:
             self._count += 1
-            label = f"{impl.name}-{impl.fault or 'clean'}-{journey['id']}-{self._count}"
+            fault = impl.fault or impl.data_fault or "clean"
+            label = f"{impl.name}-{fault}-{journey['id']}-{self._count}"
         scratch = self.workdir / label
         scratch.mkdir(parents=True)
         try:
-            scenario = Scenario(impl, self.browser, self.seed, scratch, label, self.reader)
+            scenario = Scenario(
+                impl,
+                self.browser,
+                self.seed,
+                scratch,
+                label,
+                self.reader,
+                server_factory=self.server_factory,
+                observe=self.observe,
+                prepare=prepare,
+            )
             return scenario.run(journey["steps"] if steps is None else steps)
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
@@ -1599,6 +1674,7 @@ def run_pilot(
     browser=None,
     budget=8,
     workers=4,
+    server_factory=AppServer,
 ) -> dict:
     """Run reference and candidate journeys, evaluate, minimize, journal and return a report."""
     rules = FrozenRules()
@@ -1611,7 +1687,7 @@ def run_pilot(
     candidate = load_implementation(candidate_dir, fault)
     owned = browser is None
     browser = browser or BrowserClient()
-    runner = Runner(browser, seed, reader)
+    runner = Runner(browser, seed, reader, server_factory=server_factory)
     try:
         with ThreadPoolExecutor(workers) as pool:
             ref_jobs = {j: pool.submit(runner.run, reference, doc_journeys[j]) for j in selected}

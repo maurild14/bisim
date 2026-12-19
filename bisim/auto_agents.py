@@ -1,33 +1,27 @@
 """Account-bound capability resolver and disposable file-capable client sessions."""
 
-import hashlib
 import http.client
-import json
 import os
-import re
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
-from urllib.parse import urlencode
 
 from . import auto_agents_workspace as rooms
-from . import repo_codex, session
+from . import auto_providers as providers
+from . import session  # noqa: F401  (tests and native suites reach the executable lookup here)
 from .auto_agents_workspace import AgentError, check
+from .auto_providers import DISABLED, _hash, _models, _token  # noqa: F401
 from .source import ConfigurationError
 
-ROLES = ("analyst", "author", "reviewer")
+# Base roles are always resolved. Extra roles resolve only when explicitly overridden and
+# otherwise borrow the settings of the role they extend.
+BASE_ROLES = ("analyst", "author", "reviewer")
+EXTRA_ROLES = {"scaffold": "author", "repair": "author", "integrator": "reviewer"}
+ROLES = (*BASE_ROLES, *EXTRA_ROLES)
 SELECTORS = ("provider", "model", "effort")
-DISABLED = repo_codex.DISABLED + (
-    "goals",
-    "memories",
-    "view_image",
-    "image_generation",
-    "skill_mcp_dependency_install",
-)
 STALE = "Agent settings changed. Refresh connections and select again."
-UNKNOWN = "Unsupported agent selection. Refresh connections and select again."
+UNKNOWN = providers.SELECTION
 ERRORS = (
     OSError,
     ValueError,
@@ -42,203 +36,13 @@ ERRORS = (
 )
 
 
-def _hash(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
-
-
-def _token(value):
-    return isinstance(value, str) and re.fullmatch("[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}", value)
-
-
-def _models(provider, entries, supported=()):
-    models = {}
-    duplicates = set()
-    for entry in entries:
-        if (
-            not isinstance(entry, dict)
-            or entry.get("hidden", False) is not False
-            or entry.get("selectable", True) is not True
-            or entry.get("lifecycle", "active") != "active"
-        ):
-            continue
-        if provider == "codex":
-            model = entry.get("model")
-            choices = entry.get("supportedReasoningEfforts", [])
-            if not isinstance(choices, list):
-                continue
-            efforts = [row.get("reasoningEffort") for row in choices if isinstance(row, dict)]
-            default = entry.get("defaultReasoningEffort")
-            is_default = entry.get("isDefault") is True
-        else:
-            model = entry.get("id")
-            if not isinstance(model, str) or not model.startswith("claude-"):
-                continue
-            caps = entry.get("capabilities")
-            levels = caps.get("effort") if isinstance(caps, dict) else None
-            efforts = [
-                level
-                for level in supported
-                if isinstance(levels, dict)
-                and levels.get("supported") is True
-                and levels.get(level) == {"supported": True}
-            ]
-            default, is_default = None, False
-        if not _token(model) or model == "auto":
-            continue
-        if model in models:
-            duplicates.add(model)
-        efforts = list(
-            dict.fromkeys(
-                effort
-                for effort in efforts
-                if isinstance(effort, str)
-                and re.fullmatch("[a-z]{1,24}", effort)
-                and effort != "auto"
-            )
-        )
-        models[model] = {
-            "id": model,
-            "label": model,
-            "efforts": efforts,
-            "is_default": is_default,
-            "default_effort": default if default in efforts else None,
-        }
-    return [item for name, item in models.items() if name not in duplicates]
-
-
-def _claude_catalog(key):
-    # Exact API account and installed CLI, no prompt, no redirect or browser-auth flow.
-    entries = []
-    cursor = None
-    for _ in range(8):
-        client = http.client.HTTPSConnection("api.anthropic.com", timeout=6)
-        try:
-            params = {"limit": 100}
-            if cursor:
-                params["after_id"] = cursor
-            client.request(
-                "GET",
-                "/v1/models?" + urlencode(params),
-                headers={
-                    "x-api-key": key,
-                    "anthropic-version": "2023-06-01",
-                },
-            )
-            response = client.getresponse()
-            check(response.status == 200, "Check Claude API access and refresh.")
-            payload = json.loads(response.read(2**20))
-        finally:
-            client.close()
-        entries.extend(payload["data"])
-        if not payload.get("has_more"):
-            return entries
-        cursor = payload["last_id"]
-        check(_token(cursor), UNKNOWN)
-    raise AgentError(UNKNOWN)
-
-
 def _environment(provider, directory):
-    env = {
-        name: value
-        for name, value in os.environ.items()
-        if name.upper()
-        in {
-            "SYSTEMROOT",
-            "SYSTEMDRIVE",
-            "PROGRAMFILES",
-            "PROGRAMDATA",
-            "WINDIR",
-            "COMSPEC",
-            "PATHEXT",
-            "PATH",
-            "LANG",
-            "LC_ALL",
-        }
-    }
-    env.update(
-        HOME=str(directory),
-        USERPROFILE=str(directory),
-        LOCALAPPDATA=str(directory),
-        APPDATA=str(directory),
-        TEMP=str(directory),
-        TMPDIR=str(directory),
-        TMP=str(directory),
-    )
-    if provider == "codex":
-        home = Path(os.environ.get("BISIM_AGENT_CODEX_HOME", ""))
-        check(
-            home.is_absolute()
-            and home.is_dir()
-            and home == home.resolve()
-            and not any(
-                (home / name).exists()
-                for name in (
-                    "config.toml",
-                    "AGENTS.md",
-                    "hooks.json",
-                    "AGENTS.override.md",
-                )
-            ),
-            "Use a dedicated Codex login directory without user configuration.",
-        )
-        env["CODEX_HOME"] = str(home)
-    else:
-        env.update(
-            ANTHROPIC_API_KEY=os.environ["BISIM_AGENT_CLAUDE_KEY"],
-            CLAUDE_CONFIG_DIR=str(directory),
-            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
-        )
-    return env
-
-
-def _query(binary, arg, directory, env):
-    return subprocess.run(
-        [binary, arg],
-        cwd=directory,
-        env=env,
-        timeout=8,
-        check=True,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-    ).stdout.decode()
+    return providers.adapter(provider).environment(directory)
 
 
 def _inspect(provider, directory, row):
-    binary = session._executable(provider, directory)
-    check(binary, "Install the official agent client on the assigned runner.")
-    env = _environment(provider, directory)
-    version = re.search(r"\b\d+\.\d+\.\d+\b", _query(binary, "--version", directory, env))
-    check(version, "Check the installed client version.")
-    row["version"] = version[0]
-    if provider == "codex":
-        check(
-            session._signed_in(binary, provider, directory, env),
-            "Sign in with ChatGPT on the dedicated Codex runner.",
-        )
-        catalog = session._codex_catalog(binary, directory, env, identify=True)
-        identity = catalog["identity"]
-        models = _models(provider, catalog["data"])
-        check(sum(item["is_default"] for item in models) == 1, UNKNOWN)
-    else:
-        help_text = _query(binary, "--help", directory, env)
-        check(
-            all(
-                option in help_text
-                for option in (
-                    "--bare",
-                    "--strict-mcp-config",
-                    "--no-session-persistence",
-                    "--tools",
-                )
-            ),
-            "Update Claude Code to enable isolated sessions.",
-        )
-        levels = re.search(r"--effort [^\n]*\n?\s*\(([a-z, ]+)\)", help_text)
-        supported = re.findall("[a-z]+", levels[1]) if levels else []
-        key = env["ANTHROPIC_API_KEY"]
-        identity = _hash(key)
-        models = _models(provider, _claude_catalog(key), supported)
-        check(models, "No active Claude Code models were confirmed.")
+    binding = providers.adapter(provider).capabilities(directory, row)
+    models = row["models"]
     # Optional runner constraints can only narrow what the connection advertises.
     allowed = os.getenv(f"BISIM_AGENT_{provider.upper()}_EFFORTS")
     if allowed is not None:
@@ -247,40 +51,24 @@ def _inspect(provider, directory, row):
             item["efforts"] = [v for v in item["efforts"] if v in levels]
             if item["default_effort"] not in levels:
                 item["default_effort"] = None
-    row.update(state="ready", models=models, reason="")
-    return _hash([identity, binary])
+    row.update(state="ready", reason="")
+    return binding
 
 
 def capabilities(refresh=False):
     """Always query the assigned runner. No shared account catalog or stale cache."""
-    configured = {
-        "codex": ("BISIM_AGENT_CODEX_HOME", "Runner owner's ChatGPT subscription"),
-        "claude": ("BISIM_AGENT_CLAUDE_KEY", "Runner owner's Anthropic API account"),
-    }
-    providers = []
+    rows = []
     binding = []
     worker = None
-    if any(os.getenv(key) for key, _ in configured.values()):
+    if any(item.configured() for item in providers.ADAPTERS.values()):
         try:
             worker = rooms.worker()
         except ERRORS:
             pass
-    for provider, (key, billing) in configured.items():
-        row = {
-            "provider": provider,
-            "version": "",
-            "billing": billing,
-            "models": [],
-            "state": "setup",
-            "connection": "native" if provider == "codex" else "api",
-            "reason": (
-                "Connect a dedicated Codex login on the runner."
-                if provider == "codex"
-                else "Connect a user-owned Claude API account on the runner."
-            ),
-        }
-        providers.append(row)
-        if not os.getenv(key):
+    for provider, adapter in providers.ADAPTERS.items():
+        row = adapter.describe()
+        rows.append(row)
+        if not adapter.configured():
             continue
         if not worker:
             row.update(state="restricted", reason=rooms.UNAVAILABLE)
@@ -289,14 +77,16 @@ def capabilities(refresh=False):
             with tempfile.TemporaryDirectory() as folder:
                 binding.append(_inspect(provider, Path(folder).resolve(), row))
         except AgentError as error:
-            row.update(state="restricted", reason=str(error))
+            row.update(state="restricted", reason=str(error), models=[])
         except ERRORS:
-            row.update(state="offline", reason="Check the runner connection and refresh.")
+            row.update(
+                state="offline", reason="Check the runner connection and refresh.", models=[]
+            )
     return {
         "schema": "agent-capabilities/v1",
         "catalog_revision": _hash(
             [
-                providers,
+                rows,
                 binding,
                 worker,
                 os.getenv("BISIM_AGENT_REQUIRE_TELEMETRY"),
@@ -305,7 +95,7 @@ def capabilities(refresh=False):
             ]
         ),
         "refreshed_at": int(time.time()),
-        "providers": providers,
+        "providers": rows,
     }
 
 
@@ -327,10 +117,13 @@ def _resolve(settings, catalog):
     ready = {row["provider"]: row for row in catalog["providers"] if row["state"] == "ready"}
     check(ready, "Connect an authorized agent and isolated runner, then refresh.")
     roles = {}
-    for role in ROLES:
+    for role in (*BASE_ROLES, *(r for r in EXTRA_ROLES if r in overrides)):
         override = overrides.get(role, {})
         check(isinstance(override, dict) and set(override) <= set(SELECTORS), UNKNOWN)
-        requested = {key: settings.get(key, "auto") for key in SELECTORS}
+        if role in EXTRA_ROLES:
+            requested = dict(roles[EXTRA_ROLES[role]]["requested"])
+        else:
+            requested = {key: settings.get(key, "auto") for key in SELECTORS}
         for index, key in enumerate(SELECTORS):
             if key in override and override[key] != requested[key]:
                 requested[key] = override[key]
@@ -377,132 +170,40 @@ def resolve(settings):
     return _resolve(settings, capabilities(refresh=True))
 
 
+def setting_for(resolved, role):
+    """Per-role setting. Older plans without an extra role reuse the role it extends."""
+    check(role in ROLES, UNKNOWN)
+    roles = resolved["roles"]
+    setting = roles.get(role) or roles.get(EXTRA_ROLES.get(role, ""))
+    check(isinstance(setting, dict), UNKNOWN)
+    return setting
+
+
 def _command(binary, setting, directory):
-    args = ["-I", str(Path(__file__).with_name("auto_agents_bridge.py").resolve()), str(directory)]
-    model, effort = setting["model"], setting["effort"]
-    if setting["provider"] == "claude":
-        server = {"command": sys.executable, "args": args}
-        return [
-            binary,
-            "--bare",
-            "--print",
-            "--output-format",
-            "json",
-            "--no-session-persistence",
-            "--strict-mcp-config",
-            "--mcp-config",
-            json.dumps({"mcpServers": {"bisim": server}}),
-            "--tools",
-            "",
-            "--allowedTools",
-            "mcp__bisim__workspace",
-            "--permission-mode",
-            "dontAsk",
-            *(["--model", model] if model else []),
-            *(["--effort", effort] if effort else []),
-        ]
-    return [
-        binary,
-        "exec",
-        "--ignore-user-config",
-        "--ignore-rules",
-        "--ephemeral",
-        "--skip-git-repo-check",
-        "--json",
-        *repo_codex.model_flags(model, effort),
-        "-c",
-        'model_provider="openai"',
-        "-c",
-        'approval_policy="never"',
-        "-c",
-        'web_search="disabled"',
-        "-c",
-        'default_permissions="bisim"',
-        "-c",
-        'permissions.bisim.filesystem={ ":workspace_roots" = { "." = "read" } }',
-        "-c",
-        "permissions.bisim.network.enabled=false",
-        *(["-c", 'windows.sandbox="mxc"'] if os.name == "nt" else []),
-        "-c",
-        f"mcp_servers.bisim.command={json.dumps(sys.executable)}",
-        "-c",
-        f"mcp_servers.bisim.args={json.dumps(args)}",
-        "-c",
-        "mcp_servers.bisim.required=true",
-        "-c",
-        'mcp_servers.bisim.default_tools_approval_mode="approve"',
-        "--enable",
-        "skip_host_skill_discovery",
-        *(arg for feature in DISABLED for arg in ("--disable", feature)),
-        "-",
-    ]
+    return providers.adapter(setting["provider"]).command(binary, setting, directory)
 
 
 def _telemetry(raw, setting):
-    check(len(raw) < 2**22, "Agent telemetry exceeded the safe limit.")
-    packets = [json.loads(line) for line in raw.splitlines() if line.strip()]
-    event = "turn.completed" if setting["provider"] == "codex" else "result"
-    check(
-        packets and all(isinstance(packet, dict) for packet in packets),
-        "The agent returned no result.",
-    )
-    result = packets[-1]
-    check(
-        result.get("type") == event
-        and not result.get("is_error")
-        and result.get("subtype", "success") == "success",
-        "The agent did not finish.",
-    )
-    observed = {}
-    for key in ("model", "effort"):
-        values = {p[key] for p in packets if _token(p.get(key))}
-        if key == "model" and isinstance(result.get("modelUsage"), dict):
-            values.update(name for name in result["modelUsage"] if _token(name))
-        check(
-            len(values) <= 1 and (not values or not setting[key] or setting[key] in values),
-            "The observed agent settings differ from the authorized selection.",
-        )
-        observed[key] = next(iter(values), None)
-        check(
-            observed[key] or os.getenv("BISIM_AGENT_REQUIRE_TELEMETRY") != "1",
-            "The client did not report the required model and effort evidence.",
-        )
-    usage = result.get("usage") or {}
-    return observed, {
-        k: usage[k]
-        for k in ("input_tokens", "output_tokens")
-        if type(usage.get(k)) is int and 0 <= usage[k] < 2**53
-    }
+    """Compatibility view: (observed model/effort, usage). Unreported values are unknown."""
+    record = providers.verify(providers.adapter(setting["provider"]).observe(raw), setting)
+    return {"model": record["model"], "effort": record["effort"]}, record["usage"]
 
 
 def _run(command, cwd, env, prompt, deadline, cancelled):
-    check(not cancelled() and time.monotonic() < deadline, "Agent start cancelled or expired.")
-    with subprocess.Popen(
-        command,
-        cwd=cwd,
-        env=env,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-    ) as proc:
-        data = prompt.encode()
-        try:
-            while not cancelled() and time.monotonic() < deadline:
-                try:
-                    raw, _ = proc.communicate(data, timeout=0.25)
-                    check(
-                        proc.returncode == 0, "Agent session failed. Check the runner connection."
-                    )
-                    return raw
-                except subprocess.TimeoutExpired:
-                    data = None
-            raise AgentError("Session interrupted. Provider usage may still be charged.")
-        finally:
-            if proc.poll() is None:
-                proc.kill()
+    provider = "claude" if "--print" in command else "codex"
+    prepared = providers.Prepared("", {}, cwd, cwd, "", command, env)
+    return providers.adapter(provider).run(prepared, prompt, deadline, cancelled)
 
 
-def launch(role, resolved, view_dir, *, timeout=300, cancelled=lambda: False):
+def reconcile(attempt):
+    """sent, unsent or unknown for an attempt whose dispatch state is ambiguous."""
+    provider = attempt.get("provider") if isinstance(attempt, dict) else None
+    if provider not in providers.ADAPTERS:
+        return providers.UNKNOWN
+    return providers.adapter(provider).reconcile(attempt)
+
+
+def launch(role, resolved, view_dir, *, timeout=300, cancelled=lambda: False, attempt=None):
     """One invocation, no paid retry or context reuse. Caller owns the durable reservation."""
     started = time.monotonic()
     check(role in ROLES and 0 < timeout <= 1800, UNKNOWN)
@@ -510,23 +211,30 @@ def launch(role, resolved, view_dir, *, timeout=300, cancelled=lambda: False):
         requested = {name: item["requested"] for name, item in resolved["roles"].items()}
         settings = {"catalog_revision": resolved["catalog_revision"], "roles": requested}
         check(resolved == resolve(settings), STALE)
-        setting = resolved["roles"][role]
+        setting = setting_for(resolved, role)
         provider = setting["provider"]
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder).resolve()
-            client = root / "client"
-            client.mkdir()
-            binary = session._executable(provider, root)
-            check(binary, STALE)
-            command = _command(binary, setting, root)
-            env = _environment(provider, client)
-            with rooms.workspace(role, Path(view_dir).absolute(), root, timeout) as (prompt, get):
-                raw = _run(command, client, env, prompt, started + timeout, cancelled)
-                observed, usage = _telemetry(raw, setting)
-                calls = len(list(root.glob("call-*")))
+        adapter = providers.adapter(provider)
+        prepared = adapter.prepare(role, setting, view_dir, attempt=attempt)
+        outcome = None
+        try:
+            with rooms.workspace(role, Path(view_dir).absolute(), prepared.root, timeout) as (
+                prompt,
+                get,
+            ):
+                raw = adapter.run(prepared, prompt, started + timeout, cancelled)
+                outcome = False
+                record = providers.verify(adapter.observe(raw), setting)
+                outcome = True
+                calls = len(list(prepared.root.glob("call-*")))
                 check(calls > 0, "Agent did not access its isolated workspace.")
+                check(
+                    all(tool == providers.TOOL for tool in record["tools"]),
+                    "The agent used a tool outside the workspace bridge.",
+                )
                 check(not cancelled(), "Agent session cancelled.")
                 digest = get()
+        finally:
+            adapter.close(prepared, outcome)
         return {
             "role": role,
             "provider": provider,
@@ -535,8 +243,13 @@ def launch(role, resolved, view_dir, *, timeout=300, cancelled=lambda: False):
             "billing": setting["billing"],
             "requested": setting["requested"],
             "resolved": {"model": setting["model"], "effort": setting["effort"]},
-            "observed": observed,
-            "usage": usage,
+            "observed": {"model": record["model"], "effort": record["effort"]},
+            "reported": {
+                key: record[key]
+                for key in ("models", "tools", "available_tools", "denied", "status")
+            },
+            "usage": record["usage"],
+            "cost": {"usd": record["cost_usd"], "basis": record["cost_basis"]},
             "tool_calls": calls,
             "tree_digest": digest,
             "elapsed_ms": int((time.monotonic() - started) * 1000),
@@ -544,4 +257,7 @@ def launch(role, resolved, view_dir, *, timeout=300, cancelled=lambda: False):
     except AgentError:
         raise
     except ERRORS:
+        if time.monotonic() - started >= timeout:
+            # The sandbox expires with the session: name the real cause.
+            raise AgentError("Agent session reached its time limit.") from None
         raise AgentError("Check the isolated workspace, client and account connection.") from None

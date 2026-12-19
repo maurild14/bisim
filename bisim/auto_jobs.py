@@ -9,8 +9,10 @@ import os
 import re
 import threading
 import time
+from contextlib import suppress
 from pathlib import Path
 
+from . import auto_profiles
 from . import repo_intake as intake
 from . import repo_technologies as tech
 from .repo_store import Denied, Store, digest, require, uid, valid
@@ -74,6 +76,16 @@ def eligibility(job):
     return "blocked"
 
 
+def unsent(attempt):
+    """Reconcile an ambiguous dispatch from durable local evidence. Unknown counts as sent."""
+    from .auto_agents import reconcile
+
+    try:
+        return reconcile(attempt) == "unsent"
+    except Exception:  # noqa: BLE001 - any doubt keeps the attempt blocked
+        return False
+
+
 def next_action(job):
     """One primary action per state. Diagnostics stay separate from downloads."""
     state = job["state"]
@@ -118,13 +130,15 @@ def public(job):
             "expires",
             "interventions",
             "profile",
+            "detected_profile",
+            "rejected",
             "progress",
             "revocations",
             "repairs",
         }
     }
     # Only an uncertain dispatch blocks. A reservation never dispatched is released on resume.
-    pending = any(a["outcome"] == "dispatched" for a in job["attempts"])
+    pending = any(a["outcome"] == "dispatched" and unsent(a) is False for a in job["attempts"])
     allowed = (
         enabled() and time.time() < job["expires"] and not pending and not job.get("exhausted")
     )
@@ -133,7 +147,9 @@ def public(job):
         schema="automatic-report/v1",
         revision=len(job["events"]),
         project_verified=False,
-        resumable=allowed and job["state"] in ("blocked", "disputed") and job["starts"] < LIMIT,
+        resumable=allowed
+        and job["state"] in ("blocked", "disputed")
+        and job["starts"] < job["intent"].get("limit", LIMIT),
         next=next_action(job),
         repairable=allowed
         and job.get("repairs", 0) < REPAIRS
@@ -143,7 +159,7 @@ def public(job):
         and job.get("profile") == "typed-library",
         eligibility=eligibility(job),
         download=eligibility(job) == "verified",
-        max_starts=LIMIT,
+        max_starts=job["intent"].get("limit", LIMIT),
     )
 
 
@@ -184,6 +200,7 @@ def capabilities(refresh=False):
         online=True,
         location="Local runner",
         max_starts=LIMIT,
+        profiles=auto_profiles.public(),
         repairs=REPAIRS,
         minutes=30,
     )
@@ -192,8 +209,20 @@ def capabilities(refresh=False):
 def validate_start(data, *, local=False):
     require(
         set(data)
-        <= {"action", "key", "mode", "source", "target", "language", "settings", "export", "local"}
+        <= {
+            "action",
+            "key",
+            "mode",
+            "source",
+            "target",
+            "language",
+            "settings",
+            "export",
+            "local",
+            "profile",
+        }
     )
+    require(data.get("profile", "typed-library") in auto_profiles.PROFILES, "unsupported_profile")
     mode = data.get("mode", "migrate")
     require(mode in ("compare", "inspect", "migrate"))
     require(re.fullmatch("[a-zA-Z0-9_-]{16,96}", data["key"]))
@@ -266,6 +295,8 @@ class Jobs:
 
             resolved = resolve(data.get("settings", {}))
         now = int(time.time())
+        profile = auto_profiles.PROFILES[data.get("profile", "typed-library")]
+        seconds = profile["seconds"]
         intent = {
             "schema": "job-intent/v1",
             "source": data["source"],
@@ -275,11 +306,13 @@ class Jobs:
             "local": bool(roots),
             "export": data.get("export", False),
             "settings": resolved,
-            "expires": now + SECONDS,
-            "limit": LIMIT,
+            "expires": now + seconds,
+            "limit": profile["limit"],
             "runner": os.getenv("BISIM_REPO_ISOLATION", "runsc"),
             "disclosure": "public" if mode == "migrate" else "none",
         }
+        if "profile" in data:
+            intent["profile"] = data["profile"]
         job = {
             "schema": "automatic-job/v1",
             "id": key,
@@ -288,7 +321,7 @@ class Jobs:
             "mode": mode,
             "language": lang,
             "started": now,
-            "expires": now + SECONDS,
+            "expires": now + seconds,
             "starts": 0,
             "author_starts": 0,
             "interventions": 0,
@@ -444,6 +477,12 @@ class Jobs:
             )
             event(job, job["reason"], "cancelled")
         else:
+            if action == "resume" and data.get("acknowledge") is True:
+                # The owner accepts an uncertain dispatch as spent: it stays counted and
+                # unverified, and the acknowledgement is a recorded intervention.
+                for attempt in job["attempts"]:
+                    if attempt["outcome"] == "dispatched" and not unsent(attempt):
+                        attempt.update(outcome="uncertain", acknowledged=int(time.time()))
             require(
                 public(job)["repairable" if action == "repair" else "resumable"], "cannot_resume"
             )
@@ -464,8 +503,23 @@ class Jobs:
             from .auto_flow import release
 
             for attempt in job["attempts"]:
+                if attempt["outcome"] == "dispatched" and unsent(attempt):
+                    # Durable evidence proves the client never started: no provider call.
+                    attempt.update(outcome="reserved", reconciled="unsent")
                 if attempt["outcome"] == "reserved":
                     release(job, attempt)
+            if action == "resume" and "profile" in data:
+                # Rebinding the detected profile changes the budget: a new grant.
+                profile = data["profile"]
+                require(
+                    profile == job.get("detected_profile") and profile in auto_profiles.PROFILES,
+                    "profile_changed",
+                )
+                limits = auto_profiles.PROFILES[profile]
+                job["intent"].update(profile=profile, limit=limits["limit"])
+                job["expires"] = job["intent"]["expires"] = int(time.time()) + limits["seconds"]
+                job["grants"].append(digest(job["intent"]))
+                job["step"] = "prepare"
             if action == "resume" and "settings" in data:
                 # Refreshed selections are a material change: a new grant, never a silent swap.
                 from .auto_agents import resolve
@@ -520,6 +574,12 @@ class Jobs:
             from .auto_agents import AgentError
 
             safe = "The runner could not complete this operation. Check the worker installation."
+            # Runner-local diagnostics in the job's private folder. Never sent or reported.
+            import traceback
+
+            log_path = self.store.folder(job["id"]) / "worker-errors.log"
+            with suppress(OSError), log_path.open("a") as log:
+                log.write("".join(traceback.format_exception(exc))[-8192:] + "\n")
             if isinstance(exc, AgentError):
                 safe = str(exc)
             elif isinstance(exc, (Denied, intake._Refusal)) and re.fullmatch(

@@ -15,10 +15,19 @@ from . import inventory, repo_codex, repo_intake
 from .workload_env import clean_env
 
 LIMIT = 2**21
-DENY = repo_codex.PRIVATE.pattern + (
+# Application code routinely assigns session tokens and form passwords. Only literal
+# values (quoted, or long bare strings) count as disclosed credentials here.
+_ASSIGNED = r"\s*[:=]\s*\S+)"
+_LITERAL = r"""\s*[:=]\s*(?:["'][^"'\s]{8,}["']|[A-Za-z0-9+/_-]{20,}(?![\w(.\[])))"""
+assert _ASSIGNED in repo_codex.PRIVATE.pattern
+DENY = repo_codex.PRIVATE.pattern.replace(_ASSIGNED, _LITERAL) + (
     r"|(?:https?|ftp)://[^\s/]+@|(?:AKIA|ASIA)[A-Z0-9]{16}"
-    r"|(?:authorization|cookie|bearer)\s*[:= ]\s*[A-Za-z0-9+/._-]{8,}"
+    # Header-style secrets only as literals: never ordinary code such as `cookie = r.headers`.
+    r"|\b(?:authorization|cookie|bearer)\s*[:= ]\s*(?:[\w-]+=)?"
+    r"(?:[\"'][^\"'\s]{8,}[\"']|[A-Za-z0-9+/._-]{20,}(?![\w(\[]))"
 )
+# Roles that write the candidate project. All other roles submit findings.
+WRITERS = ("author", "scaffold", "repair")
 UNAVAILABLE = "Connect a local isolated Docker worker with a pinned Python image."
 # Run the setup under an identity different from the shell. Writable roots are
 # siblings of read-only data, never ancestors. The agent cannot rename a root.
@@ -43,7 +52,12 @@ files = {}
 size = 0
 def fail(_):
     raise ValueError
+# Runtime artifacts are never deliverables: local databases, caches, logs, VCS hints.
+CACHES = {'__pycache__', '.pytest_cache', '.ruff_cache', '.mypy_cache'}
+ARTIFACTS = ('.db', '.sqlite', '.sqlite3', '-journal', '-wal', '-shm', '.pyc', '.log')
 for directory, dirs, names in os.walk(root, onerror=fail):
+    dirs[:] = [d for d in dirs if d not in CACHES]
+    names = [n for n in names if not n.endswith(ARTIFACTS) and n != '.gitignore']
     for name in dirs + names:
         path = Path(directory, name)
         info = path.lstat()
@@ -148,12 +162,67 @@ def _markers():
     ]
 
 
-def _validate(files):
-    denied = "Remove sensitive, oversized or unsafe files from the approved material."
+NOTES = (".md", ".txt")
+
+
+def _note_refusal(name, line):
+    """Runner-local diagnostic for the owner: the refused line, never reported or sent."""
+    folder = Path(os.getenv("BISIM_AGENT_STATE") or Path.home() / ".bisim" / "agent-attempts")
+    with suppress(OSError):
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / "last-refusal.txt"
+        target.write_text(f"{name}: {line[:300]}\n", encoding="utf8")
+        os.chmod(target, 0o600)
+
+
+def _withholdable(name):
+    return name.casefold().endswith(NOTES) or name.startswith("tests/")
+
+
+def _value(match):
+    """The literal a credential-like match carries (the whole match when unassigned)."""
+    text = match.group(0)
+    return re.split(r"[:=]", text, maxsplit=1)[-1].strip().strip("\"'") or text
+
+
+def _discloses(text, known):
+    """Line of the first new credential-like value, or 0. Values already present verbatim
+    in the screened inbound view disclose nothing new."""
+    for m in re.finditer(DENY, text):
+        if _value(m) not in known:
+            # Body line (line 0 is the name) and a content-free kind for diagnostics.
+            found = m.group(0)
+            kind = (
+                "email"
+                if "@" in found and "=" not in found
+                else "home path"
+                if re.match(r"(?i)[a-z]:|/", found)
+                else "key block"
+                if found.startswith("-----")
+                else "assignment"
+                if re.search(r"[:=]", found)
+                else "token prefix"
+            )
+            return text.count("\n", 0, m.start()), kind
+    return 0, None
+
+
+def _passes(name, body, known=""):
+    try:
+        _validate({name: body}, known)
+    except AgentError:
+        return False
+    return True
+
+
+def _validate(files, known=""):
+    base = denied = "Remove sensitive, oversized or unsafe files from the approved material."
     check(isinstance(files, dict) and 0 < len(files) <= 512, denied)
     seen = set()
     total = 0
     for name, body in files.items():
+        # Name the refused file (characters restricted, never its content).
+        denied = base + " (" + re.sub(r"[^\w./-]", "_", str(name))[:80] + ")"
         try:
             repo_intake.safe_path(name)
         except ValueError:
@@ -168,10 +237,13 @@ def _validate(files):
         seen.add(name.casefold())
         text = name + "\n" + body
         total += len(text.encode())
+        line, kind = _discloses(text, known)
+        if kind:
+            _note_refusal(name, text.splitlines()[line])
+        check(not kind, denied.removesuffix(")") + f" line {line}: {kind})")
         check(
             total <= LIMIT
             and "\0" not in text
-            and not re.search(DENY, text)
             and not any(marker in text.casefold() for marker in _markers()),
             denied,
         )
@@ -209,7 +281,7 @@ def entry(role, output):
     task = (
         "Write a standalone installable implementation with tests and usage notes. "
         "Preserve existing files. Do not rely on a source checkout or memorize example answers."
-        if role == "author"
+        if output == "work/project"
         else "Identify likely omissions independently before inspecting candidate files. "
         "Write probes.json as a JSON array of objects with args (an array of one typed "
         "argument and optional options object). Optional gaps.json is a JSON array of "
@@ -242,12 +314,23 @@ def collect(docker, container, output, view, inputs):
         output,
     )
     files = {k: v for k, v in json.loads(data).items() if not INSTRUCTIONS.search(k)}
-    _validate(files)
     previous = {
         name.removeprefix(output + "/"): value
         for name, value in inputs.items()
         if name.startswith(output + "/")
     }
+    # Notes and the author's own tests are not evidence (the controller's journeys are): one
+    # that fails the screen never leaves the sandbox and its approved version stays.
+    # Application code and data still refuse the whole output.
+    # ponytail: withheld files are not reported; add a public list if reviewers need it.
+    known = "\n".join(v for k, v in inputs.items() if not k.startswith(output + "/"))
+    notes = [n for n in files if _withholdable(n) and not _passes(n, files[n], known)]
+    for name in notes:
+        if name in previous:
+            files[name] = previous[name]
+        else:
+            del files[name]
+    _validate(files, known)
     check(previous.keys() <= files.keys(), "Deletion requires explicit approval.")
     if output == "work/findings":
         check("probes.json" in files, "The agent did not submit review probes.")
@@ -270,7 +353,7 @@ def collect(docker, container, output, view, inputs):
 
 @contextmanager
 def workspace(role, view, directory, timeout):
-    output = "work/project" if role == "author" else "work/findings"
+    output = "work/project" if role in WRITERS else "work/findings"
     inputs = projection(view)
     prompt = entry(role, output)
     inputs.update({"AGENTS.md": prompt, "CLAUDE.md": prompt})

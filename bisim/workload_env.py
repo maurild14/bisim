@@ -54,6 +54,9 @@ def clean_env(extra=None, *, docker_config=True):
     home.mkdir(exist_ok=True)
     empty = root / "empty"
     empty.write_text("", encoding="utf8")
+    # npm refuses one file loaded as both user and global configuration.
+    npmrc = root / "npmrc-global"
+    npmrc.write_text("", encoding="utf8")
     null = os.devnull
     env.update(
         HOME=str(home),
@@ -65,7 +68,7 @@ def clean_env(extra=None, *, docker_config=True):
         GIT_CONFIG_NOSYSTEM="1",
         GIT_TERMINAL_PROMPT="0",
         NPM_CONFIG_USERCONFIG=str(empty),
-        NPM_CONFIG_GLOBALCONFIG=str(empty),
+        NPM_CONFIG_GLOBALCONFIG=str(npmrc),
         PIP_CONFIG_FILE=str(empty),
         PYTHONDONTWRITEBYTECODE="1",
     )

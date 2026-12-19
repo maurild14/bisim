@@ -50,7 +50,12 @@ async function layout(page) {
 }
 async function fixture(
   page,
-  { hosted = false, offline = false, loseAck = false } = {},
+  {
+    hosted = false,
+    offline = false,
+    loseAck = false,
+    profile = undefined,
+  } = {},
 ) {
   const base = hosted
     ? hostedDir
@@ -120,6 +125,7 @@ async function fixture(
                   components: 2,
                   omitted: 1,
                   languages: ["javascript"],
+                  ...(profile ? { profile } : {}),
                 },
               },
             });
@@ -148,6 +154,15 @@ async function fixture(
           return route.fulfill({ json: catalog });
         case "stop":
           Object.assign(job, { state: "cancelled", revision: 4 });
+          break;
+        case "resume":
+          Object.assign(job, {
+            state: "running",
+            resumable: false,
+            detected_profile: undefined,
+            profile: body.profile ?? job.profile,
+            revision: job.revision + 1,
+          });
           break;
         case "pair":
           waitingForHeartbeat = true;
@@ -189,7 +204,9 @@ test("Losing a start acknowledgement preserves the request identity through relo
   await page.reload();
   await button(page, "Migrate").click();
   await expect(button(page, "Stop")).toBeVisible();
-  const requests = calls.filter((c) => c.action === "start" && c.mode !== "inspect");
+  const requests = calls.filter(
+    (c) => c.action === "start" && c.mode !== "inspect",
+  );
   expect(requests).toHaveLength(2);
   expect(requests[0]).toEqual(requests[1]);
 });
@@ -237,12 +254,40 @@ test("Public lookup waits for a stable URL, drops stale answers and can be disab
   const field = page.getByLabel("Source GitHub URL");
   await field.fill("https://github.com/synthetic/draft");
   await field.fill(source);
-  await expect(page.getByRole("status").filter({ hasText: "2 components" })).toBeVisible();
+  await expect(
+    page.getByRole("status").filter({ hasText: "2 components" }),
+  ).toBeVisible();
   expect(lookups().map((c) => c.source)).toEqual([source]);
   await page.getByRole("checkbox", { name: /Inspect public URLs/ }).click();
   await field.fill("https://github.com/synthetic/other");
   await page.waitForTimeout(900);
   expect(lookups()).toHaveLength(1);
+});
+
+test("Start binds the inspected profile and a pause resumes with the detected one", async ({
+  page,
+}) => {
+  const { calls, job } = await fixture(page, { profile: "web-app" });
+  await fill(page);
+  await expect(
+    page.getByRole("status").filter({ hasText: "Web-app profile" }),
+  ).toBeVisible();
+  await button(page, "Migrate").click();
+  await expect(heading(page, "Capturing reference")).toBeVisible();
+  expect(
+    calls.filter((c) => c.action === "start" && c.mode !== "inspect"),
+  ).toEqual([expect.objectContaining({ source, profile: "web-app" })]);
+  Object.assign(job, {
+    state: "blocked",
+    revision: 3,
+    resumable: true,
+    detected_profile: "web-app",
+    reason: "A different profile and budget apply. Review them and resume.",
+  });
+  await button(page, "Use Web-app profile").click();
+  expect(calls.filter((c) => c.action === "resume")).toEqual([
+    expect.objectContaining({ id: job.id, revision: 3, profile: "web-app" }),
+  ]);
 });
 
 test("Start from two fields, retain focus on refresh, recover and download verified scope", async ({
@@ -254,7 +299,9 @@ test("Start from two fields, retain focus on refresh, recover and download verif
   await button(page, "Migrate").focus();
   await page.keyboard.press("Enter");
   await expect(heading(page, "Capturing reference")).toBeVisible();
-  expect(calls.filter((c) => c.action === "start" && c.mode !== "inspect")).toEqual([
+  expect(
+    calls.filter((c) => c.action === "start" && c.mode !== "inspect"),
+  ).toEqual([
     expect.objectContaining({
       source,
       language: "python",
@@ -290,7 +337,9 @@ test("Start from two fields, retain focus on refresh, recover and download verif
   await button(page, "Download verified scope").click();
   expect((await download).suggestedFilename()).toBe("bisim-verified.zip");
   expect(calls.at(-1)).toEqual({ action: "download", id: job.id, revision: 4 });
-  expect(calls.filter((c) => c.action === "start" && c.mode !== "inspect")).toHaveLength(1);
+  expect(
+    calls.filter((c) => c.action === "start" && c.mode !== "inspect"),
+  ).toHaveLength(1);
 });
 test("Role pins reset effort, reject a stale choice and submit the refreshed revision", async ({
   page,
@@ -364,7 +413,9 @@ test("Compare uses folder handles without a provider and displays the first disc
     page.getByText("Check the return type.", { exact: true }),
   ).toBeVisible();
   await expect(button(page, "Repair with AI")).toHaveCount(0);
-  expect(calls.find((c) => c.action === "start" && c.mode !== "inspect")).toMatchObject({
+  expect(
+    calls.find((c) => c.action === "start" && c.mode !== "inspect"),
+  ).toMatchObject({
     mode: "compare",
     local: true,
     source: "private-handle",
@@ -402,7 +453,9 @@ test("Hosted sign-in, pairing, application zoom and draft recovery", async ({
   await layout(page);
   await button(page, "Migrate").click();
   await expect(heading(page, "Capturing reference")).toBeVisible();
-  expect(calls.filter((c) => c.action === "start" && c.mode !== "inspect")).toHaveLength(1);
+  expect(
+    calls.filter((c) => c.action === "start" && c.mode !== "inspect"),
+  ).toHaveLength(1);
   await button(page, "New workspace").click();
   await page.getByText("Pair a runner").click();
   await button(page, "Disconnect runners").click();

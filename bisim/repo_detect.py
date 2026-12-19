@@ -91,7 +91,8 @@ SIGNALS = {
 STORE_SIGNALS = {
     "sqlite": r"\bsqlite3?\b|better-sqlite3|rusqlite",
     "postgres": r"\bpostgres(?:ql)?\b|psycopg|pgx/|lib/pq",
-    "mysql": r"\bmysql\w*",
+    # "mySqliteDB" names an SQLite module, not a MySQL store.
+    "mysql": r"\bmysql(?!ite)\w*",
     "mongodb": r"\bmongo(?:db|ose)\b",
 }
 HTTP = re.compile(
