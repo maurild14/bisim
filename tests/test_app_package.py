@@ -12,6 +12,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -87,6 +88,15 @@ class BuildTest(unittest.TestCase):
         cls.s = shared_bundle()
         cls.data = cls.s["bundle"].read_bytes()
         cls.files = ap.read_bundle(cls.data)
+
+    def test_dependencies_resolve_without_top_level_metadata(self):
+        sources = {"app.py": b"import flask\n"}
+        expected = ap.resolve_requirements(sources)
+        self.assertTrue(expected[0].startswith("flask=="))
+        with patch("importlib.metadata.packages_distributions", return_value={}):
+            self.assertEqual(ap.resolve_requirements(sources), expected)
+            with self.assertRaisesRegex(ap.PackageError, "unresolved_dependency"):
+                ap.resolve_requirements({"app.py": b"import not_installed_anywhere\n"})
 
     def test_layout_holds_every_delivered_part(self):
         for name in (

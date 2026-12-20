@@ -190,7 +190,12 @@ def resolve_requirements(sources: dict[str, bytes]) -> list[str]:
     owners = metadata.packages_distributions()
     pins = set()
     for module in sorted(_imports(sources)):
-        dists = owners.get(module)
+        # Python 3.10 knows only packages that ship top_level.txt. Look at the files for the rest.
+        dists = owners.get(module) or [
+            d.metadata["Name"]
+            for d in metadata.distributions()
+            if any(f.parts[0] in (module, module + ".py") for f in d.files or ())
+        ]
         if not dists:
             raise PackageError("unresolved_dependency", module)
         name = dists[0]
