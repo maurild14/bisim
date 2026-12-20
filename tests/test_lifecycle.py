@@ -88,6 +88,23 @@ class LifecycleTests(unittest.TestCase):
             with self.assertRaises(RegistryError):
                 self.reg.history(key)
 
+    def test_proposal_retention_does_not_follow_a_later_verification(self):
+        with patch("time.time", return_value=1000) as clock:
+            with self.reg.migration() as (task, *_):
+                task.update(id="test", content="private-synthetic")
+            clock.return_value += DAY
+            with self.reg.migration("test") as (_, _, _, enqueue, _):
+                key = enqueue(self.plan)["id"]
+            self.reg.claim(key)
+            self.reg.finish(key, {"evidence": True}, 0)
+            clock.return_value += 6 * DAY
+            with self.assertRaises(RegistryError), self.reg.migration("test"):
+                pass
+            self.assertNotIn(b"private-synthetic", self.reg.path.read_bytes())
+            self.assertEqual(self.reg.get(key)["result"], {"evidence": True})
+            clock.return_value += DAY
+            self.assertIsNone(self.reg.get(key)["result"])
+
     def test_waiting_agent_jobs_renew_while_worker_remains_responsive(self):
         with patch("time.time", return_value=1000) as clock:
             self.reg.poll_worker("one", "grant", "token")

@@ -4,24 +4,27 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "bisim-verifier"
-version = "0.2.0"
-description = "Compare checkout behavior across two store revisions"
+version = "0.7.0"
+description = "Inspect migration projects, compare trusted examples and verify checkout revisions"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"
 license-files = ["LICENSE"]
 
 [project.optional-dependencies]
+repo = ["pydantic==2.14.4", "PyYAML==6.0.3"]
+readers = [
+  "psycopg[binary]==3.3.10",
+  "PyMySQL[rsa]==1.2.4",
+  "pymongo==4.20.3; python_version >= '3.11'",
+]
+shared = ["cryptography==51.0.1"]
+pilot = ["flask==3.1.3"]
 agents = [
   "mcp-types==2.3.0",
   "pydantic==2.14.4",
   "tomli==2.5.0; python_version < '3.11'",
 ]
-
-[project.urls]
-Repository = "https://github.com/maurild14/bisim"
-Issues = "https://github.com/maurild14/bisim/issues"
-Documentation = "https://github.com/maurild14/bisim/tree/main/docs"
 
 [project.scripts]
 bisim = "bisim.cli:main"
@@ -30,8 +33,8 @@ bisim = "bisim.cli:main"
 packages = ["bisim"]
 
 [tool.setuptools.package-data]
-bisim = ["web/index.html", "web/styles.css", "web/viewer.js", "web/notices.txt"]
+bisim = ["web/index.html", "web/styles.css", "web/viewer.js", "web/notices.txt", "adapters_data/*.py", "adapters_data/*.cjs", "adapters_data/*.json", "harness_data/*.cjs", "schemas/*.json"]
 
 [tool.ruff]
 line-length = 100
-include = ["bisim/**/*.py", "scripts/**/*.py", "tests/**/*.py"]
+include = ["bisim/**/*.py", "scripts/**/*.py", "tests/**/*.py", "api/**/*.py"]

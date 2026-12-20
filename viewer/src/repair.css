@@ -1,0 +1,216 @@
+.modal.repair {
+  max-height: calc(100% - 36px);
+}
+.repair .scope {
+  text-align: left;
+  margin: 0 0 22px;
+}
+.repair .tab-list {
+  background: transparent;
+  padding: 0;
+  height: 40px;
+  border-radius: 0;
+  gap: 20px;
+  margin-bottom: 14px;
+}
+.repair .tab-list button {
+  border-radius: 0;
+  padding: 0 2px;
+  height: 40px;
+  color: var(--dim);
+}
+.repair .tab-list [data-state="active"] {
+  color: white;
+  background: transparent;
+}
+.repair .selection {
+  top: auto;
+  height: 2px;
+}
+.scope > div,
+.scope > label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--dim);
+  min-height: 46px;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.scope > div code {
+  color: white;
+}
+.file-choice {
+  margin: 0;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  height: 38px;
+  position: relative;
+}
+.repair .task {
+  text-align: left;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin: 22px 0;
+  user-select: all;
+}
+.scope .file-choice svg {
+  position: absolute;
+  right: 0;
+  top: 11px;
+  pointer-events: none;
+}
+.scope select {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  color: white;
+  padding: 0 22px 0 0;
+  height: 38px;
+  max-width: 100%;
+  font:
+    13px GeistMono,
+    monospace;
+  cursor: pointer;
+}
+.scope option {
+  background: var(--fill);
+}
+.scope details {
+  margin-top: 12px;
+  padding: 6px 0 0;
+}
+.scope summary {
+  list-style: none;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+.scope summary:hover {
+  color: white;
+}
+.scope details[open] summary svg {
+  transform: rotate(180deg);
+}
+.repair pre {
+  color: #ddd;
+  font:
+    13px/20px GeistMono,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 35dvh;
+  overflow: auto;
+}
+.repair fieldset > .hint {
+  text-wrap: balance;
+}
+.repair .full {
+  margin-top: 12px;
+}
+.repair > p {
+  text-wrap: balance;
+}
+.repair .live {
+  margin: 8px 0;
+  font-size: 21px;
+  line-height: 26px;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+}
+.repair .live svg {
+  color: #70adff;
+}
+.repair .live + .hint {
+  margin-top: 4px;
+}
+.repair .target {
+  display: block;
+  margin: 24px 0;
+}
+.patch {
+  background: transparent;
+  border: 1px solid var(--line);
+  text-align: left;
+  margin: 20px 0 8px;
+  border-radius: 12px;
+}
+.patch div {
+  padding: 10px 14px;
+  border-radius: 11px 11px 0 0;
+}
+.patch div code:first-child {
+  color: white;
+}
+.patch pre {
+  margin: 0;
+  max-height: 26dvh;
+  padding: 8px 0;
+}
+.patch span {
+  display: block;
+  padding: 0 14px;
+}
+.patch .added {
+  color: #c2ddff;
+  background: #102748;
+}
+.patch .removed {
+  color: #ffd1d1;
+  background: #361c20;
+}
+.checks {
+  text-align: left;
+}
+.checks .spread {
+  padding: 4px 0;
+  min-height: 48px;
+}
+.checks .spread + .spread {
+  border-top: 1px solid var(--line);
+}
+.checks .button {
+  padding: 0 6px;
+}
+.checks .button svg {
+  color: var(--dim);
+}
+.checks p {
+  margin-bottom: 6px;
+}
+.repair .actions {
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+@media (max-height: 780px) {
+  .modal.repair.wide {
+    padding-block: 24px;
+  }
+  .repair.wide > p:first-of-type {
+    margin-bottom: 14px;
+  }
+  .repair .checks .spread {
+    min-height: 40px;
+    padding-block: 0;
+  }
+}
+@media (max-width: 420px) {
+  .repair.wide .tab-list button {
+    padding: 0 2px;
+    font-size: 13px;
+  }
+  .repair .tab-list {
+    max-width: 100%;
+  }
+  .checks .spread {
+    font-size: 13px;
+  }
+  .checks .button {
+    gap: 4px;
+    padding: 0;
+  }
+}

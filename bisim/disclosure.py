@@ -8,7 +8,7 @@ import math
 import re
 
 from .comparison import valid_trace
-from .project import CONTRACT, STEPS
+from .project import CONTRACT, FLASK_STORE, STEPS
 from .source import ConfigurationError, Snapshot
 
 BLOCKED = "Evidence withheld. Check the privacy filter and repeat with clean data."
@@ -16,6 +16,8 @@ _FIELDS = frozenset(
     [
         "id",
         "run_id",
+        "repair",
+        "migration",
         "state",
         "stage",
         "parent_id",
@@ -189,17 +191,24 @@ def _plan(plan):
             "flows",
             "steps",
             "folder",
+            "candidate_folder",
         }
     )
     _require(
-        plan["mode"] in ("compare", "capture")
+        plan["mode"] in ("compare", "capture", "repair", "migration")
         and plan["contract"] == CONTRACT
         and plan["steps"] == STEPS
     )
     _matches(_VERSION, plan["engine"])
     _require(plan["flows"] and all(f in ("wholesale", "retail") for f in plan["flows"]))
     runtime = plan["runtime"]
-    _require(set(runtime) == {"image", "node", "chromium", "network", "privileged", "reader"})
+    base = {"image", "node", "chromium", "network", "privileged", "reader"}
+    _require(set(runtime) in (base, base | {"python", "flask"}))
+    if "python" in runtime:
+        for field in ("python", "flask"):
+            _matches(_VERSION, runtime[field])
+    if "candidate_folder" in plan:
+        _require(plan["candidate_folder"] == FLASK_STORE and plan["candidate"]["router"] == "flask")
     _require(
         runtime["network"] == "loopback"
         and runtime["privileged"] is False
@@ -215,15 +224,19 @@ def _plan(plan):
         source = plan[side]
         _matches(r"(?:[a-f0-9]{40}|(?:worktree:)?[a-f0-9]{64})", source["revision"])
         _matches("[a-f0-9]{64}", source["sha256"])
-        _require(source["router"] in ("app", "pages"))
+        _require(source["router"] in ("app", "pages", "flask"))
+        if source["router"] == "flask":
+            _require("flask" in runtime)
         template = Snapshot(source["revision"], source["router"], source["sha256"], b"")
         _require(source == template.descriptor(source["reader"] is not None))
-    return {k: v for k, v in plan.items() if k != "folder"}
+    return {k: v for k, v in plan.items() if k not in ("folder", "candidate_folder")}
 
 
 def public_summary(row: dict) -> dict:
     """Only release bounded queue metadata, even for historical records."""
     summary = {k: row[k] for k in ("id", "state", "stage", "created_at", "exit_code")}
+    if row["plan"].get("mode") in ("repair", "migration"):
+        summary[row["plan"]["mode"]] = True
     check_payload(summary)
     return summary
 
@@ -233,6 +246,8 @@ def public_report(row: dict) -> dict:
         report = {k: v for k, v in row.items() if k != "plan"}
         check_payload(report)
         report["plan"] = _plan(row["plan"])
+        if report["plan"]["mode"] == "repair":
+            report["repair"] = True
         return report
     except (KeyError, TypeError, ValueError, AttributeError, RecursionError):
         raise ConfigurationError(BLOCKED) from None

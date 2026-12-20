@@ -1,10 +1,17 @@
-import { type Run, title, money, sides } from "./model";
+import {
+  type Run,
+  title,
+  money,
+  sides,
+  repairLabel,
+  migrationLabel,
+} from "./model";
 
 declare const __FONT_LICENSES__: string;
 
 // Use text nodes exclusively. The exported document has no controls, script,
 // connection to the local session, raw page HTML, or network dependencies.
-function documentFor(run: Run, command: string) {
+function documentFor(run: Run, command: string | null) {
   const doc = document.implementation.createHTMLDocument(
     "Bisim · Checkout report",
   );
@@ -41,8 +48,11 @@ function documentFor(run: Run, command: string) {
     parent.append(el);
     return el;
   }
+  if (run.repair) line("strong", repairLabel);
+  if (run.plan.mode === "migration") line("strong", migrationLabel);
   line("h1", "Bisim · " + title(run.result?.verdict ?? run.state));
   line("p", run.id + " · " + title(run.stage));
+  if (run.repair && run.parent_id) line("p", "Original run · " + run.parent_id);
   line(
     "code",
     run.plan.engine + " · " + run.plan.contract + " · No exceptions",
@@ -55,6 +65,8 @@ function documentFor(run: Run, command: string) {
         title(s) +
           " · " +
           source.revision +
+          " · " +
+          title(source.router) +
           " · " +
           (source.reader ?? "No reader"),
       );
@@ -119,8 +131,10 @@ function documentFor(run: Run, command: string) {
       );
     }
   }
-  line("h2", "Reproduce");
-  line("code", command);
+  if (command) {
+    line("h2", "Reproduce");
+    line("code", command);
+  }
   const details = line("details", "");
   line("summary", "Sanitized record", details);
   line("code", JSON.stringify(run), details);
@@ -129,7 +143,11 @@ function documentFor(run: Run, command: string) {
   line("pre", __FONT_LICENSES__, licenses).style.whiteSpace = "pre-wrap";
   return "<!doctype html>" + doc.documentElement.outerHTML;
 }
-export function save(run: Run, format: "json" | "html", command: string) {
+export function save(
+  run: Run,
+  format: "json" | "html",
+  command: string | null,
+) {
   const content =
     format === "json"
       ? JSON.stringify({ schema_version: 1, ...run }, null, 2)

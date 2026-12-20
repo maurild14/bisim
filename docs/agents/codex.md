@@ -12,12 +12,22 @@
 
 ## P1 · Bisim requests a patch
 
-The coordinator starts Codex through an authorized automation interface during [supervised repair](repair.md). In an interactive session, the user retains control of their identity in the client. For automation, use an [authorized Codex identity](https://developers.openai.com/codex/auth/) and narrowly scoped service credentials. Never copy a personal session.
+From a trusted project with `bisim` on the search path, run `bisim view --session codex`. Open [supervised repair](repair.md), review the file and failure, and choose **Start Codex session**. The [launcher](../../bisim/session.py) opens a new interactive terminal in the project and supplies the task as the initial prompt.
 
-| Interface | When to use it | What to retain |
-| --- | --- | --- |
-| [Codex SDK](https://developers.openai.com/codex/sdk/) | Preferred way to start a thread in the candidate copy, send the task, and resume by thread ID. | The link between the attempt, provider, revision, and thread. |
-| [Non-interactive mode](https://developers.openai.com/codex/noninteractive/) | Short tasks in an isolated process. Read one JSON event per line. | Confirmation that the process finished and the patch for independent verification. |
-| [App Server](https://developers.openai.com/codex/app-server/) | Clients that need conversation, interactive approvals, or interruption. Use local transport and validate the installed version’s schema. | Conversation state, approval decisions, and the reason the thread closed. |
+Install the official Codex CLI outside the project. The launcher checks [`codex login status`](https://developers.openai.com/codex/cli/reference/) for an existing ChatGPT login. It suppresses the status output and selects the built-in OpenAI provider for this session. API-key logins and unrecognized status responses block automatic launch. Manage your account directly in Codex.
 
-If the event stream ends without confirmation, mark the attempt as interrupted, retain the thread ID and state, and check for a partial patch. Reopening the report must preserve the evidence. If the thread no longer exists, offer to create another on the recorded revision and obtain fresh authorization.
+The launcher asks the installed Codex app server for `model/list` and uses the signed-in account's default model and recognized reasoning effort. This lookup starts no conversation and includes no repair task. If the lookup fails or returns no usable default, the launcher leaves the terminal closed. This avoids inheriting a custom model that the ChatGPT account cannot run.
+
+The new session requests a read-only sandbox and on-request approvals. With the agents extra installed, the launcher supplies a temporary [stdio server](mcp.md#repair-tools) using [Codex configuration overrides](https://developers.openai.com/codex/mcp/). Codex calls `read_repair` for the approved source and normalized failure, then `submit_repair` with one complete replacement. Neither tool runs a shell command or edits the checkout. Review the client's trust prompts, instructions, enabled tools and account limits before use. Other files it reads can reach the provider.
+
+Look for **Bisim – Codex repair** when [Windows Terminal](https://learn.microsoft.com/en-us/windows/terminal/command-line-arguments) is available. The launcher keeps the title fixed and uses TOML literal strings so a second round of argument parsing preserves paths. A plain console is used when the terminal alias is unavailable or the command contains a separator or a double quote. No project or global configuration is saved.
+
+If Codex asks to review hooks, the checkout demo works with **Continue without trusting**. Unapproved plugins can still display warnings. A successful `submit_repair` receipt means Bisim has the suggestion. Return to the viewer to see the test results and review the diff.
+
+Automatic launch also supports a Linux desktop with GNOME Terminal, Konsole or xterm. **Use existing chat** and installations without the agents extra use the [proposal commands](repair.md#client-handoff). These require the client to have shell access and the installed verifier on its search path. If shell commands are unavailable, choose a new session with the agents extra. Keep the viewer open during verification. Stopping the attempt closes the proposal in Bisim. Stop the interactive client separately.
+
+The [client tests](../../tests/test_repair_providers.py) use an isolated Codex profile with a scripted loopback response. The [launcher tests](../../tests/test_session.py) simulate account checks and terminal creation. Neither uses a personal account. See the [native test environment](../../CONTRIBUTING.md#test-native-clients).
+
+```sh
+BISIM_CLIENT_E2E=1 python -m unittest discover -s tests -p test_repair_providers.py -k codex -v
+```

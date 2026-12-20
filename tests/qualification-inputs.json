@@ -1,0 +1,11 @@
+{
+  "schema": "qualification-inputs/v1",
+  "repositories": [
+    {"id":"jq","github":"jqlang/jq","commit":"0ae0618cff9e563f53e8f8da7e8a0faddd82e2bf"},
+    {"id":"gojq","github":"itchyny/gojq","commit":"d12562d5df5ce08fad7b6389861dd3fd9d50d5db"},
+    {"id":"httpbin","github":"postmanlabs/httpbin","commit":"d6828c353b94f8a8408b1963c6c568fb4709f3f7"},
+    {"id":"go_httpbin","github":"mccutchen/go-httpbin","commit":"8b1bc1433750404fefd2a419cda3720d3088701b"},
+    {"id":"linkding","github":"sissbruecker/linkding","commit":"33a9c58f57225a81d820ebd47bae653264fcbc59"},
+    {"id":"pretty_bytes","github":"sindresorhus/pretty-bytes-cli","commit":"d14fb2b09027d211975bba9111f3e182466f5f2c"}
+  ]
+}

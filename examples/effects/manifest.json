@@ -1,0 +1,9 @@
+{
+  "name": "effects-shop",
+  "description": "Synthetic shop for checking payment, email, stock, object and queue effects against a loopback simulator.",
+  "entry": "shop.py",
+  "port_env": "PORT",
+  "env": ["BISIM_EFFECTS_BASE_URL", "BISIM_EFFECTS_API_KEY", "BISIM_EFFECTS_WEBHOOK_SECRET", "BISIM_EFFECTS_DB"],
+  "faults": ["double_decrement", "email_early", "lost_on_restart"],
+  "routes": ["POST /checkout", "POST /webhooks/payment", "GET /orders/<id>", "GET /stock/<sku>"]
+}

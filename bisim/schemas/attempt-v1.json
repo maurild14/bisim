@@ -1,0 +1,123 @@
+{
+  "additionalProperties": false,
+  "properties": {
+    "base": {
+      "anyOf": [
+        {
+          "maxLength": 65536,
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Base"
+    },
+    "candidate": {
+      "anyOf": [
+        {
+          "maxLength": 65536,
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Candidate"
+    },
+    "client": {
+      "enum": [
+        "cli",
+        "codex",
+        "claude",
+        "mcp"
+      ],
+      "title": "Client",
+      "type": "string"
+    },
+    "deadline": {
+      "title": "Deadline",
+      "type": "integer"
+    },
+    "id": {
+      "maxLength": 65536,
+      "title": "Id",
+      "type": "string"
+    },
+    "parent": {
+      "anyOf": [
+        {
+          "maxLength": 65536,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Parent"
+    },
+    "paths": {
+      "items": {
+        "maxLength": 65536,
+        "type": "string"
+      },
+      "title": "Paths",
+      "type": "array"
+    },
+    "receipt": {
+      "anyOf": [
+        {
+          "maxLength": 65536,
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Receipt"
+    },
+    "schema": {
+      "const": "attempt/v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "scope": {
+      "maxLength": 65536,
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Scope",
+      "type": "string"
+    },
+    "state": {
+      "enum": [
+        "authorized",
+        "submitted",
+        "rejected"
+      ],
+      "title": "State",
+      "type": "string"
+    },
+    "workspace": {
+      "maxLength": 65536,
+      "title": "Workspace",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "id",
+    "workspace",
+    "state",
+    "scope",
+    "base",
+    "client",
+    "parent",
+    "deadline"
+  ],
+  "title": "Attempt",
+  "type": "object"
+}

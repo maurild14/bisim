@@ -7,11 +7,19 @@ import { Home } from "./home";
 import { Result } from "./report";
 import { HistoryPanel } from "./history";
 import { example, type Run } from "./model";
-import { api, go, Offline, type History } from "./api";
+import { api, go, hosted, Offline, type History } from "./api";
+import { Hosted } from "./hosted";
 import { Button, IconButton } from "./ui";
 import { Agents } from "./agents";
 import { Project } from "./project";
+import { Rehearsal } from "./rehearsal";
+import { Discovery } from "./discovery";
+import { DataRehearsal } from "./data";
+import { Application } from "./application";
+import { Transfer } from "./transfer";
+import { Migration } from "./migration";
 import { ProgressView } from "./progress";
+import { Repository } from "./repository";
 
 type Reading = { run: Run; events: { sequence: number; stage: string }[] };
 function RunPage({
@@ -95,6 +103,7 @@ function Unavailable({ error }: { error: string }) {
 function App() {
   const { animate, control } = useBackgroundMotion();
   const [route, setRoute] = useState(location.hash.slice(1));
+  const [repositorySession] = useState(() => route.split("/")[0] === "repo");
   const [index, save] = useState<History>();
   const [agent, connect] = useState(false);
   const [search, show] = useState(false);
@@ -127,17 +136,28 @@ function App() {
     return () => window.removeEventListener("hashchange", routeChanged);
   }, []);
   useEffect(() => {
-    if (route === "home" || route === "example" || route === "report/example")
+    if (
+      hosted ||
+      route.split("/")[0] === "repo" ||
+      route === "record" ||
+      route === "home" ||
+      route === "example" ||
+      route === "report/example"
+    )
       return;
     let current = true;
     api<History>("history").then(
       (info) => {
         if (!current) return;
         save(info);
-        if (!route)
+        if (!route) {
+          const latest = info.runs.find((run) => !run.repair);
           location.replace(
-            "#" + (info.runs.length ? "run/" + info.runs[0].id : "home"),
+            latest
+              ? (latest.migration ? "#migration/" : "#run/") + latest.id
+              : "#home",
           );
+        }
       },
       (e) => {
         if (current) fail(e.message);
@@ -147,6 +167,23 @@ function App() {
       current = false;
     };
   }, [route]);
+  if (hosted)
+    return (
+      <>
+        <Contours animate={animate} />
+        {control}
+        <Hosted route={route} />
+      </>
+    );
+  if (route.split("/")[0] === "repo")
+    return (
+      <>
+        <Contours animate={animate} />
+        {control}
+        <Repository key={route} route={route} />
+      </>
+    );
+  if (route === "record") return <Rehearsal readOnly />;
   if (route === "home")
     return (
       <>
@@ -162,7 +199,10 @@ function App() {
     return (
       <>
         <header>
-          <button className="brand" onClick={() => go("home")}>
+          <button
+            className="brand"
+            onClick={() => go(repositorySession ? "repo/new" : "home")}
+          >
             <Mark />
             Bisim
           </button>
@@ -198,10 +238,23 @@ function App() {
           </IconButton>
         </nav>
       </header>
-      {view === "run" || view === "report" ? (
+      {view === "rehearsal" ? (
+        <Rehearsal />
+      ) : view === "discovery" ? (
+        <Discovery />
+      ) : view === "data" ? (
+        <DataRehearsal />
+      ) : view === "application" ? (
+        <Application />
+      ) : view === "transfer" ? (
+        <Transfer />
+      ) : view === "migration" ? (
+        <Migration key={id} link={id} project={index.project} />
+      ) : view === "run" || view === "report" ? (
         <RunPage key={id} id={id} flow={flow} report={view === "report"} />
       ) : (
         <Project
+          project={index.project}
           pins={index.pins}
           pinned={(pins) => save({ ...index, pins })}
         />

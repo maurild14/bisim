@@ -1,0 +1,11 @@
+{
+  "installCommand": "npm ci --prefix viewer --ignore-scripts --no-audit --no-fund",
+  "buildCommand": "npm run build:hosted --prefix viewer",
+  "outputDirectory": "viewer/dist",
+  "functions": { "api/auto.py": { "maxDuration": 45 } },
+  "headers": [{"source":"/(.*)","headers":[
+    {"key":"X-Content-Type-Options","value":"nosniff"},
+    {"key":"Content-Security-Policy","value":"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"},
+    {"key":"Referrer-Policy","value":"no-referrer"}
+  ]}]
+}

@@ -42,11 +42,10 @@ def _content(payload, *, failed=False):
     )
 
 
-class Protocol:
+class Stdio:
     """Legacy clients initialize once. Modern calls carry their own metadata."""
 
-    def __init__(self, access: Access):
-        self.access = access
+    def __init__(self):
         self.version = None
         self.ready = False
 
@@ -65,7 +64,7 @@ class Protocol:
         if isinstance(task, str) and len(task) > 128:
             return _error(None, -32600, "Invalid request ID")
         try:
-            self.access.check()
+            self.check()
             meta = params.get("_meta", {})
             if not isinstance(meta, dict):
                 return _error(task, -32602, "Invalid metadata")
@@ -123,18 +122,37 @@ class Protocol:
                 {"supportedVersions": list(VERSIONS), "capabilities": {"tools": {}}}
             )
         if method == "tools/list":
-            return wire.ListToolsResult.model_validate({"tools": inventory(self.access)})
+            return wire.ListToolsResult.model_validate({"tools": self.inventory()})
         if method != "tools/call":
             return None
         call = wire.CallToolRequest.model_validate({"method": method, "params": params}).params
-        if call.name not in TOOLS or set(params) - {"_meta", "arguments", "name"}:
+        if set(params) - {"_meta", "arguments", "name"}:
             raise ValueError
         try:
-            payload = invoke(self.access, call.name, call.arguments or {})
-            self.access.check()
-            return _content(payload)
+            return _content(self.invoke(call.name, call.arguments or {}))
         except (ConfigurationError, RegistryError) as exc:
             return _content({"error": str(exc)}, failed=True)
+
+
+class Protocol(Stdio):
+    """The long-lived comparison grant never gains repair operations."""
+
+    def __init__(self, access: Access):
+        super().__init__()
+        self.access = access
+
+    def check(self):
+        self.access.check()
+
+    def inventory(self):
+        return inventory(self.access)
+
+    def invoke(self, name, arguments):
+        if name not in TOOLS:
+            raise ValueError
+        payload = invoke(self.access, name, arguments)
+        self.check()
+        return payload
 
 
 def _unique(items):
@@ -148,7 +166,7 @@ def _invalid(value):
     raise ValueError
 
 
-def serve(protocol: Protocol, source, sink):
+def serve(protocol: Stdio, source, sink):
     """Drain oversized frames and never include parser diagnostics or raw inputs."""
     while line := source.readline(MAX_REQUEST + 1):
         if len(line) > MAX_REQUEST:

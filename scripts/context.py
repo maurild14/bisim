@@ -72,13 +72,17 @@ def check_docs() -> None:
             "scripts/*",
             "tests/*",
             "tests/clients/package*.json",
+            "tests/rewrite-images/*/Dockerfile",
             "bisim/*.py",
+            "bisim/schemas/*.json",
             "runtime/*",
             "viewer/*",
             "viewer/src/*",
             "viewer/tests/*",
             "examples/*",
             "examples/store/**/*.js",
+            "examples/python-store/checkout.py",
+            "examples/python-store/templates/checkout.html",
         )
         for path in ROOT.glob(pattern)
         if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(ROOT)

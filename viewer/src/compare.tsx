@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight, CircleCheck } from "lucide-react";
 import { Button, IconButton, More, Selector } from "./ui";
+import { go } from "./api";
 import {
   firstStep,
   labels,
   money,
   names,
+  repairLabel,
+  shortRevision,
   sides,
   steps,
   title,
@@ -111,12 +114,18 @@ export function Compare({
         {title(item.verdict ?? "pending_review")}
       </div>
       <h1>{title(item.flow)} checkout</h1>
+      {run.repair && <p className="notice">{repairLabel}</p>}
+      {run.plan.mode === "migration" && (
+        <Button variant="muted" onClick={() => go("migration/" + run.id)}>
+          Migration review <ChevronRight />
+        </Button>
+      )}
       <div className="pair desktop">
         {sides.map((s, i) => (
           <section key={s}>
             <h2>
               {names[i]}
-              <code>{run.plan[s]?.revision.slice(0, 8) ?? "—"}</code>
+              <code>{shortRevision(run.plan[s])}</code>
             </h2>
             <Screen data={item.evidence[s]} step={step} />
           </section>

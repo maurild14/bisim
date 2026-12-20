@@ -1,7 +1,8 @@
 import { build } from "esbuild";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 
-const outdir = "../bisim/web";
+const hosted = process.argv.includes("--hosted");
+const outdir = hosted ? "dist" : "../bisim/web";
 await mkdir(outdir, { recursive: true });
 const fontNotices = await Promise.all(
   ["geist", "geist-mono"].map((font) =>
@@ -16,6 +17,7 @@ const { metafile } = await build({
   minify: true,
   define: {
     "process.env.NODE_ENV": '"production"',
+    __HOSTED__: JSON.stringify(hosted),
     __FONT_LICENSES__: JSON.stringify(fontNotices.join("\n")),
   },
   loader: { ".woff2": "dataurl" },

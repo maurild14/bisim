@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Review a wholesale or retail order for Field Paper Supply.">
+  <title>Checkout | Field Paper Supply</title>
+  <style>
+    [hidden] { display: none !important; }
+    body { margin: 0; color: #173d33; background: #f3f2eb; font: 1rem/1.5 system-ui, sans-serif; }
+    main { max-width: 26rem; margin: 8vh auto; padding: clamp(1rem, 5vw, 3rem); background: white; }
+    header { display: flex; align-items: center; gap: .65rem; font-weight: 650; }
+    header span { width: 1.2rem; height: 1.5rem; background: #173d33; box-shadow: inset .22rem 0 #daac57; }
+    h1 { font: 500 clamp(2rem, 8vw, 2.8rem)/1.1 Georgia, serif; letter-spacing: -.04em; }
+    dl { margin: 2rem 0; font-variant-numeric: tabular-nums; }
+    dl div, footer, [role="group"] { display: flex; gap: .75rem; flex-wrap: wrap; }
+    dl div { justify-content: space-between; margin-top: .6rem; }
+    dd { margin: 0; }
+    .total { border-top: 1px dashed #96aca4; margin-top: 1.5rem; padding-top: 1rem; font-size: 1.5rem; font-weight: 650; }
+    button { flex: 1; padding: .75rem 1rem; font: inherit; font-weight: 600; border-radius: .45rem;
+      color: inherit; background: white; border: 1px solid #688179; cursor: pointer; }
+    button[aria-pressed="true"] { background: #e1eee5; box-shadow: inset 0 0 0 2px; }
+    button:focus-visible { outline: 3px solid #255bbe; outline-offset: 3px; }
+    button:disabled { cursor: default; opacity: .6; }
+    .primary { width: 100%; color: white; background: #173d33; border-color: #173d33; }
+    .primary:hover:enabled { background: #26594c; }
+  </style>
+</head>
+<body>
+  <main>
+    <header><span aria-hidden="true"></span>Field Paper Supply</header>
+    <h1 aria-live="polite">Checkout</h1>
+    <div role="group" aria-label="Customer type">
+      {% for tier in quotes %}
+      <button aria-pressed="false" value="{{ tier }}">{{ tier }}</button>
+      {% endfor %}
+    </div>
+    <p id="customer" hidden></p>
+    <section aria-label="Order summary">
+      <dl>
+        <div><dt>Pocket notebooks · box of 24</dt><dd>{{ quotes.Retail.subtotal | dollars }}</dd></div>
+        <div id="discount" hidden><dt>Wholesale discount (10%)</dt><dd>−{{ quotes.Wholesale.discount | dollars }}</dd></div>
+        <div class="total"><dt>Total</dt><dd data-testid="total">{{ quotes.Retail.total | dollars }}</dd></div>
+      </dl>
+    </section>
+    <button id="review" class="primary" disabled>Review order</button>
+    <footer hidden>
+      <button id="back">Back</button>
+      <button id="place" class="primary">Place order</button>
+    </footer>
+    <p role="alert" hidden>We couldn’t confirm this order. Check its status before retrying.</p>
+  </main>
+  <script>
+    const totals = { {% for tier, quote in quotes.items() %}
+      {{ tier | tojson }}: {{ quote.total | dollars | tojson }},
+    {% endfor %} };
+    const get = selector => document.querySelector(selector);
+    const choices = get('[role="group"]');
+    const review = get("#review");
+    const back = get("#back");
+    const place = get("#place");
+    let tier;
+
+    for (const button of choices.children) {
+      button.onclick = () => {
+        tier = button.value;
+        for (const option of choices.children) option.setAttribute("aria-pressed", option === button);
+        get("#customer").textContent = tier + " customer";
+        get("#discount").hidden = tier !== "Wholesale";
+        get('[data-testid="total"]').textContent = totals[tier];
+        review.disabled = false;
+      };
+    }
+    function show(step) {
+      get("h1").textContent = step;
+      choices.hidden = review.hidden = step !== "Checkout";
+      get("#customer").hidden = step === "Checkout";
+      get("footer").hidden = step !== "Review order";
+    }
+    review.onclick = () => show("Review order");
+    back.onclick = () => show("Checkout");
+    place.onclick = async () => {
+      back.disabled = place.disabled = true;
+      place.textContent = "Saving…";
+      try {
+        const response = await fetch("/api/orders", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({tier}),
+        });
+        if (response.status !== 201) throw new Error();
+        show("Order confirmed");
+      } catch {
+        get("footer").hidden = true;
+        get('[role="alert"]').hidden = false;
+      }
+    };
+  </script>
+</body>
+</html>

@@ -140,7 +140,15 @@ def _queue(access, registry, inputs, prior=None):
             if getattr(inputs, side) not in (None, access.profile[side]):
                 raise ConfigurationError("Revision outside the approved project profile.")
     sources = resolve(access.root, access.profile)
-    plan = make_plan(sources, access.profile["folder"], "compare", flows, [], Sandbox().diagnose())
+    plan = make_plan(
+        sources,
+        access.profile["folder"],
+        "compare",
+        flows,
+        [],
+        Sandbox().diagnose(),
+        candidate_folder=access.profile.get("candidate_folder"),
+    )
     if prior and prior["plan"] != plan:
         raise ConfigurationError("Plan changed. Request a fresh comparison.")
     access.check(write=True)

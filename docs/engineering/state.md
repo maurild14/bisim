@@ -14,6 +14,24 @@ The [project settings](../../bisim/project.py) use an absolute `BISIM_STATE_HOME
 - `bisim purge ID --confirm` removes a terminal result early. A purged or expired result cannot certify a pass. The same request key still returns that terminal record until metadata expires. Use a new key for a new request. Records created before this policy retain their original manual purge behavior. Exports, copies, filesystem snapshots, and backups require separate deletion. SQLite secure deletion does not promise forensic erasure on every storage device.
 - The local operator can inspect `Registry.history(run_id)` for fixed actor roles, engine versions, outcomes, destinations, and timestamps. The audit trail records registration, retries, state transitions, and instrumented evidence access. Audit entries expire after thirty days at the latest. No free-form request keys, prompts, evidence, paths, or credentials belong in this table.
 
+## Migration decisions
+
+The [library handoff](../agents/application.md) keeps its own bounded task history in `applications`. Its seven-day deadline starts at authorization. Preview, grant, read, submission, verification and review events use a separate thirty-day `application_audit` table. The first repair on an older checkout comparison now sets an independent seven-day proposal limit. Stored attempts predating this change use their original creation time. This leaves the parent's retention policy intact.
+
+The private `migrations` table links an approved [flow plan](../agents/migration.md) to at most one `mode=migration` run. A transaction reserves the run and its proposed contents together. Retrying the same submission reuses the check. Competing changes cannot overwrite it. The state advances from ready through checking and review to accepted or rejected. Discarding a ready plan also closes it.
+
+Reopen **Plan migration** for a pending decision. From history, open **Migration review** on an older case or report. A cancelled or interrupted run needs rejection and a new authorization. A rejected proposal loses its source and diff. Each plan expires seven days after creation, even if verification happened later. Purging or expiring the linked evidence also deletes the decision and proposal. Downloaded patches remain with the operator. [Shared queues](shared.md) have their own access, lease and deletion rules.
+
+The local project, discovery and data review directories remove seven-day-old evidence files and challenge seeds on the next access to that namespace. Adapter registrations remain separate. Transfer audit entries record destination and outcome for thirty days. An older entry keeps `unknown` for fields that were never captured.
+
+## Repair attempts
+
+The private `repairs` table stores a JSON history per parent run and failing flow. The [controller](../../bisim/repair.py) updates attempt state, authorization, fingerprint, proposed contents, diff and linked check IDs transactionally with audit events. An active attempt expires after twenty seconds without a heartbeat on the next access, or at the shared fifteen-minute deadline. Reopening the viewer preserves the attempt count. Stopping an attempt revokes the task while leaving the user's terminal open.
+
+Discard clears the proposed contents and diff. Purging or expiring parent evidence removes its repair history. Client-side conversations and downloaded patches have separate retention. Review those copies independently. Normal report exports omit proposals and the authorization record.
+
+Each verification creates an independent child run with `mode=repair`. The original failure must pass before the required suite starts. Temporary reports carry a repair marker and cannot be repeated from the working copy. A child can outlive its parent, but its result describes only the temporary candidate. Run a new comparison after applying a patch to verify the files on disk.
+
 ## Agent runs and worker leases
 
 Every [client grant](../security.md#agent-access) owns a private run history. The terminal operator retains access to all local runs for the project. A client sees at most its ten latest records through `list_runs`. It can still request an older run by ID within its authorized scope. Cross-client lookups and repeats of another grant's runs fail.

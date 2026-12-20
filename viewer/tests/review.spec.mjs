@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readFile } from "node:fs/promises";
+import { example } from "../src/model.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const button = (page, name) => page.getByRole("button", { name, exact: true });
@@ -367,6 +368,7 @@ test("live checkout, interrupted connection, linked rerun and cancellation", asy
   expect(report.includes(original)).toBe(true);
   expect(report.includes("POST")).toBe(true);
   expect(report.includes("folder")).toBe(false);
+  expect(report).toContain("--target same-store");
   await button(page, "Run again").click();
   await button(page, "Cancel run").click({ timeout: 30000 });
   await expect(page.getByRole("heading", { name: "Run report" })).toBeVisible({
@@ -383,4 +385,125 @@ test("live checkout, interrupted connection, linked rerun and cancellation", asy
   await expect(
     page.getByRole("heading", { name: "Wholesale checkout" }),
   ).toBeVisible();
+});
+
+test("switching folders keeps the current comparison intact even after cancelling the picker", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const requests = [];
+  await page.route("**/api/folder", (route) => {
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({ json: { opened: requests.length > 1 } });
+  });
+  await button(page, "Open project").click();
+  const choose = button(page, "Choose folder");
+  await expect(choose).toBeVisible();
+  await page.getByLabel("Candidate revision").fill("bf82756");
+  await choose.focus();
+  await page.keyboard.press("Enter");
+  await expect(choose).toBeEnabled();
+  await expect(page.getByLabel("Candidate revision")).toHaveValue("bf82756");
+  await fits(page);
+  await choose.click();
+  await expect(page.getByRole("status")).toContainText(
+    "Project opened in a new tab",
+  );
+  await expect(page.getByLabel("Candidate revision")).toHaveValue("bf82756");
+  expect(requests).toEqual([{}, {}]);
+});
+
+test("a temporary patch pass never replaces the parent on reopen or reproduces from disk", async ({
+  page,
+}) => {
+  const parent = { ...example, id: "a".repeat(32) };
+  const failed = structuredClone(parent);
+  failed.id = "b".repeat(32);
+  failed.parent_id = parent.id;
+  failed.repair = true;
+  failed.plan.candidate.revision = "worktree:" + "e".repeat(64);
+  const verified = structuredClone(failed);
+  verified.id = "c".repeat(32);
+  verified.exit_code = 0;
+  const item = verified.result.cases[0];
+  for (const result of [verified.result, item])
+    Object.assign(result, {
+      verdict: "pass",
+      reason: "match",
+      first_difference: null,
+    });
+  item.evidence.candidate = item.evidence.reference;
+  const runs = [verified, failed, parent];
+  await page.route("**/api/history", (route) =>
+    route.fulfill({
+      json: {
+        pins: null,
+        runs: runs.map((r) => ({
+          id: r.id,
+          repair: r.repair,
+          state: r.state,
+          flows: r.plan.flows,
+          created_at: r.created_at,
+          verdict: r.result.verdict,
+          exit_code: r.exit_code,
+        })),
+      },
+    }),
+  );
+  await page.route(/\/api\/(read|export)$/, (route) => {
+    const { id } = route.request().postDataJSON();
+    return route.fulfill({
+      json: { run: runs.find((r) => r.id === id), events: [] },
+    });
+  });
+  await page.goto(new URL(url).origin + "/");
+  await expect(page).toHaveURL(new URL(url).origin + "/#run/" + parent.id);
+  await expect(page.locator(".mismatch")).toHaveText("$100.00");
+  await button(page, "More options").click();
+  await expect(page.getByRole("menuitem", { name: "Run again" })).toBeVisible();
+  await expect(
+    page.getByRole("menuitem", { name: "Supervised repair" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await button(page, "Run history").click();
+  await page.getByRole("combobox").fill("repair");
+  const checks = page.getByRole("option").filter({ hasText: "Repair check" });
+  await expect(checks).toHaveCount(2);
+  await checks.filter({ hasText: "Regression" }).click();
+  const label = "Repair check · Temporary candidate copy";
+  await expect(page.getByText(label)).toBeVisible();
+  await button(page, "More options").click();
+  await expect(page.getByRole("menuitem", { name: "Run again" })).toHaveCount(
+    0,
+  );
+  await expect(
+    page.getByRole("menuitem", { name: "Supervised repair" }),
+  ).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await page.goto(new URL(url).origin + "/#report/" + verified.id);
+  await expect(page.getByText(label)).toBeVisible();
+  await expect(page.getByText("Reproduce")).toHaveCount(0);
+  await expect(button(page, "Run again")).toHaveCount(0);
+  await page.getByText("Verification details").click();
+  await expect(button(page, "Parent aaaaaaaa")).toBeVisible();
+  await expect(page.locator("main")).not.toContainText("--worktree");
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    button(page, "Export report").click(),
+  ]);
+  const html = await readFile(await file.path(), "utf8");
+  expect(html).toContain(label);
+  expect(html).toContain("Original run · " + parent.id);
+  expect(html).not.toContain("--worktree");
+  const [record] = await Promise.all([
+    page.waitForEvent("download"),
+    menu(page, "Export JSON"),
+  ]);
+  expect(JSON.parse(await readFile(await record.path(), "utf8")).repair).toBe(
+    true,
+  );
+  await button(page, "Parent aaaaaaaa").click();
+  await expect(button(page, "Run again")).toBeVisible();
 });

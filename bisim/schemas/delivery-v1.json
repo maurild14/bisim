@@ -1,0 +1,734 @@
+{
+  "$defs": {
+    "Action": {
+      "additionalProperties": false,
+      "properties": {
+        "argv": {
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "title": "Argv",
+          "type": "array"
+        },
+        "node": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Node",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "argv"
+      ],
+      "title": "Action",
+      "type": "object"
+    },
+    "Coverage": {
+      "additionalProperties": false,
+      "properties": {
+        "complete": {
+          "title": "Complete",
+          "type": "boolean"
+        },
+        "component_operations": {
+          "patternProperties": {
+            "^[a-z][a-z0-9_.-]{0,63}$": {
+              "items": {
+                "maxLength": 65536,
+                "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Component Operations",
+          "type": "object"
+        },
+        "components": {
+          "patternProperties": {
+            "^[a-z][a-z0-9_.-]{0,63}$": {
+              "enum": [
+                "migrate",
+                "retain",
+                "replace",
+                "retire",
+                "blocked"
+              ],
+              "type": "string"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Components",
+          "type": "object"
+        },
+        "exclusions": {
+          "additionalProperties": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Exclusions",
+          "type": "object"
+        },
+        "gaps": {
+          "items": {
+            "additionalProperties": {
+              "$ref": "#/$defs/JsonValue"
+            },
+            "propertyNames": {
+              "maxLength": 65536
+            },
+            "type": "object"
+          },
+          "title": "Gaps",
+          "type": "array"
+        },
+        "inventory_gaps": {
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "title": "Inventory Gaps",
+          "type": "array"
+        },
+        "retirement_reasons": {
+          "patternProperties": {
+            "^[a-z][a-z0-9_.-]{0,63}$": {
+              "maxLength": 65536,
+              "type": "string"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Retirement Reasons",
+          "type": "object"
+        },
+        "selected": {
+          "items": {
+            "maxLength": 65536,
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "type": "string"
+          },
+          "title": "Selected",
+          "type": "array"
+        },
+        "unverified": {
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "title": "Unverified",
+          "type": "array"
+        }
+      },
+      "required": [
+        "complete",
+        "gaps",
+        "selected",
+        "unverified",
+        "inventory_gaps",
+        "exclusions",
+        "components",
+        "component_operations",
+        "retirement_reasons"
+      ],
+      "title": "Coverage",
+      "type": "object"
+    },
+    "Environment": {
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "default": [],
+          "items": {
+            "items": {
+              "maxLength": 65536,
+              "type": "string"
+            },
+            "maxItems": 128,
+            "type": "array"
+          },
+          "maxItems": 16,
+          "title": "Build",
+          "type": "array"
+        },
+        "env": {
+          "additionalProperties": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "default": {},
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Env",
+          "type": "object"
+        },
+        "graph": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Graph"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "image": {
+          "maxLength": 65536,
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Image",
+          "type": "string"
+        },
+        "invoke": {
+          "default": [],
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "title": "Invoke",
+          "type": "array"
+        },
+        "locks": {
+          "additionalProperties": {
+            "maxLength": 65536,
+            "pattern": "^[a-f0-9]{64}$",
+            "type": "string"
+          },
+          "default": {},
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Locks",
+          "type": "object"
+        },
+        "port": {
+          "anyOf": [
+            {
+              "maximum": 65535,
+              "minimum": 1024,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Port"
+        },
+        "readers": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Reader"
+          },
+          "maxItems": 4,
+          "title": "Readers",
+          "type": "array"
+        },
+        "ready": {
+          "default": "",
+          "maxLength": 65536,
+          "title": "Ready",
+          "type": "string"
+        },
+        "root": {
+          "default": ".",
+          "maxLength": 65536,
+          "title": "Root",
+          "type": "string"
+        },
+        "seed": {
+          "default": [],
+          "items": {
+            "items": {
+              "maxLength": 65536,
+              "type": "string"
+            },
+            "maxItems": 128,
+            "type": "array"
+          },
+          "maxItems": 16,
+          "title": "Seed",
+          "type": "array"
+        },
+        "start": {
+          "default": [],
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "title": "Start",
+          "type": "array"
+        }
+      },
+      "required": [
+        "image"
+      ],
+      "title": "Environment",
+      "type": "object"
+    },
+    "Graph": {
+      "additionalProperties": false,
+      "properties": {
+        "deadline_ms": {
+          "default": 30000,
+          "maximum": 120000,
+          "minimum": 100,
+          "title": "Deadline Ms",
+          "type": "integer"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/Node"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "title": "Nodes",
+          "type": "array"
+        },
+        "probe": {
+          "$ref": "#/$defs/Probe"
+        },
+        "reset": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "maxItems": 16,
+          "title": "Reset",
+          "type": "array"
+        },
+        "schema": {
+          "const": "service-graph/v1",
+          "default": "service-graph/v1",
+          "title": "Schema",
+          "type": "string"
+        },
+        "seed": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Action"
+          },
+          "maxItems": 16,
+          "title": "Seed",
+          "type": "array"
+        }
+      },
+      "required": [
+        "nodes",
+        "probe"
+      ],
+      "title": "Graph",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "Lookup": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "maxProperties": 64,
+          "minProperties": 1,
+          "patternProperties": {
+            "^[a-z][a-z0-9_.-]{0,63}$": {
+              "maxLength": 65536,
+              "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+              "type": "string"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Columns",
+          "type": "object"
+        },
+        "local": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Local",
+          "type": "string"
+        },
+        "remote": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Remote",
+          "type": "string"
+        },
+        "table": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Table",
+          "type": "string"
+        }
+      },
+      "required": [
+        "table",
+        "local",
+        "remote",
+        "columns"
+      ],
+      "title": "Lookup",
+      "type": "object"
+    },
+    "Node": {
+      "additionalProperties": false,
+      "properties": {
+        "depends_on": {
+          "default": [],
+          "items": {
+            "maxLength": 65536,
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Depends On",
+          "type": "array"
+        },
+        "env": {
+          "additionalProperties": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "default": {},
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Env",
+          "type": "object"
+        },
+        "health": {
+          "default": [],
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "title": "Health",
+          "type": "array"
+        },
+        "http": {
+          "default": "",
+          "maxLength": 65536,
+          "pattern": "^(/[A-Za-z0-9._~/-]{0,255})?$",
+          "title": "Http",
+          "type": "string"
+        },
+        "image": {
+          "maxLength": 65536,
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "title": "Image",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Name",
+          "type": "string"
+        },
+        "port": {
+          "maximum": 65535,
+          "minimum": 1024,
+          "title": "Port",
+          "type": "integer"
+        },
+        "start": {
+          "default": [],
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "title": "Start",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "image",
+        "port"
+      ],
+      "title": "Node",
+      "type": "object"
+    },
+    "Probe": {
+      "additionalProperties": false,
+      "properties": {
+        "argv": {
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "title": "Argv",
+          "type": "array"
+        },
+        "expect": {
+          "default": "",
+          "maxLength": 4096,
+          "title": "Expect",
+          "type": "string"
+        },
+        "node": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Node",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node",
+        "argv"
+      ],
+      "title": "Probe",
+      "type": "object"
+    },
+    "Reader": {
+      "additionalProperties": false,
+      "properties": {
+        "booleans": {
+          "items": {
+            "maxLength": 65536,
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 64,
+          "title": "Booleans",
+          "type": "array"
+        },
+        "columns": {
+          "items": {
+            "maxLength": 65536,
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "title": "Columns",
+          "type": "array"
+        },
+        "file": {
+          "default": "",
+          "maxLength": 65536,
+          "title": "File",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "identity": {
+          "items": {
+            "maxLength": 65536,
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Identity",
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "sqlite",
+            "postgres"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "lookup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Lookup"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "order": {
+          "items": {
+            "maxLength": 65536,
+            "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "title": "Order",
+          "type": "array"
+        },
+        "table": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Table",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "table",
+        "columns",
+        "order"
+      ],
+      "title": "Reader",
+      "type": "object"
+    },
+    "Runtime": {
+      "additionalProperties": false,
+      "properties": {
+        "isolation": {
+          "enum": [
+            "runsc",
+            "desktop"
+          ],
+          "title": "Isolation",
+          "type": "string"
+        },
+        "observer": {
+          "anyOf": [
+            {
+              "maxLength": 65536,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Observer"
+        },
+        "platform": {
+          "const": "linux",
+          "title": "Platform",
+          "type": "string"
+        },
+        "profile": {
+          "$ref": "#/$defs/Environment"
+        },
+        "release": {
+          "maxLength": 65536,
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Release",
+          "type": "string"
+        },
+        "reset": {
+          "const": "fresh",
+          "title": "Reset",
+          "type": "string"
+        },
+        "schema": {
+          "const": "environment/v1",
+          "title": "Schema",
+          "type": "string"
+        }
+      },
+      "required": [
+        "schema",
+        "release",
+        "observer",
+        "profile",
+        "platform",
+        "isolation",
+        "reset"
+      ],
+      "title": "Runtime",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "coverage": {
+      "$ref": "#/$defs/Coverage"
+    },
+    "digest": {
+      "maxLength": 65536,
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Digest",
+      "type": "string"
+    },
+    "distribution": {
+      "const": "review_required",
+      "title": "Distribution",
+      "type": "string"
+    },
+    "environment": {
+      "$ref": "#/$defs/Runtime"
+    },
+    "id": {
+      "maxLength": 65536,
+      "title": "Id",
+      "type": "string"
+    },
+    "next": {
+      "maxLength": 65536,
+      "title": "Next",
+      "type": "string"
+    },
+    "notices": {
+      "items": {
+        "maxLength": 65536,
+        "type": "string"
+      },
+      "title": "Notices",
+      "type": "array"
+    },
+    "run": {
+      "maxLength": 65536,
+      "title": "Run",
+      "type": "string"
+    },
+    "schema": {
+      "const": "delivery/v1",
+      "title": "Schema",
+      "type": "string"
+    },
+    "scope": {
+      "maxLength": 65536,
+      "pattern": "^[a-f0-9]{64}$",
+      "title": "Scope",
+      "type": "string"
+    },
+    "state": {
+      "const": "exported",
+      "title": "State",
+      "type": "string"
+    },
+    "workspace": {
+      "maxLength": 65536,
+      "title": "Workspace",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "id",
+    "workspace",
+    "state",
+    "scope",
+    "digest",
+    "run",
+    "coverage",
+    "next",
+    "environment",
+    "notices",
+    "distribution"
+  ],
+  "title": "Delivery",
+  "type": "object"
+}

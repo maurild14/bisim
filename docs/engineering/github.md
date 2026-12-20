@@ -29,9 +29,9 @@ gh workflow run advisory.yml --ref main -f reference=4968138589ce6ce2147d1168fc5
 
 ## Live verification
 
-The [historical control](https://github.com/maurild14/bisim/actions/runs/48993748813) passed both mandatory flows. The first [draft PR](https://github.com/maurild14/bisim/pull/3) event was blocked by GitHub's public repository policy. The revised workflow uses an unprivileged request and independent default branch verification. No repository protection was relaxed.
+The historical control passed both mandatory flows. The first draft PR event was blocked by GitHub's public repository policy. The revised workflow uses an unprivileged request and independent default branch verification. No repository protection was relaxed.
 
-With `6fb9188` as the trusted base, the draft exercised the lost discount and its fix. Updating the head during comparison [cancelled the run for `54f3c1e`](https://github.com/maurild14/bisim/actions/runs/48994149469). The superseded head received no advisory status. For `4fe4978`, [verification, independent validation and publication succeeded](https://github.com/maurild14/bisim/actions/runs/48994229216). Only this corrected revision received `Bisim / advisory` success. The draft was closed without merging and its temporary branch was removed. This test covers supersession and publication. Required branch enforcement remains pending.
+With `6fb9188` as the trusted base, the draft exercised the lost discount and its fix. Updating the head during comparison cancelled the run for `54f3c1e`. The superseded head received no advisory status. For `4fe4978`, verification, independent validation and publication succeeded. Only this corrected revision received `Bisim / advisory` success. The draft was closed without merging and its temporary branch was removed. This test covers supersession and publication. Required branch enforcement remains pending.
 
 ## Implementation boundaries
 
@@ -77,6 +77,8 @@ Keep the status advisory until the [pilot criteria](../product/acceptance.md), i
 To roll back, use a reviewed revert of the engine and policy on `main`. Launch the historical control and regression again with the restored engine, then refresh outstanding PRs against the new base. Check the new engine revision and fingerprint in the summary. Never reuse the earlier successful report. Suspending the check requires a human decision with a reason and expiration. Record the suspension without reporting a pass.
 
 ## Shared execution in P2
+
+The [local shared checkout](shared.md) implements the queue, runner credentials, authorization, project limits, encrypted storage and expiring report access. It uses a caller-supplied sign-in verifier. Its tests use synthetic identities. Production identity integration and an independent isolation review are outstanding. The GitHub advisory continues to use the original reviewed Next.js fixtures.
 
 Separate the coordinator from the runner pool. Use a queue with expiring leases, transactional storage, and encrypted objects isolated by organization. Limit concurrency and spending per project. Require corporate sign-in, per-resource authorization on every query, a distinct identity for each runner, and short-lived links.
 

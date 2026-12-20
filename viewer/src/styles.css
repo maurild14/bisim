@@ -1,3 +1,10 @@
+@import "./repair.css";
+@import "./migration.css";
+@import "./rehearsal.css";
+@import "./data.css";
+@import "./application.css";
+@import "./repository.css";
+@import "./autonomous.css";
 @font-face {
   font-family: Geist;
   font-weight: 100 900;
@@ -398,6 +405,25 @@ nav {
 }
 .form h1 {
   margin-bottom: 32px;
+}
+.project h1 {
+  margin-bottom: 8px;
+}
+.folder {
+  margin-bottom: 24px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  color: var(--dim);
+}
+.folder span {
+  overflow-wrap: anywhere;
+}
+.folder .button {
+  padding: 0 10px;
+  flex: none;
+  color: white;
 }
 fieldset {
   margin: 0;

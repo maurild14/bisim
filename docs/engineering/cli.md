@@ -16,6 +16,10 @@ The local [CLI](../../bisim/cli.py) works without an AI account or global integr
 
 ## Available commands
 
+Use [`bisim data`](data-evidence.md) to rehearse a relationship mismatch or compare reviewed, frozen synthetic snapshots.
+
+For the migration preview, use [`bisim flow`](discovery.md) for discovery and [`bisim project`](rehearsal.md) for trusted cross-language examples. Both use v2 records.
+
 Set `--project PATH` before the command to select another compatible Git checkout. The default is the current project. Use `--help` on each command for its arguments.
 
 | Operation | Example after `python -m bisim` | Effect |
@@ -29,13 +33,20 @@ Set `--project PATH` before the command to select another compatible Git checkou
 | C4 | `capture --reference 4968138 --import-flow examples/wholesale.json` | Import the exact [checkout/v1 steps](../../examples/wholesale.json) or choose built-in flows with `--flow`. A stable capture returns `pending_review` with a null verdict. |
 | C5 | `compare --reference 4968138 --candidate 1c9ef49 --flow wholesale` | Repeat `--flow` to select additional flows. Omitting the flag selects wholesale and retail. |
 | C5 | `compare --reference 4968138 --worktree` | Include the local store with uncommitted changes. Its fingerprint replaces the candidate commit. Do not combine with `--candidate`. |
+| C5 | `compare --reference 4968138 --candidate 224eceb --target flask` | Resolve the Flask candidate separately. Use the same arguments with `init --write` to pin this pair for the project and future grants. |
+| P2 | `migration PLAN_ID --json` | Read the [approved candidate task](../agents/migration.md). Pipe one UTF-8 replacement with `--submit` to start both checks. The viewer owns approval, rejection and acceptance. |
 | C6 | `list` or `inspect RUN_ID --json` | Retrieve this project's queue or a single record. Use `inspect RUN_ID --export PATH.json` to create a new report outside the project. |
 | C6 | `view` or `view RUN_ID --flow wholesale` | Open the latest run or one case in the default browser. [Build the viewer](../../README.md#open-the-viewer) first. Ctrl+C stops the local server. |
+| R1 | `view --session codex --session claude` | Allow both signed-in clients for this viewer. Use either flag on its own to offer only that client. Each repair still requires explicit authorization. |
+| R2–R3 | `proposal RUN_ID wholesale ATTEMPT_ID --json` | Retrieve the [authorized client task](../agents/repair.md#client-handoff). Add `--submit` and pipe the complete replacement file through standard input to propose a change. |
+| R2–R3 | `proposal RUN_ID wholesale ATTEMPT_ID --mcp` | Internal stdio transport for [two session tools](../agents/mcp.md#repair-tools). Requires the agents extra and an already authorized Codex launch. |
 | C6 | `repeat RUN_ID --candidate 9944233` | Start a linked attempt with the original flows and reader settings. Omit the candidate to repeat the original input. Changed worktree content requires a new plan. |
 | C7 | `cancel RUN_ID` | Request cancellation. Inspect until the worker releases its slot. Repeated requests are safe. |
 | C7 | `purge RUN_ID --confirm` | Remove a terminal result and retain its plan for [safe retries](state.md#safe-retries). |
 
 Without a profile, supply `--reference`. The default candidate is `HEAD`. The store defaults to `examples/store`. The `--store` option selects a relative directory with the same [supported source layout](../../bisim/source.py). Use `--without-reader reference` or `--without-reader candidate` to test incomplete evidence.
+
+The Flask target resolves the candidate in `examples/python-store`. Use `--target same-store` to compare both sides in the reference folder again. An explicit `--store` also selects that folder on both sides unless combined with `--target flask`. A repeat uses the original paths even if the profile changed. A migration check requires a new plan to rerun.
 
 Capture, compare, and repeat accept `--defer` and `--request-id KEY`. Pick a non-sensitive key per intended request. An identical retry returns the registered ID. Changing the plan or parent with the same key is an error. A deferred request starts a separate local worker and returns a receipt.
 

@@ -4,7 +4,7 @@ const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const test = require("node:test");
-const { readOrders } = require("./reader.cjs");
+const { readOrders, readEvidence } = require("./reader.cjs");
 
 function fixture(t, setup) {
   const directory = mkdtempSync(join(tmpdir(), "bisim-reader-"));
@@ -21,6 +21,14 @@ function fixture(t, setup) {
 
 const table = "CREATE TABLE orders (id INTEGER PRIMARY KEY, amount, quantity, currency, sku);";
 const insert = "INSERT INTO orders VALUES (NULL, 9000, 1, 'USD', 'SKU-01');";
+
+test("the checkout broker refuses unknown capabilities and caller paths", () => {
+  for (const reader of ["postgres", "constructor", "sqlite/path", null]) {
+    assert.throws(() => readEvidence(reader, "orders"), /missing_reader/);
+  }
+  assert.throws(() => readEvidence("sqlite", "other"), /missing_reader/);
+  assert.throws(() => readEvidence("sqlite", "orders", "override"), /missing_reader/);
+});
 
 function report(path) {
   // Check the evidence as received by the coordinator over JSON.

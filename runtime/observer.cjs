@@ -1,7 +1,7 @@
 // This process lives outside the store container. Only the network namespace
 // (loopback) and a read-only view of that run's data volume are shared.
 const { createHash } = require("node:crypto");
-const { readOrders } = require("./reader.cjs");
+const { readEvidence } = require("./reader.cjs");
 const { setTimeout: delay } = require("node:timers/promises");
 const { chromium } = require("playwright-core");
 
@@ -26,12 +26,8 @@ async function ready() {
 }
 
 function collectOrders(out, reader) {
-  if (reader !== "sqlite") {
-    out.issue = "missing_reader";
-    return;
-  }
   try {
-    out.orders = readOrders("/data/orders.sqlite");
+    out.orders = readEvidence(reader, "orders");
   } catch (error) {
     out.issue = error.message === "invalid_evidence" ? "invalid_evidence" : "missing_reader";
   }
@@ -44,7 +40,7 @@ function launch() {
   });
 }
 
-async function observe(browser, flow, saveAction, reader, prepare) {
+async function observe(browser, flow, saveAction, reader, prepare, {direct, preview} = {}) {
   const out = {review:null, confirmation:null, orders:null, screenshot:null, issue:null, trace:[]};
   const context = await browser.newContext({
     locale: "en-US", timezoneId: "UTC", serviceWorkers: "block",
@@ -54,9 +50,11 @@ async function observe(browser, flow, saveAction, reader, prepare) {
   try {
     await context.route("**/*", route => {
       const url = new URL(route.request().url());
+      if (preview && route.request().method() !== "GET") return route.abort();
       return url.origin === origin ? route.continue() : route.abort();
     });
     const page = await context.newPage();
+    const inspect = preview?.(page);
     page.setDefaultTimeout(15000);
     await page.clock.setFixedTime(new Date("2026-01-01T12:00:00Z"));
     const click = name => page.getByRole("button", {name, exact: true}).click();
@@ -76,19 +74,27 @@ async function observe(browser, flow, saveAction, reader, prepare) {
     if (prepare) await prepare(page);
     await click(flow === "wholesale" ? "Wholesale" : "Retail");
     record("select_customer", await money());
-    await click("Review order");
-    record("review_initial", await money());
-    await click("Back");
-    record("back", await money());
+    if (inspect) out.route = await inspect();
+    if (!direct) {
+      await click("Review order");
+      record("review_initial", await money());
+      await click("Back");
+      record("back", await money());
+    }
     await click("Review order");
     out.review = await money();
     record("review", out.review);
+    if (preview) {
+      await page.getByRole("button", {name: saveAction, exact: true}).click({trial: true});
+      out.mapped = true;
+      return out;
+    }
     // Both pilot APIs return 201 only after COMMIT. If the confirmation UI
     // breaks, this response still lets us read independently without retrying.
     let committed = false;
     page.on("response", response => {
       if (response.url() !== origin + "/api/orders" || response.request().method() !== "POST") return;
-      if (out.trace.length === 4) {
+      if (out.trace.at(-1).step === "review") {
         record("save", out.review, {
           method: "POST", operation: "create_order", status: response.status(),
         });
@@ -98,7 +104,7 @@ async function observe(browser, flow, saveAction, reader, prepare) {
     await click(saveAction);
     try {
       await page.getByRole("heading", {name: "Order confirmed", exact: true}).waitFor();
-      if (out.trace.length === 4) record("save", out.review);
+      if (out.trace.at(-1).step === "review") record("save", out.review);
       out.confirmation = await money();
       record("confirm", out.confirmation);
     } finally {

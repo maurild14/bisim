@@ -61,6 +61,65 @@ CREATE TABLE IF NOT EXISTS events (
 CREATE TABLE IF NOT EXISTS retention (
     run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS repairs (
+    run_id TEXT REFERENCES runs(id) ON DELETE CASCADE,
+    flow TEXT NOT NULL,
+    attempts TEXT NOT NULL,
+    PRIMARY KEY(run_id, flow)
+);
+CREATE TABLE IF NOT EXISTS repair_retention (
+    run_id TEXT NOT NULL,
+    flow TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    PRIMARY KEY(run_id, flow),
+    FOREIGN KEY(run_id, flow) REFERENCES repairs(run_id, flow) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS repair_age ON repair_retention(created_at);
+CREATE TABLE IF NOT EXISTS applications (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT UNIQUE NOT NULL,
+    created_at REAL NOT NULL,
+    payload TEXT NOT NULL,
+    digest TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS application_age ON applications(created_at);
+CREATE TABLE IF NOT EXISTS application_audit (
+    task TEXT NOT NULL, at REAL NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
+    destination TEXT NOT NULL, outcome TEXT NOT NULL, grant_hash TEXT NOT NULL,
+    inputs TEXT NOT NULL, engine TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS application_events ON application_audit(task, at);
+CREATE INDEX IF NOT EXISTS application_audit_age ON application_audit(at);
+CREATE TABLE IF NOT EXISTS transfers (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT UNIQUE NOT NULL,
+    created_at REAL NOT NULL,
+    payload TEXT NOT NULL,
+    digest TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS transfer_age ON transfers(created_at);
+CREATE TABLE IF NOT EXISTS transfer_audit (
+    task TEXT NOT NULL, at REAL NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL,
+    authorization TEXT NOT NULL, proposal TEXT, engine TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS transfer_audit_age ON transfer_audit(at);
+CREATE TRIGGER IF NOT EXISTS remove_proposals AFTER UPDATE OF state ON runs
+WHEN NEW.state = 'purged'
+BEGIN
+    DELETE FROM repairs WHERE run_id=NEW.id;
+END;
+CREATE TABLE IF NOT EXISTS migrations (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id TEXT UNIQUE NOT NULL,
+    created_at REAL NOT NULL,
+    run_id TEXT UNIQUE REFERENCES runs(id) ON DELETE CASCADE,
+    payload TEXT NOT NULL
+);
+CREATE TRIGGER IF NOT EXISTS remove_migration AFTER UPDATE OF state ON runs
+WHEN NEW.state = 'purged'
+BEGIN
+    DELETE FROM migrations WHERE run_id=NEW.id;
+END;
 CREATE TABLE IF NOT EXISTS runner_leases (
     token TEXT PRIMARY KEY,
     run_id TEXT UNIQUE REFERENCES runs(id) ON DELETE SET NULL,
@@ -144,6 +203,18 @@ def _record(db, now, run_id, actor, action):
 
 
 def _retire(db: sqlite3.Connection, now: float) -> None:
+    db.execute("DELETE FROM transfers WHERE created_at <= ?", (now - EVIDENCE_TTL,))
+    db.execute("DELETE FROM transfer_audit WHERE at <= ?", (now - METADATA_TTL,))
+    db.execute("DELETE FROM applications WHERE created_at <= ?", (now - EVIDENCE_TTL,))
+    db.execute("DELETE FROM application_audit WHERE at <= ?", (now - METADATA_TTL,))
+    # A new proposal can belong to a legacy comparison with no automatic expiry.
+    db.execute(
+        """DELETE FROM repairs WHERE (run_id,flow) IN
+           (SELECT run_id,flow FROM repair_retention WHERE created_at <= ?)""",
+        (now - EVIDENCE_TTL,),
+    )
+    # A later verification cannot renew an older proposal or the reverse.
+    db.execute("DELETE FROM migrations WHERE created_at <= ?", (now - EVIDENCE_TTL,))
     # Legacy records predate the automatic policy and were promised manual
     # retention. Only records registered under the new policy opt in.
     db.execute(
@@ -200,6 +271,21 @@ def _interrupt_abandoned(db, now):
         )
 
 
+def _enqueue(db, now, encoded, actor, key=None, parent_id=None, owner=None):
+    run_id = secrets.token_hex(16)
+    db.execute(
+        """INSERT INTO runs
+           (id, request_hash, parent_id, plan, state, stage, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'queued', 'queued', ?, ?)""",
+        (run_id, key, parent_id, encoded, now, now),
+    )
+    if owner is not None:
+        db.execute("INSERT INTO agent_runs VALUES (?, ?)", (run_id, owner))
+    db.execute("INSERT INTO retention VALUES (?)", (run_id,))
+    _record(db, now, run_id, actor, "queued")
+    return _get(db, run_id)
+
+
 class Registry:
     """Use a private directory created and authorized by the coordinator.
 
@@ -224,7 +310,35 @@ class Registry:
                 raise RegistryError("Restrict registry access to the current user.")
             with closing(sqlite3.connect(self.path)) as db:
                 db.executescript(_SCHEMA)
-        except (sqlite3.Error, OSError):
+                # Backfill pre-policy proposals once, without changing legacy run retention.
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    columns = {row[1] for row in db.execute("PRAGMA table_info(transfer_audit)")}
+                    for column in ("destination", "outcome"):
+                        if column not in columns:
+                            db.execute(
+                                f"ALTER TABLE transfer_audit ADD COLUMN {column} TEXT NOT NULL DEFAULT 'unknown'"
+                            )
+                    for run_id, flow, payload in db.execute(
+                        """SELECT r.run_id,r.flow,r.attempts FROM repairs r
+                           LEFT JOIN repair_retention p USING(run_id,flow)
+                           WHERE p.run_id IS NULL"""
+                    ).fetchall():
+                        entries = json.loads(payload)
+                        created = entries[0].get("created", 0) if entries else 0
+                        db.execute(
+                            "INSERT OR IGNORE INTO repair_retention VALUES(?,?,?)",
+                            (run_id, flow, created),
+                        )
+        except (
+            sqlite3.Error,
+            OSError,
+            ValueError,
+            TypeError,
+            IndexError,
+            KeyError,
+            AttributeError,
+        ):
             raise RegistryError("Cannot open the private registry.") from None
 
     @contextmanager
@@ -287,18 +401,98 @@ class Registry:
                 if owner is not None:
                     self._require_owner(db, parent_id, owner)
                 _get(db, parent_id)
-            run_id = secrets.token_hex(16)
-            db.execute(
-                """INSERT INTO runs
-                   (id, request_hash, parent_id, plan, state, stage, created_at, updated_at)
-                   VALUES (?, ?, ?, ?, 'queued', 'queued', ?, ?)""",
-                (run_id, key, parent_id, encoded, now, now),
-            )
-            if owner is not None:
-                db.execute("INSERT INTO agent_runs VALUES (?, ?)", (run_id, owner))
-            db.execute("INSERT INTO retention VALUES (?)", (run_id,))
-            _record(db, now, run_id, actor, "queued")
-            return _get(db, run_id), True
+            return _enqueue(db, now, encoded, actor, key, parent_id, owner), True
+
+    @contextmanager
+    def migration(self, plan_id=None, *, run_id=None):
+        """Reserve one plan and its verification atomically across local processes.
+
+        Without an ID, read the latest plan for the project. The increasing
+        generation invalidates stale previews even after a plan is purged.
+        """
+        with self._transaction() as (db, now):
+            generation = db.execute(
+                "SELECT coalesce(max(seq), 0) FROM sqlite_sequence WHERE name='migrations'"
+            ).fetchone()[0]
+            if run_id is not None:
+                row = db.execute("SELECT * FROM migrations WHERE run_id=?", (run_id,)).fetchone()
+            elif plan_id is not None:
+                row = db.execute("SELECT * FROM migrations WHERE id=?", (plan_id,)).fetchone()
+            else:
+                row = db.execute(
+                    "SELECT * FROM migrations WHERE sequence=?", (generation,)
+                ).fetchone()
+            if row is None and (plan_id is not None or run_id is not None):
+                raise RegistryError("Migration unavailable or expired in this project.")
+            item = json.loads(row["payload"]) if row else {}
+            linked = _get(db, row["run_id"]) if row and row["run_id"] else None
+
+            def enqueue(plan):
+                nonlocal linked
+                if linked or not row:
+                    raise RegistryError("Expected an approved migration without a run.")
+                linked = _enqueue(db, now, _encode(plan), "viewer")
+                return linked
+
+            def audit(action, actor="viewer"):
+                key = linked["id"] if linked and item["id"] == row["id"] else None
+                _record(db, now, key, actor, action)
+
+            yield item, linked, generation, enqueue, audit
+            if item and (not row or item["id"] != row["id"]):
+                db.execute(
+                    "INSERT INTO migrations(id,created_at,payload) VALUES(?,?,?)",
+                    (item["id"], now, _encode(item)),
+                )
+            elif row and (_encode(item) != row["payload"] or (linked and not row["run_id"])):
+                db.execute(
+                    "UPDATE migrations SET run_id=?, payload=? WHERE id=?",
+                    (linked["id"] if linked else None, _encode(item), row["id"]),
+                )
+
+    @contextmanager
+    def repair_history(self, run_id: str, flow: str):
+        """Serialize authorization, budget reservation and review across viewers.
+
+        Only the local repair controller uses this private record. Keep the
+        bounded proposal payload out of all run reports, exports and MCP.
+        """
+        with self._transaction() as (db, now):
+            row = _get(db, run_id)
+            if row["state"] != "finished" or row["exit_code"] != 1:
+                raise RegistryError("Repair requires a completed regression.")
+            record = db.execute(
+                "SELECT attempts FROM repairs WHERE run_id=? AND flow=?", (run_id, flow)
+            ).fetchone()
+            original = record[0] if record else "[]"
+            attempts = json.loads(original)
+
+            def audit(action, provider, actor="viewer"):
+                target = {
+                    "repair_applied": "worktree",
+                    "repair_conflict": "worktree",
+                    "task_read": provider,
+                    "session_opened": provider,
+                    "launch_failed": provider,
+                }.get(action, "private")
+                outcome = "blocked" if action in ("repair_conflict", "launch_failed") else "allowed"
+                db.execute(
+                    "INSERT INTO audit VALUES (?,?,?,?,?,?,?)",
+                    (run_id, now, actor, action, target, outcome, __version__),
+                )
+
+            yield row, attempts, now, audit, lambda key: _get(db, key)
+            changed = json.dumps(attempts, separators=(",", ":"), allow_nan=False)
+            if changed != original:
+                db.execute(
+                    """INSERT INTO repairs VALUES(?,?,?) ON CONFLICT(run_id,flow)
+                       DO UPDATE SET attempts=excluded.attempts""",
+                    (run_id, flow, changed),
+                )
+                db.execute(
+                    "INSERT OR IGNORE INTO repair_retention VALUES(?,?,?)",
+                    (run_id, flow, now),
+                )
 
     @staticmethod
     def _require_owner(db, run_id: str, owner: str) -> None:
@@ -519,6 +713,14 @@ class Registry:
                 exit_code = 5
             else:
                 state = "error" if exit_code in (3, 4) else "finished"
+                # Preserve worker cleanup and error state separately from
+                # the confirmed violation in a previously completed case.
+                if (
+                    state == "error"
+                    and result.get("verdict") == "regression"
+                    and result.get("first_difference")
+                ):
+                    exit_code = 1
                 encoded = _encode(result)
             db.execute(
                 """UPDATE runs SET state = ?, stage = ?, cancel_requested = ?, result = ?,

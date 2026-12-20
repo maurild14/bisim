@@ -10,19 +10,7 @@ establish provenance, clean resets and independence of the three observations.
 import re
 from copy import deepcopy
 
-_TOTALS = {"wholesale": 9000, "retail": 10000}
-_ISSUES = {
-    "ambiguous",
-    "unavailable",
-    "missing_reader",
-    "invalid_evidence",
-    "timeout",
-    "cancelled",
-}
-_MANDATORY = ("review", "confirmation", "orders")
-_CURRENCY = "USD"
-_SKU = "SKU-01"
-_TRACE_STEPS = ("select_customer", "review_initial", "back", "review", "save", "confirm")
+from .checkout import _CURRENCY, _ISSUES, _MANDATORY, _SKU, _TOTALS, _TRACE_STEPS
 
 
 def _integer(value: object) -> int | None:

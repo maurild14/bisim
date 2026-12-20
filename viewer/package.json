@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && node build.mjs",
+    "build:hosted": "tsc --noEmit && node build.mjs --hosted",
     "test": "playwright test"
   },
   "dependencies": {

@@ -1,0 +1,26 @@
+{
+  "schema": "data-plan/v1",
+  "partitions": 100,
+  "cutoff": null,
+  "stores": [
+    {
+      "source": "sqlite",
+      "target": "sqlite",
+      "checks": {
+        "before": {
+          "schema": "mapping/v1",
+          "cardinality": "1:N",
+          "key": ["tenant", "branch", "loan"],
+          "source": {"table": "loans", "fields": ["borrower", "fee", "history"]},
+          "target": {
+            "table": "events",
+            "fields": ["member", "charge", "event"],
+            "position": "position"
+          },
+          "types": ["text", "decimal:2", "multiset:text"],
+          "relationships": [0]
+        }
+      }
+    }
+  ]
+}

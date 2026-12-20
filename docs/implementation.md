@@ -1,6 +1,28 @@
 # Implementation in five phases
 
-**Current status** · The Phase 3 [viewer](design/viewer.md), [recovery](engineering/state.md) and [advisory](engineering/github.md) run on the bundled store. [Try the CLI](quickstart.md) or [connect a client](agents/connection.md). Human clarity testing and branch enforcement remain pending. Keep private run records outside the repository.
+The [0.8 application migration proposal](product/application-migration-prd.md) defines three additional deliveries with separate acceptance gates. Phases 1 and 2 have [laboratory records](product/application-results.md). Phase 2 still needs a public deployment and a separate installation machine. Phase 3 has not started.
+
+The [0.7 engineering preview](engineering/autonomous.md) adds one automatic workflow alongside the earlier five deliveries. The [qualification record](product/autonomous-results.md) distinguishes implemented paths, laboratory controls and independent release requirements.
+
+**Compare and Migrate · Engineering preview** · [PRD 0.6](product/repository-migration-prd.md) defines five cumulative deliveries. See [installation and usage](engineering/repositories.md) and [the G01–G15 scorecard](product/repository-results.md). Existing pilot results remain scoped to their tested profiles.
+
+| Delivery | Current evidence | Open work |
+| --- | --- | --- |
+| 1 · Intake and correctness | Six pinned upstream inventories, passive local copies and historical regression controls | Large-tree resumption and environment-specific controls |
+| 2 · Compare | [CLI and HTTP pairs](engineering/pairs.md), replay, reversed sides and rebuilt faults | Further worker and platform qualification |
+| 3 · Business behavior | [Linkding browser, API and SQLite](engineering/stateful-rehearsal.md), lost writes and wrong owner | Discovery precision and cross-store cutoffs |
+| 4 · Migrate | [Two authenticated Codex rewrites](engineering/rewrite-trials.md), partial repair, clean export verification | Additional clients, independent review and broader coverage |
+| 5 · Transfer and qualification | Application with seeded and migrated PostgreSQL, change journal and recovery | Unseen portfolio, external consumers and independent studies |
+
+**Migration phase 5** · [Rehearse a library transfer](engineering/transfer.md) using independent projections and recovery checks. The [incremental experiment](engineering/transfer-incremental.md) cannot authorize a migration. External adoption, independent qualification and X11 remain open.
+
+**Migration phase 4** · [Delegate and verify the library operation](agents/application.md) using a restricted SQLite profile. Local CLI, MCP and browser controls cover synthetic proposals. Actual client qualification remains open.
+
+**Migration phase 3** · [Compare synthetic snapshots](engineering/data-evidence.md) across SQLite and three tested server profiles. See [reader results and limits](engineering/data-readers.md) for X5 and X6. SQL Server still needs snapshot proof. Production migration and independent adoption remain outside these experiments.
+
+For the separate migration initiative, see the [PRD 0.5 delivery plan](product/migration-prd.md#delivery-plan). Its [second phase](engineering/discovery.md) supports passive discovery, offline observation review and guided synthetic replays. [X3 and X4](product/acceptance.md#migration-release-tests) still need external projects and operators.
+
+**Current status** · Phase 5 [per-flow migration](agents/migration.md) and [local shared execution](engineering/shared.md) are available on the bundled store. The Next.js to Flask rewrite passed the [local A8 exercise](product/acceptance.md#cross-language-results). Broader compatibility and remote operation remain under review. The [signed-in repair results](product/acceptance.md#interactive-sessions) are separate from the pending human study, clarity testing and branch enforcement.
 
 | Phase | Delivery | Exit criterion |
 | --- | --- | --- |
@@ -22,7 +44,7 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 - [x] Implement the initial [C1, C2, and C4–C7 commands](engineering/cli.md#available-commands) with [private records](engineering/state.md#current-local-storage). Keep state, verdict, and coverage separate. Captures require independent review.
 - [x] Exercise the wrong amount, duplicate, display-only patch, true fix, retail control, allowed DOM change, ambiguous locator, and both missing-reader cases in the [acceptance suite](../tests/test_pilot.py).
 
-**Exit evidence.** The [verified change](https://github.com/maurild14/bisim/commit/e7e24712f2413fda6a3fae209640b154841925d1) passed [A3 and A4](product/acceptance.md#delivery-tests) through the CLI without an AI provider. This establishes the Phase 1 behavior for the purpose-built store. External adoption still requires a human rule owner, authorized readers, and approval of the execution environment. The historical cross-language trial remains separate.
+**Exit evidence.** The verified change passed [A3 and A4](product/acceptance.md#delivery-tests) through the CLI without an AI provider. This establishes the Phase 1 behavior for the purpose-built store. External adoption still requires a human rule owner, authorized readers, and approval of the execution environment. The historical cross-language trial remains separate.
 
 ## Phase 2
 
@@ -34,7 +56,7 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 - [x] Expose the [local MCP operations](agents/mcp.md) with independent authorization, diagnostics, [protocol compatibility tests](../tests/test_protocol.py), and bounded responses. Keep the standalone CLI available.
 - [x] Complete the [first connection procedure](agents/connection.md) in [disposable client projects](../tests/test_clients.py). Verify one run per request, recovery, explicit repeat, denial, revocation, and removal.
 
-**Exit evidence.** The [A2 results](product/acceptance.md#agent-connection-results) cover both installed clients, including a [passing Linux workflow](https://github.com/maurild14/bisim/actions/runs/48934044916) and [additional revision tests](https://github.com/maurild14/bisim/commit/d494fcf4bd5925abf085ffb2caf0b2ec0dd2fd0e). Both clients also complete a [single-prompt checkout](../tests/live_dialogue.py) against the display-only patch. CI scripts the model decisions. The separate interactive check used one Codex session for both clients. Independent hosted model behavior remains unmeasured. Phase 3 adds viewer parity for A1.
+**Exit evidence.** The [A2 results](product/acceptance.md#agent-connection-results) cover both installed clients, including a passing Linux workflow and additional revision tests. Both clients also complete a [single-prompt checkout](../tests/live_dialogue.py) against the display-only patch. CI scripts the model decisions. The separate interactive check used one Codex session for both clients. Independent hosted model behavior remains unmeasured. Phase 3 adds viewer parity for A1.
 
 ## Phase 3
 
@@ -54,28 +76,39 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 
 ### Supervised repair · Integrations
 
-**Entry.** The pilot has passed and P1 decisions are resolved. Managed repair stays off by default.
+**Pilot policy.** Keep repair off by default. Use signed-in Codex or Claude Code sessions with no Bisim API-key option. Allow only reviewed synthetic files. Limit each failing flow to three attempts in fifteen minutes per parent comparison. Keep new evidence for seven days and audit metadata for up to thirty days under the [local retention policy](engineering/state.md#current-local-storage).
 
-- [ ] Enable V5 by explicit choice. Implement [R1–R5](agents/repair.md) in disposable copies with both providers, limits, attempt history, and human review.
-- [ ] Check each patch against the failing case and then the full required suite. Test revoked permissions, interruption, concurrent edits, budget exhaustion, and repeated attempts without progress.
-- [ ] Shorten reproductions only when two trials preserve the same violation. Evaluate interactive comparison and optional per-route limits under approved rules.
-- [ ] Run A7 and the [repair evaluation](product/acceptance.md#repair-value) with independent, blinded assessment.
+- [x] Enable V5 by explicit choice. Implement [R1–R5](agents/repair.md) with disposable candidates, attempt history and human review.
+- [x] Check the failing case first and then the full required suite. [Test](../tests/test_repair.py) revocation, interruption, concurrent edits, limits and repeated attempts without progress.
+- [x] [Shorten reproductions](engineering/comparison.md#shortening-a-reproduction-in-p1) only when two trials preserve the violation. Evaluate Save without submitting an order. Keep per-route limits advisory.
+- [x] Pass [A7](product/acceptance.md#supervised-repair-results) with both native clients and verify two additional signed-in proposals.
+- [x] Launch a signed-in Claude Code terminal from the viewer and follow its submitted change through the original failure, full suite and review.
+- [x] Complete the same operator-observed repair from a newly opened Codex terminal.
+- [ ] Run the [paired evaluation](product/measurements.md#repair-value) with independent, blinded assessment. Six historical control observations are available.
 
-**Exit.** Both providers must pass A7. Require less human intervention without an increase in critical regressions or spending beyond budget.
+**Exit.** Require less human intervention without an increase in critical regressions or exceeding the agreed limits. The operator study is still open.
 
 ## Phase 5
 
 ### Expansion · Product, platform, and security
 
-**Entry.** Use pilot and repair results to prioritize the next flows, languages, frameworks, APIs, browsers, readers, and assisted discovery work.
+**Entry.** The pilot and repair exercises exposed two invisible write faults. Keep wholesale, its retail control, Chromium and the SQLite reader fixed while changing the application runtime. This isolates the effect of the rewrite. Additional browsers, storage formats, API-only flows and assisted discovery need their own evidence.
 
-- [ ] Let the team choose the target language and framework in V1. Obtain approval for a migration plan per flow, including dependent flows and evidence requirements.
-- [ ] Limit the agent to edits on the candidate. After each change, rerun the flow and its dependencies. Have the team review the results before moving on.
-- [ ] Pass [A8](product/acceptance.md#delivery-tests) on a real cross-language rewrite with the comparator unchanged. Catch both the lost discount and duplicate. Withhold approval if a mandatory reader is unavailable.
-- [ ] Publish tested versions, flows, and limitations for each qualifying combination. Clearly identify combinations still under evaluation.
-- [ ] For [shared execution](engineering/github.md#shared-execution-in-p2), separate coordination, queue, and runners. Test quotas, identity, resource authorization, retention, and encrypted storage per organization. Obtain an independent isolation review before remote operation.
+- [x] Choose Python with Flask or JavaScript with Next.js in [V1](design/viewer.md#plan-a-migration). Approve a plan for one flow, its dependency, both revisions and both readers.
+- [x] Restrict [agent submissions](agents/migration.md) to one reviewed candidate file. Automatically verify the selected flow and its dependency. [Require review](../tests/test_migration.py) before another plan.
+- [x] Run the [A8 cases](product/acceptance.md#cross-language-results) against a working rewrite of the bundled checkout with the comparator unchanged. Detect a lost discount and a duplicate. Withhold acceptance when either reader is missing.
+- [x] Publish [tested versions, flows and limitations](product/compatibility.md#field-paper-rewrite). The pair is under evaluation.
+- [x] Separate the [local coordinator, queue and runners](engineering/shared.md). Exercise project quotas, identities, resource authorization, expiry and encrypted evidence for two synthetic organizations.
+- [ ] Qualify the language pair on an independently authorized adopting project before advertising general support.
+- [ ] Connect a real corporate identity provider and obtain an independent isolation review before remote operation.
 
 **Exit.** Advertise only combinations with verified [compatibility evidence](product/compatibility.md#when-to-advertise-support). Keep remote operation disabled until isolation has been independently reviewed.
+
+## Proposed migration initiative
+
+- [ ] Implement and qualify [autonomous migration and independent review](product/autonomous-migration-prd.md) as one delivery, including both provider controls and the two-input hosted experience.
+
+The [migration PRD](product/migration-prd.md#delivery-plan) groups the expansion beyond the bundled store into five phases. It has its own [qualification tests](product/acceptance.md#migration-release-tests). The existing pilot milestones above remain the record of delivered work.
 
 ## Open decisions
 
@@ -84,4 +117,3 @@ The [Next.js pilot](product/pilot.md) uses the [published checkout contract](eng
 | Before an external pilot | Identify the adopting store and revisions. Obtain the rule owner's approval for the contract, both readers, operating systems, and isolation profile. | Block unknown code without isolation. Missing readers reduce coverage and leave persistence unverified. |
 | Before branch enforcement | Complete D1 and independently review the branch policy and publisher. | Keep the status advisory. |
 | Before a public package release | Confirm distribution name availability and the supported host matrix. | Install from this repository. The local executable is `bisim`. |
-| Before P1 | Agree on authorized providers, retention, spending limits, and editable files. | Keep managed repair disabled. |

@@ -1,0 +1,127 @@
+{
+  "$defs": {
+    "JsonValue": {}
+  },
+  "additionalProperties": false,
+  "properties": {
+    "artifact": {
+      "anyOf": [
+        {
+          "maxLength": 65536,
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Artifact"
+    },
+    "case": {
+      "maxLength": 65536,
+      "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+      "title": "Case",
+      "type": "string"
+    },
+    "facts": {
+      "patternProperties": {
+        "^[a-z][a-z0-9_.-]{0,63}$": {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "type": "object"
+        }
+      },
+      "propertyNames": {
+        "maxLength": 65536
+      },
+      "title": "Facts",
+      "type": "object"
+    },
+    "gaps": {
+      "items": {
+        "maxLength": 65536,
+        "type": "string"
+      },
+      "title": "Gaps",
+      "type": "array"
+    },
+    "generation": {
+      "anyOf": [
+        {
+          "maxLength": 65536,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Generation"
+    },
+    "journal": {
+      "anyOf": [
+        {
+          "additionalProperties": {
+            "$ref": "#/$defs/JsonValue"
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Journal"
+    },
+    "reset": {
+      "anyOf": [
+        {
+          "maxLength": 65536,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reset"
+    },
+    "run": {
+      "maxLength": 65536,
+      "title": "Run",
+      "type": "string"
+    },
+    "schema": {
+      "const": "observation/v3",
+      "title": "Schema",
+      "type": "string"
+    },
+    "side": {
+      "enum": [
+        "R1",
+        "R2",
+        "T",
+        "M"
+      ],
+      "title": "Side",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "run",
+    "side",
+    "case",
+    "gaps"
+  ],
+  "title": "Observation",
+  "type": "object"
+}

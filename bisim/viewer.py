@@ -3,6 +3,7 @@
 import json
 import re
 import secrets
+import threading
 import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -10,7 +11,7 @@ from pathlib import Path
 
 from .registry import RegistryError
 from .review import RUN_ID, Review
-from .source import ConfigurationError
+from .source import ConfigurationError, project_root
 
 ASSETS = {
     "index.html": "text/html; charset=utf-8",
@@ -27,13 +28,49 @@ CSP = (
 
 
 class Server(ThreadingHTTPServer):
-    def __init__(self, root: Path):
-        self.review = Review(root)
+    def __init__(self, root: Path | None, *, providers=(), record=None, repository=None):
+        if sum(x is not None for x in (root, record, repository)) != 1:
+            raise ConfigurationError("Open one project or one record.")
+        self.repository = repository
+        self.review = Review(root, providers=providers) if root is not None else None
+        self.record = record
+        self.rehearsal_lock = threading.Lock()
+        self.discovery_session = None
+        self.folder_lock = threading.Lock()
+        self.children = []
         self.session = secrets.token_urlsafe(32)
         self.deadline = time.monotonic() + SESSION_SECONDS
         super().__init__(("127.0.0.1", 0), Handler)
         self.host = f"127.0.0.1:{self.server_port}"
         self.origin = f"http://{self.host}"
+
+    def folder(self):
+        if not self.folder_lock.acquire(blocking=False):
+            raise ConfigurationError("A folder chooser is already open.")
+        try:
+            root = choose_folder()
+            if root is None or root == self.review.root:
+                return {"opened": False}
+            # A new origin, capability and registry keep the old tab pinned.
+            child = Server(root, providers=self.review.repairs.providers)
+            if not webbrowser.open(child.link() + "project"):
+                child.server_close()
+                raise ConfigurationError("No local browser available.")
+            self.children.append(child)
+            threading.Thread(target=child.serve_forever, daemon=True).start()
+            return {"opened": True}
+        finally:
+            self.folder_lock.release()
+
+    def server_close(self):
+        if self.review:
+            self.review.repairs.closed.set()
+            self.review.applications.close()
+        for child in self.children:
+            child.shutdown()
+            child.server_close()
+        self.children.clear()
+        super().server_close()
 
     def link(self, run_id=None, flow=None):
         if run_id and not re.fullmatch(RUN_ID, run_id):
@@ -90,6 +127,18 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(503, {"error": "Build the viewer first."})
         self.reply(200, asset, ASSETS[name])
 
+    def reject(self, code, message):
+        self.reply(code, {"error": message})
+        # Windows can reset a connection with a request body still in flight,
+        # hiding the denial from the viewer. Discard small bodies without parsing.
+        length = self.headers.get("Content-Length", "")
+        if re.fullmatch(r"[0-9]{1,5}", length) and int(length) <= 16384:
+            self.connection.settimeout(0.25)
+            try:
+                self.rfile.read(int(length))
+            except OSError:
+                pass
+
     def do_POST(self):
         headers = self.headers
         token = headers.get("X-Bisim-Session", "")
@@ -101,20 +150,81 @@ class Handler(BaseHTTPRequestHandler):
             or not secrets.compare_digest(token, self.server.session)
             or time.monotonic() >= self.server.deadline
         ):
-            return self.reply(403, {"error": "Session unavailable. Reopen with bisim view."})
+            command = "bisim repo view" if self.server.repository else "bisim view"
+            return self.reject(403, f"Session unavailable. Reopen with {command}.")
         length = headers.get("Content-Length", "")
+        repository = self.server.repository
+        maximum = 2**20 if repository and self.path == "/api/repo" else 8192
         if (
             not re.fullmatch(r"/api/[a-z]+", self.path)
             or headers.get_all("Content-Type") != ["application/json"]
             or headers.get_all("Content-Length") != [length]
             or "Transfer-Encoding" in headers
-            or not re.fullmatch("[0-9]{1,5}", length)
-            or int(length) > 8192
+            or not re.fullmatch("[0-9]{1,7}", length)
+            or int(length) > maximum
         ):
-            return self.reply(400, {"error": "Invalid request."})
+            return self.reject(400, "Invalid request.")
         try:
-            payload = json.loads(self.rfile.read(int(length)))
-            result = self.server.review.dispatch(self.path[5:], payload)
+            body = self.rfile.read(int(length))
+            if repository is not None:
+                if self.path == "/api/auto" and hasattr(repository, "automatic"):
+                    from .auto_agents import AgentError
+                    from .inventory import _json
+                    from .repo_store import Denied
+
+                    try:
+                        return self.reply(200, repository.automatic(_json(body)))
+                    except (Denied, AgentError) as exc:
+                        return self.reply(
+                            409 if str(exc) == "stale_revision" else 422,
+                            {"error": str(exc).replace("_", " ")},
+                        )
+                    except (KeyError, AttributeError):
+                        return self.reply(400, {"error": "Invalid request."})
+                if self.path != "/api/repo":
+                    return self.reply(403, {"error": "Repository session only."})
+                from .inventory import _json
+
+                return self.reply(200, repository.request(_json(body)))
+            if self.path in ("/api/discovery", "/api/data", "/api/application", "/api/transfer"):
+                from .inventory import _json
+
+                payload = _json(body)
+            else:
+                payload = json.loads(body)
+            if self.server.record is not None:
+                if self.path != "/api/record" or payload != {}:
+                    return self.reply(403, {"error": "Read-only session."})
+                result = self.server.record
+            elif self.path in ("/api/rehearsal", "/api/data"):
+                if not self.server.rehearsal_lock.acquire(blocking=False):
+                    return self.reply(409, {"error": "A rehearsal is already running."})
+                try:
+                    if self.path == "/api/data":
+                        from .data_demo import viewer_action
+
+                        result = viewer_action(payload)
+                    else:
+                        from .rehearsal import viewer_action
+
+                        result = viewer_action(self.server.review.root, payload)
+                finally:
+                    self.server.rehearsal_lock.release()
+            elif self.path == "/api/discovery":
+                if not self.server.rehearsal_lock.acquire(blocking=False):
+                    return self.reply(409, {"error": "Another local rehearsal is running."})
+                try:
+                    from .discovery import ViewerSession
+
+                    if self.server.discovery_session is None:
+                        self.server.discovery_session = ViewerSession(self.server.review.root)
+                    result = self.server.discovery_session.dispatch(payload)
+                finally:
+                    self.server.rehearsal_lock.release()
+            elif self.path == "/api/folder" and payload == {}:
+                result = self.server.folder()
+            else:
+                result = self.server.review.dispatch(self.path[5:], payload)
         except (ConfigurationError, RegistryError) as exc:
             return self.reply(422, {"error": str(exc)})
         except (ValueError, RecursionError, TypeError):
@@ -124,17 +234,61 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, result)
 
 
-def serve(root: Path, run_id=None, flow=None):
+def choose_folder(*, repository=False):
+    try:
+        import tkinter
+        from tkinter.filedialog import askdirectory
+
+        window = tkinter.Tk()
+        try:
+            window.withdraw()
+            selected = askdirectory(
+                parent=window,
+                title="Choose a local folder" if repository else "Choose a trusted Git project",
+                mustexist=True,
+            )
+        finally:
+            window.destroy()
+    except Exception:  # noqa: BLE001 - desktop and Tcl failures must not expose paths
+        raise ConfigurationError(
+            "Folder chooser unavailable. Use bisim --project PATH view."
+        ) from None
+    if not selected:
+        return None
+    return Path(selected) if repository else project_root(Path(selected))
+
+
+def serve_record(record):
+    """One capability, one immutable projection. No project or registry access."""
+    if not all((WEB / name).is_file() for name in ASSETS):
+        raise ConfigurationError("Build and install the viewer first.")
+    with Server(None, record=record) as server:
+        _open(server, server.link() + "record")
+
+
+def _open(server, link):
+    if not webbrowser.open(link):
+        raise ConfigurationError("No local browser available.")
+    print("Bisim is open in your browser. Press Ctrl+C to stop.", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+def serve(root: Path, run_id=None, flow=None, *, providers=()):
     if not all((WEB / name).is_file() for name in ASSETS):
         raise ConfigurationError(
             "Build the viewer with npm ci --prefix viewer and npm run build --prefix viewer before installing Bisim."
         )
-    with Server(root) as server:
-        if not webbrowser.open(server.link(run_id, flow)):
-            raise ConfigurationError("No local browser available.")
-        print("Bisim is open in your browser. Press Ctrl+C to stop.", flush=True)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
+    try:
+        root = project_root(root)
+    except ConfigurationError:
+        if run_id:
+            raise
+        root = choose_folder()
+        if root is None:
+            return 0
+    with Server(root, providers=providers) as server:
+        _open(server, server.link(run_id, flow))
     return 0

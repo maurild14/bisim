@@ -12,7 +12,16 @@
 
 ## P1 · Bisim requests a patch
 
-- **Session.** Use the [Claude Agent SDK](https://code.claude.com/docs/en/agent-sdk/overview) in TypeScript or Python to start a query in the candidate copy. Load only approved settings, servers, and tools. Record events, the session ID, and the result. When [resuming by ID](https://code.claude.com/docs/en/agent-sdk/sessions), revalidate the context if the project or revision changed. If the final result event is missing, reconcile the files and session state before retrying.
-- **Permissions.** Combine [SDK rules and callbacks](https://code.claude.com/docs/en/agent-sdk/permissions) with process, filesystem, and network restrictions. A preauthorized tool may run without invoking a callback. In unattended mode, deny actions that need a human decision and record the reason.
-- **Alternative.** [Non-interactive mode](https://code.claude.com/docs/en/headless) supports structured output. It can load directory settings and skip the usual trust prompts. Start in a clean environment, declare the allowed configuration sources, and follow [Claude Code’s security guidance](https://code.claude.com/docs/en/security).
-- **Identity and cost.** The user’s interactive session stays in their client. Under [Anthropic’s SDK policy](https://code.claude.com/docs/en/agent-sdk/overview), third-party products need prior approval to offer access through claude.ai accounts or rate limits. Use authorized API credentials for managed runs. When the quota runs out, stop the [repair attempt](repair.md) and retain the results.
+From a trusted project with `bisim` on the search path, run `bisim view --session claude`. Open [supervised repair](repair.md), review the file and failure, and choose **Start Claude Code session**. The [launcher](../../bisim/session.py) opens a new interactive terminal in the project and supplies the task as the initial prompt.
+
+Install the official Claude Code CLI outside the project. The launcher checks [`claude auth status --json`](https://code.claude.com/docs/en/cli-reference) for an existing Claude.ai login. It suppresses the status output. API keys, third-party providers, and unrecognized status responses block automatic launch. Sign in directly in Claude Code and review [Anthropic's authentication guidance](https://code.claude.com/docs/en/legal-and-compliance).
+
+The prompt instructs Claude Code to fetch the approved source and normalized failure using `bisim proposal`, then pipe one complete UTF-8 replacement to the same command with `--submit`. The handoff gives Claude Code no permission to edit the checkout or approve the result. The interactive client retains its normal project access. Review its trust prompts, instructions, enabled tools, and account limits before use. Other files it reads can reach the provider.
+
+On Windows, look for **Bisim – Claude Code repair** when Windows Terminal is available. A plain console is the fallback. Automatic launch also supports a Linux desktop with GNOME Terminal, Konsole, or xterm. Choose **Use existing chat** or copy the task into a signed-in project session if launch fails. Keep the viewer open during verification. Stopping the attempt closes the proposal in Bisim. Stop the interactive client separately.
+
+The [client tests](../../tests/test_repair_providers.py) use an isolated Claude Code profile with a scripted loopback response. The [launcher tests](../../tests/test_session.py) simulate account checks and terminal creation. Neither uses a personal account. See the [native test environment](../../CONTRIBUTING.md#test-native-clients).
+
+```sh
+BISIM_CLIENT_E2E=1 python -m unittest discover -s tests -p test_repair_providers.py -k claude -v
+```

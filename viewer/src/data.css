@@ -1,0 +1,104 @@
+.data-lab h1 {
+  scroll-margin-top: 108px;
+}
+.data-lab fieldset,
+.data-rules,
+.data-controls,
+.data-evidence {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.data-rules {
+  grid-template-columns: repeat(auto-fit, minmax(min(184px, 100%), 1fr));
+}
+.data-controls {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+}
+.data-lab label,
+.data-evidence label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.data-lab select,
+.data-evidence select {
+  color: white;
+  min-width: 0;
+  width: 100%;
+}
+.data-lab .lab-meta {
+  flex-wrap: wrap;
+}
+.data-checks h2 {
+  margin-bottom: 12px;
+}
+.data-checks > details {
+  border-top: 1px solid var(--line);
+}
+.data-checks > details:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.data-checks summary {
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+}
+.data-checks > details[open] > summary {
+  margin-bottom: 0;
+}
+.data-checks small {
+  display: block;
+  margin: 4px 0 0 15px;
+}
+.data-name {
+  display: inline-block;
+  width: 54%;
+  padding-right: 8px;
+  vertical-align: top;
+}
+.data-name::first-letter,
+.data-summary::first-letter {
+  text-transform: uppercase;
+}
+.data-evidence {
+  margin-bottom: 20px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--panel);
+  color: white;
+}
+.data-evidence strong {
+  font-weight: 500;
+  color: #98c2ff;
+}
+.data-evidence ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.data-evidence th,
+.data-evidence td {
+  padding-block: 10px;
+}
+.data-evidence details p {
+  margin: 12px 0;
+}
+.data-evidence details td {
+  color: white;
+}
+@media (max-width: 520px) {
+  .data-controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .data-lab select,
+  .data-evidence select {
+    font-size: 16px;
+    height: 44px;
+  }
+  .data-evidence {
+    padding: 12px;
+  }
+  .data-name {
+    width: 50%;
+  }
+}

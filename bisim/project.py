@@ -9,23 +9,30 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from . import __version__
+from .checkout import CONTRACT, DEFAULT_STORE, FLASK_STORE, STEPS
 from .coordinator import FLOWS, execute
 from .registry import Registry
 from .sandbox import Sandbox
 from .source import ConfigurationError, snapshot
 
-DEFAULT_STORE = "examples/store"
-CONTRACT = "checkout/v1"
-STEPS = ["select_customer", "review", "back", "review", "save", "confirm"]
-
 
 def private_directory(root: Path, *, create: bool = True) -> Path:
+    key = hashlib.sha256(os.fsencode(os.path.normcase(root))).hexdigest()
+    return state_directory(key, [root], create=create)
+
+
+def state_directory(key: str, roots: list[Path], *, create: bool = True) -> Path:
+    """Separate namespaces share the same private-directory policy."""
+    if not key or not key.isascii() or not key.replace("-", "").isalnum():
+        raise ConfigurationError("Invalid state namespace.")
     default = os.environ.get("LOCALAPPDATA") or os.environ.get("XDG_STATE_HOME")
     base = Path(default) if default else Path.home() / ".local" / "state"
     home = Path(os.environ.get("BISIM_STATE_HOME", base / "bisim"))
-    if not home.is_absolute() or home.resolve().is_relative_to(root):
+    if not home.is_absolute() or any(
+        (home / key).resolve().is_relative_to(root) or home.resolve().is_relative_to(root)
+        for root in roots
+    ):
         raise ConfigurationError("Use a private state directory outside the project.")
-    key = hashlib.sha256(os.fsencode(os.path.normcase(root))).hexdigest()
     directory = home / key
     for path in (home, directory):
         if create:
@@ -81,9 +88,10 @@ def defaults(directory: Path) -> dict:
     if not path.exists():
         return {"folder": DEFAULT_STORE, "reference": None, "candidate": "HEAD"}
     data = read_settings(path)
-    if set(data) != {"folder", "reference", "candidate"} or not all(
-        type(x) is str for x in data.values()
-    ):
+    expected = {"folder", "reference", "candidate"}
+    if data.get("candidate_folder") == FLASK_STORE:
+        expected.add("candidate_folder")
+    if set(data) != expected or not all(type(x) is str for x in data.values()):
         raise ConfigurationError("Invalid profile. Initialize the project again.")
     return data
 
@@ -94,16 +102,25 @@ def resolve(root: Path, config: dict, *, worktree: bool = False, capture: bool =
     folder = config["folder"]
     sources = {"reference": snapshot(root, config["reference"], folder)}
     if not capture:
-        sources["candidate"] = snapshot(root, config["candidate"], folder, worktree=worktree)
+        sources["candidate"] = snapshot(
+            root, config["candidate"], config.get("candidate_folder", folder), worktree=worktree
+        )
+        if "candidate_folder" in config and sources["candidate"].router != "flask":
+            raise ConfigurationError("Expected the Python / Flask candidate.")
     return sources
 
 
-def make_plan(sources, folder, mode, flows, missing, runtime) -> dict:
+def make_plan(sources, folder, mode, flows, missing, runtime, *, candidate_folder=None) -> dict:
     return {
         "contract": CONTRACT,
         "engine": __version__,
         "mode": mode,
         "folder": folder,
+        **(
+            {"candidate_folder": candidate_folder}
+            if candidate_folder and candidate_folder != folder and "candidate" in sources
+            else {}
+        ),
         "flows": list(flows),
         "steps": STEPS,
         "runtime": runtime,
@@ -115,6 +132,7 @@ def restore(root: Path, plan: dict, candidate: str | None = None) -> tuple[dict,
     """Never silently substitute a new revision or changed working copy."""
     config = {
         "folder": plan["folder"],
+        **({"candidate_folder": plan["candidate_folder"]} if "candidate_folder" in plan else {}),
         "reference": plan["reference"]["revision"],
         "candidate": candidate or plan.get("candidate", {}).get("revision", "HEAD"),
     }
@@ -135,7 +153,12 @@ def work(root: Path, run_id: str) -> None:
         return
     try:
         plan = row["plan"]
-        stores, _ = restore(root, plan)
+        if plan["mode"] == "migration":
+            from .migration import restore_migration
+
+            stores = restore_migration(root, registry, row)
+        else:
+            stores, _ = restore(root, plan)
         runner = Sandbox(lambda: registry.cancelled(run_id))
         if plan["engine"] != __version__ or runner.diagnose() != plan["runtime"]:
             raise ConfigurationError("Runtime changed while waiting.")

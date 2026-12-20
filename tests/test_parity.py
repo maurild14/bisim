@@ -56,7 +56,9 @@ class ParityTests(unittest.TestCase):
             timeout=45,
         )
         self.assertEqual(clone.returncode, 0, "Unable to clone the pilot history.")
-        self.cli("init", "--reference", "4968138", "--candidate", "1c9ef49", "--write")
+
+    def connect(self, *candidate):
+        self.cli("init", "--reference", "4968138", "--candidate", *candidate, "--write")
         self.cli("connect", "codex", "mcp", "--confirm")
         worker = subprocess.Popen(
             [*self.launcher, "worker", "codex"],
@@ -153,7 +155,8 @@ class ParityTests(unittest.TestCase):
                 server.shutdown()
                 thread.join()
 
-    def test_same_run_same_verdict_coverage_and_first_difference(self):
+    def compare(self, *candidate):
+        self.connect(*candidate)
         receipt = self.mcp("start_comparison", request_id="parity", flows=["wholesale"])
         key = receipt["run_id"]
         deadline = time.monotonic() + 240
@@ -166,15 +169,8 @@ class ParityTests(unittest.TestCase):
         report = self.cli("inspect", key)
         self.assertEqual(report.pop("schema_version"), 1)
         self.assertTrue(key == status["run_id"] == report["id"])
-        self.assertEqual(status["exit_code"], 1)
-        self.assertEqual(status["verdict"], "regression")
         self.assertEqual(
             status["coverage"], {"complete": True, "omitted": ["retail"], "unfinished": []}
-        )
-        self.assertEqual(status["first_difference_flow"], "wholesale")
-        self.assertEqual(
-            status["first_difference"],
-            {"step": "Save", "field": "amount", "expected": 9000, "actual": 10000},
         )
         for field in ("verdict", "reason", "coverage", "first_difference"):
             self.assertEqual(status[field], report["result"][field])
@@ -196,3 +192,23 @@ class ParityTests(unittest.TestCase):
             )
         self.browser(report)
         self.assertEqual(len(self.cli("list")["runs"]), 1)
+        return report, status
+
+    def test_same_run_same_verdict_coverage_and_first_difference(self):
+        _, status = self.compare("1c9ef49")
+        self.assertEqual(status["exit_code"], 1)
+        self.assertEqual(status["verdict"], "regression")
+        self.assertEqual(status["first_difference_flow"], "wholesale")
+        self.assertEqual(
+            status["first_difference"],
+            {"step": "Save", "field": "amount", "expected": 9000, "actual": 10000},
+        )
+
+    def test_flask_candidate_remains_pinned_across_all_three_clients(self):
+        report, status = self.compare("224eceb", "--target", "flask")
+        self.assertEqual(report["plan"]["candidate"]["router"], "flask")
+        self.assertNotIn("candidate_folder", report["plan"])
+        self.assertEqual(status["exit_code"], 0)
+        self.assertEqual(status["verdict"], "pass")
+        self.assertIsNone(status["first_difference_flow"])
+        self.assertIsNone(status["first_difference"])

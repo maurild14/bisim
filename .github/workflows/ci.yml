@@ -12,7 +12,7 @@ jobs:
   checks:
     name: Python ${{ matrix.python }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     strategy:
       matrix:
         python: ["3.10", "3.12"]
@@ -24,15 +24,22 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
+      # The migration workers run Node 24, and their tests read its report format.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
       - name: Validate documentation and agent guides
         run: python -I scripts/context.py
+      - name: Check the source tree for private markers
+        run: python -I scripts/privacy.py
       - name: Smoke test the standalone CLI before installing optional packages
         run: |
           python -I -m pip install --no-deps .
           cd "$RUNNER_TEMP"
           bisim --help
-      - name: Install agent protocol support
-        run: python -I -m pip install ".[agents]"
+      - name: Install agent, shared execution and example application support
+        run: python -I -m pip install ".[agents,shared,repo,pilot]"
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Check lint and formatting
@@ -47,7 +54,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,12 +70,23 @@ jobs:
           BISIM_E2E: "1"
         run: |
           python -m unittest discover -s tests -p test_pilot.py -v
+          python -m unittest discover -s tests -p test_harness.py -v
           python -m unittest discover -s tests -p test_recovery.py -v
+          python -m unittest discover -s tests -p test_reproduction.py -v
+      - name: Verify the Flask rewrite, migration approvals and separate local queues
+        env:
+          BISIM_E2E: "1"
+          BISIM_SHARED_E2E: "1"
+        run: |
+          python -I -m pip install ".[shared]"
+          python -m unittest discover -s tests -p test_python_store.py -v
+          python -m unittest discover -s tests -p test_migration.py -v
+          python -m unittest discover -s tests -p test_shared.py -k historical -v
 
   review:
     name: Browser review
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,17 +99,18 @@ jobs:
         run: |
           npm ci --prefix viewer --ignore-scripts --no-fund --no-audit
           npm run build --prefix viewer
-          python -I -m pip install ".[agents]"
+          python -I -m pip install ".[agents,repo]"
           cd viewer
           node_modules/.bin/playwright install --with-deps --only-shell chromium
       - name: Test keyboard, responsive layout, project setup and offline export
-        run: npm test --prefix viewer -- --grep-invert "live checkout"
+        run: npm test --prefix viewer -- --grep-invert "live (checkout|migration)"
       - name: Verify a real comparison in Chromium, MCP and the CLI
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           docker build --tag bisim-checkout:1 runtime
           BISIM_PARITY_E2E=1 python -m unittest discover -s tests -p test_parity.py -v
           BISIM_VIEWER_E2E=1 npm test --prefix viewer -- --grep "live checkout"
+          BISIM_MIGRATION_E2E=1 npm test --prefix viewer -- --grep "live migration"
           BISIM_ADVISORY_E2E=1 python -m unittest discover -s tests -p test_advisory.py -k historical -v
 
   clients:
@@ -99,7 +118,7 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -112,8 +131,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Install the verifier and pinned client binaries
+      - name: Install the verifier, browser and pinned client binaries
         run: |
+          npm ci --prefix viewer --ignore-scripts --no-fund --no-audit
+          npm run build --prefix viewer
+          viewer/node_modules/.bin/playwright install --with-deps --only-shell chromium
           python -I -m pip install ".[agents]"
           npm ci --prefix tests/clients --no-audit --no-fund
           echo "$GITHUB_WORKSPACE/tests/clients/node_modules/.bin" >> "$GITHUB_PATH"
@@ -122,7 +144,14 @@ jobs:
       - name: Exercise skill activation, MCP and session recovery without provider credentials
         env:
           BISIM_CLIENT_E2E: "1"
-        run: python -m unittest discover -s tests -p test_clients.py -k ${{ matrix.client }} -v
+        run: |
+          python -m unittest discover -s tests -p test_clients.py -k ${{ matrix.client }} -v
+          python -m unittest discover -s tests -p test_repair_providers.py -k ${{ matrix.client }} -v
+      - name: Verify proposals, attempt limits and human review on the real checkout
+        env:
+          BISIM_REPAIR_E2E: "1"
+          BISIM_REPAIR_BROWSER: "1"
+        run: python -m unittest discover -s tests -p test_repair_e2e.py -k ${{ matrix.client }} -v
       - name: Verify Claude Code local project scope
         if: matrix.client == 'claude'
         run: BISIM_CLIENT_E2E=1 python -m unittest discover -s tests -p test_installation.py -k real_claude -v

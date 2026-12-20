@@ -52,13 +52,22 @@ export function HistoryPanel({ close }: { close: () => void }) {
           {info?.runs.map((r) => (
             <Command.Item
               key={r.id}
-              value={[r.id, r.state, r.verdict, ...r.flows].join(" ")}
+              value={[
+                r.id,
+                r.state,
+                r.verdict,
+                ...r.flows,
+                r.repair ? "repair check" : "",
+                r.migration ? "migration" : "",
+              ].join(" ")}
               onSelect={() => {
                 close();
                 go("run/" + r.id);
               }}
             >
               <span>
+                {r.repair && <small>Repair check</small>}
+                {r.migration && <small>Migration check</small>}
                 {r.flows.map(title).join(" + ")}
                 <code>{r.id.slice(0, 8)}</code>
               </span>

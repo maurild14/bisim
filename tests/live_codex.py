@@ -33,7 +33,7 @@ def _reply(result: dict) -> dict:
     raise AssertionError("Missing structured Codex tool response.")
 
 
-def _exercise(child, root, tool, arguments, skill_path, deny, dialogue):
+def _exercise(child, root, tool, arguments, skill_path, deny, dialogue, server_name="bisim"):
     messages = Queue()
 
     def read():
@@ -99,9 +99,12 @@ def _exercise(child, root, tool, arguments, skill_path, deny, dialogue):
     if thread["modelProvider"] != "fixture":
         raise AssertionError("Refusing to use any other model provider.")
     tid = thread["thread"]["id"]
-    status = request(4, "mcpServerStatus/list", threadId=tid, serverName="bisim")
+    status = request(4, "mcpServerStatus/list", threadId=tid, serverName=server_name)
     inventory = {
-        name for server in status["data"] if server["name"] == "bisim" for name in server["tools"]
+        name
+        for server in status["data"]
+        if server["name"] == server_name
+        for name in server["tools"]
     }
     if tool and tool not in inventory:
         return inventory, {"error": "unavailable"}
@@ -112,7 +115,7 @@ def _exercise(child, root, tool, arguments, skill_path, deny, dialogue):
             5,
             "mcpServer/tool/call",
             threadId=tid,
-            server="bisim",
+            server=server_name,
             tool=tool,
             arguments=arguments,
         )
@@ -186,6 +189,7 @@ def session(
     skill: bool = False,
     deny: bool = False,
     dialogue: Dialogue | None = None,
+    proposal: tuple[str, str, str] | None = None,
 ) -> tuple[set[str], dict]:
     """Start one fresh client and return its Bisim inventory and result."""
     if not env.get("HOME") or Path(env["HOME"]).resolve() == Path.home():
@@ -295,8 +299,15 @@ trust_level = "trusted"
         thread = Thread(target=server.serve_forever, args=(0.05,), daemon=True)
         thread.start()
         try:
+            command = [executable, "app-server"]
+            server_name = "bisim"
+            if proposal:
+                from bisim.session import proposal_config
+
+                server_name = "bisim_repair"
+                command.extend(["-c", proposal_config(root, *proposal)])
             with subprocess.Popen(
-                [executable, "app-server"],
+                command,
                 env=environment,
                 cwd=root,
                 text=True,
@@ -307,7 +318,7 @@ trust_level = "trusted"
             ) as child:
                 try:
                     inventory, result = _exercise(
-                        child, root, tool, arguments, skill_path, deny, dialogue
+                        child, root, tool, arguments, skill_path, deny, dialogue, server_name
                     )
                 finally:
                     child.stdin.close()

@@ -7,6 +7,8 @@ import {
   title,
   sides,
   money,
+  repairLabel,
+  shortRevision,
   type Case,
   type Run,
   type Evidence,
@@ -15,6 +17,7 @@ import {
 import { Button, More, Selector } from "./ui";
 import { Alert, Modal, Busy } from "./parts";
 import { Compare } from "./compare";
+import { Repair } from "./repair";
 import { save } from "./save";
 
 const tabs = ["Order", "Trace", "Rule"] as const;
@@ -219,6 +222,7 @@ function RunReport({
   return (
     <main className="form report">
       <h1>Run report</h1>
+      {run.repair && <p>{repairLabel}</p>}
       <p>
         {summary} · <code>{run.id.slice(0, 8)}</code>
       </p>
@@ -258,15 +262,17 @@ function RunReport({
               <div key={s} className="spread">
                 <span>{title(s)}</span>
                 <code>
-                  {plan[s]?.revision.slice(0, 10)} ·{" "}
+                  {shortRevision(plan[s], 10)} · {title(plan[s]!.router)} ·{" "}
                   {plan[s]?.reader ? "SQLite" : "No reader"}
                 </code>
               </div>
             ),
         )}
         <details>
-          <summary>Reproduce</summary>
-          <code>{command(run)}</code>
+          <summary>
+            {command(run) ? "Reproduce" : "Verification details"}
+          </summary>
+          {command(run) && <code>{command(run)}</code>}
           <p>
             Engine {plan.engine} · {plan.contract} · No exceptions
           </p>
@@ -281,7 +287,12 @@ function RunReport({
         </details>
       </div>
       <div className="actions">
-        {run.id !== "example" && plan.mode === "compare" && (
+        {plan.mode === "migration" && (
+          <Button variant="outline" onClick={() => go("migration/" + run.id)}>
+            Migration review
+          </Button>
+        )}
+        {run.id !== "example" && !run.repair && plan.mode === "compare" && (
           <Button
             variant={cases.length ? "outline" : "default"}
             disabled={busy}
@@ -305,14 +316,20 @@ function RunReport({
     </main>
   );
 }
-export function command({ plan }: Run) {
+export function command({ plan, repair }: Run) {
+  if (repair || plan.mode === "migration") return null;
   const args = ["bisim", plan.mode, "--reference", plan.reference.revision];
-  if (plan.candidate)
+  if (plan.candidate) {
+    args.push(
+      "--target",
+      plan.candidate.router === "flask" ? "flask" : "same-store",
+    );
     args.push(
       ...(plan.candidate.revision.startsWith("worktree:")
         ? ["--worktree"]
         : ["--candidate", plan.candidate.revision]),
     );
+  }
   for (const f of plan.flows) args.push("--flow", f);
   for (const s of sides)
     if (plan[s] && !plan[s].reader) args.push("--without-reader", s);
@@ -328,6 +345,7 @@ export function Result({
   report: boolean;
 }) {
   const [step, inspect] = useState<number>();
+  const [repair, showRepair] = useState(false);
   const { error, busy, perform } = useAction();
   const [request] = useState(() => crypto.randomUUID());
   const demo = run.id === "example";
@@ -352,7 +370,8 @@ export function Result({
     ["Export report", () => download("html")],
     ["Export JSON", () => download("json")],
   ];
-  if (!demo && run.plan.mode === "compare") menu.push(["Run again", repeat]);
+  const original = !demo && !run.repair && run.plan.mode === "compare";
+  if (original) menu.push(["Run again", repeat]);
   if (demo) menu.push(["Back to Bisim", () => go("home")]);
   if (flow && !item)
     return (
@@ -365,6 +384,14 @@ export function Result({
     );
   const incomplete =
     run.state !== "finished" || !!run.result?.coverage?.unfinished.length;
+  if (
+    original &&
+    run.plan.candidate?.router === "app" &&
+    !incomplete &&
+    item?.verdict === "regression" &&
+    item.first_difference
+  )
+    menu.push(["Supervised repair", () => showRepair(true)]);
   return (
     <div className="result">
       {report ||
@@ -389,6 +416,14 @@ export function Result({
             evidence={inspect}
             items={menu}
           />
+          {repair && (
+            <Repair
+              key={"repair-" + item.flow}
+              run={run}
+              item={item}
+              close={() => showRepair(false)}
+            />
+          )}
           {step != null && (
             <EvidenceView
               item={item}

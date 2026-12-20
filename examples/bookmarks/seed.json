@@ -1,0 +1,204 @@
+{
+ "version": 1,
+ "users": [
+  {
+   "id": 3,
+   "username": "alice",
+   "display_name": "Alex Doe",
+   "password_sha256": "b59017aeca4b10f03cc08157868d5209193fc356c7581cce3d66102ba4a466d7"
+  },
+  {
+   "id": 7,
+   "username": "bob",
+   "display_name": "Bobby Tables",
+   "password_sha256": "ba8336424c688a47b7faa12a7f1eb9931cb3873430776a478cfa51ddfef0f4fb"
+  },
+  {
+   "id": 11,
+   "username": "dana",
+   "display_name": "Alex Doe",
+   "password_sha256": "61458341e9b73a74727e4bfaa3c54bf63fc137cbbd615fa5d6eb5e20fa122807"
+  }
+ ],
+ "bookmarks": [
+  {
+   "id": 2,
+   "owner": "alice",
+   "title": "Café Münster guide",
+   "url": "https://example.test/alice/2",
+   "archived": false,
+   "tags": [
+    "reading",
+    "travel",
+    "café"
+   ],
+   "created_at": "2024-03-02T09:00:00Z"
+  },
+  {
+   "id": 4,
+   "owner": "bob",
+   "title": "Shell one-liners",
+   "url": "https://example.test/bob/4",
+   "archived": false,
+   "tags": [
+    "reading",
+    "tools"
+   ],
+   "created_at": "2024-03-04T09:00:00Z"
+  },
+  {
+   "id": 5,
+   "owner": "alice",
+   "title": "Reading list for 2024",
+   "url": "https://example.test/alice/5",
+   "archived": false,
+   "tags": [
+    "reading"
+   ],
+   "created_at": "2024-03-05T09:00:00Z"
+  },
+  {
+   "id": 6,
+   "owner": "alice",
+   "title": "東京 travel notes",
+   "url": "https://example.test/alice/6",
+   "archived": false,
+   "tags": [
+    "reading",
+    "travel"
+   ],
+   "created_at": "2024-03-06T09:00:00Z"
+  },
+  {
+   "id": 9,
+   "owner": "alice",
+   "title": "Ünïcödé ✓ cheatsheet",
+   "url": "https://example.test/alice/9",
+   "archived": false,
+   "tags": [
+    "travel",
+    "café"
+   ],
+   "created_at": "2024-03-09T09:00:00Z"
+  },
+  {
+   "id": 10,
+   "owner": "bob",
+   "title": "日本語 flashcards",
+   "url": "https://example.test/bob/10",
+   "archived": false,
+   "tags": [
+    "reading",
+    "日本語"
+   ],
+   "created_at": "2024-03-10T09:00:00Z"
+  },
+  {
+   "id": 12,
+   "owner": "alice",
+   "title": "Zażółć gęślą jaźń",
+   "url": "https://example.test/alice/12",
+   "archived": false,
+   "tags": [
+    "reading"
+   ],
+   "created_at": "2024-03-12T09:00:00Z"
+  },
+  {
+   "id": 13,
+   "owner": "alice",
+   "title": "Plain static site hosting",
+   "url": "https://example.test/alice/13",
+   "archived": false,
+   "tags": [
+    "reading"
+   ],
+   "created_at": "2024-03-13T09:00:00Z"
+  },
+  {
+   "id": 15,
+   "owner": "bob",
+   "title": "Bench grinder reviews",
+   "url": "https://example.test/bob/15",
+   "archived": false,
+   "tags": [
+    "tools",
+    "日本語"
+   ],
+   "created_at": "2024-03-15T09:00:00Z"
+  },
+  {
+   "id": 16,
+   "owner": "dana",
+   "title": "Garden calendar",
+   "url": "https://example.test/dana/16",
+   "archived": false,
+   "tags": [
+    "reading"
+   ],
+   "created_at": "2024-03-16T09:00:00Z"
+  },
+  {
+   "id": 17,
+   "owner": "alice",
+   "title": "Night trains in Europe",
+   "url": "https://example.test/alice/17",
+   "archived": false,
+   "tags": [
+    "travel"
+   ],
+   "created_at": "2024-03-17T09:00:00Z"
+  },
+  {
+   "id": 18,
+   "owner": "dana",
+   "title": "Weekend hikes",
+   "url": "https://example.test/dana/18",
+   "archived": false,
+   "tags": [
+    "reading",
+    "travel"
+   ],
+   "created_at": "2024-03-18T09:00:00Z"
+  },
+  {
+   "id": 19,
+   "owner": "alice",
+   "title": "Old archived recipe",
+   "url": "https://example.test/alice/19",
+   "archived": true,
+   "tags": [],
+   "created_at": "2024-03-19T09:00:00Z"
+  },
+  {
+   "id": 21,
+   "owner": "bob",
+   "title": "Retired toolbox list",
+   "url": "https://example.test/bob/21",
+   "archived": true,
+   "tags": [
+    "tools"
+   ],
+   "created_at": "2024-03-21T09:00:00Z"
+  },
+  {
+   "id": 22,
+   "owner": "alice",
+   "title": "Cortado & croissant map",
+   "url": "https://example.test/alice/22",
+   "archived": false,
+   "tags": [
+    "café"
+   ],
+   "created_at": "2024-03-22T09:00:00Z"
+  }
+ ],
+ "deleted_ids": [
+  1,
+  8,
+  14,
+  20,
+  23,
+  60
+ ]
+}

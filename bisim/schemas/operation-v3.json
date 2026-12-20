@@ -1,0 +1,337 @@
+{
+  "$defs": {
+    "Binding": {
+      "additionalProperties": false,
+      "properties": {
+        "argv": {
+          "default": [],
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "maxItems": 128,
+          "title": "Argv",
+          "type": "array"
+        },
+        "body": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "channel": {
+          "enum": [
+            "cli",
+            "file",
+            "http",
+            "browser",
+            "library",
+            "event"
+          ],
+          "title": "Channel",
+          "type": "string"
+        },
+        "files": {
+          "additionalProperties": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "default": {},
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Files",
+          "type": "object"
+        },
+        "headers": {
+          "additionalProperties": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "default": {},
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Headers",
+          "type": "object"
+        },
+        "method": {
+          "default": "GET",
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "outputs": {
+          "default": [],
+          "items": {
+            "maxLength": 65536,
+            "type": "string"
+          },
+          "title": "Outputs",
+          "type": "array"
+        },
+        "path": {
+          "default": "/",
+          "maxLength": 65536,
+          "title": "Path",
+          "type": "string"
+        },
+        "stdin": {
+          "default": "",
+          "maxLength": 65536,
+          "title": "Stdin",
+          "type": "string"
+        }
+      },
+      "required": [
+        "channel"
+      ],
+      "title": "Binding",
+      "type": "object"
+    },
+    "Case": {
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Actor",
+          "type": "string"
+        },
+        "entity": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Entity",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "control",
+            "counterexample",
+            "challenge",
+            "example"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "rules": {
+          "items": {
+            "$ref": "#/$defs/Rule"
+          },
+          "maxItems": 128,
+          "minItems": 1,
+          "title": "Rules",
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "title": "Steps",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "actor",
+        "entity",
+        "kind",
+        "steps",
+        "rules"
+      ],
+      "title": "Case",
+      "type": "object"
+    },
+    "JsonValue": {},
+    "Rule": {
+      "additionalProperties": false,
+      "properties": {
+        "at": {
+          "enum": [
+            "before",
+            "response",
+            "commit",
+            "event"
+          ],
+          "title": "At",
+          "type": "string"
+        },
+        "counterexample": {
+          "$ref": "#/$defs/JsonValue",
+          "default": null
+        },
+        "expected": {
+          "$ref": "#/$defs/JsonValue"
+        },
+        "id": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "normalize": {
+          "default": "strict",
+          "enum": [
+            "strict",
+            "singleton",
+            "object",
+            "boolean",
+            "json"
+          ],
+          "title": "Normalize",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 65536,
+          "title": "Path",
+          "type": "string"
+        },
+        "reason": {
+          "default": "",
+          "maxLength": 65536,
+          "title": "Reason",
+          "type": "string"
+        },
+        "step": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Step",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "step",
+        "at",
+        "path",
+        "expected"
+      ],
+      "title": "Rule",
+      "type": "object"
+    },
+    "Step": {
+      "additionalProperties": false,
+      "properties": {
+        "capture": {
+          "default": {},
+          "patternProperties": {
+            "^[a-z][a-z0-9_.-]{0,63}$": {
+              "maxLength": 65536,
+              "type": "string"
+            }
+          },
+          "propertyNames": {
+            "maxLength": 65536
+          },
+          "title": "Capture",
+          "type": "object"
+        },
+        "changes": {
+          "anyOf": [
+            {
+              "items": {
+                "maxLength": 65536,
+                "pattern": "^[a-z][a-z0-9_]{0,29}\\.(INSERT|UPDATE|DELETE)$",
+                "type": "string"
+              },
+              "maxItems": 60,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Changes"
+        },
+        "id": {
+          "maxLength": 65536,
+          "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Binding"
+        },
+        "target": {
+          "$ref": "#/$defs/Binding"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "target"
+      ],
+      "title": "Step",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "cases": {
+      "items": {
+        "$ref": "#/$defs/Case"
+      },
+      "maxItems": 256,
+      "minItems": 1,
+      "title": "Cases",
+      "type": "array"
+    },
+    "criticality": {
+      "default": "required",
+      "enum": [
+        "required",
+        "optional"
+      ],
+      "title": "Criticality",
+      "type": "string"
+    },
+    "id": {
+      "maxLength": 65536,
+      "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+      "title": "Id",
+      "type": "string"
+    },
+    "owner": {
+      "default": "reviewer",
+      "maxLength": 65536,
+      "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+      "title": "Owner",
+      "type": "string"
+    },
+    "requires": {
+      "default": [],
+      "items": {
+        "maxLength": 65536,
+        "pattern": "^[a-z][a-z0-9_.-]{0,63}$",
+        "type": "string"
+      },
+      "title": "Requires",
+      "type": "array"
+    },
+    "schema": {
+      "const": "operation/v3",
+      "title": "Schema",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema",
+    "id",
+    "cases"
+  ],
+  "title": "Operation",
+  "type": "object"
+}

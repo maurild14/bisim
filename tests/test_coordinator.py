@@ -77,6 +77,13 @@ class CoordinatorTests(unittest.TestCase):
         self.assertEqual(row["exit_code"], 1)
         self.assertFalse(row["result"]["coverage"]["complete"])
 
+    def test_interruption_preserves_earlier_verdict_and_failed_checkpoint(self):
+        row, _ = self.run_case([9000, 9000, 10000], flows=["wholesale", "retail"])
+        self.assertEqual(row["result"]["verdict"], "regression")
+        self.assertEqual(row["result"]["coverage"]["unfinished"], ["retail"])
+        self.assertEqual(row["result"]["first_difference"]["field"], "amount")
+        self.assertEqual(row["exit_code"], 1)
+
     def test_interrupted_run_records_unfinished_flows(self):
         row, _ = self.run_case([9000, 9000])
         self.assertEqual(row["exit_code"], 4)

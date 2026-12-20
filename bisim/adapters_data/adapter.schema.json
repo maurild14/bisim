@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Library stdio adapter v2",
+  "oneOf": [
+    { "$ref": "#/$defs/request" },
+    { "$ref": "#/$defs/reply" }
+  ],
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[0-9a-f]{32}$", "maxLength": 32 },
+    "capabilities": { "const": ["reset", "invoke", "observe"] },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "id", "operation", "deadline_ms", "cancel", "capabilities", "case", "returns"],
+      "properties": {
+        "schema": { "const": "adapter/v2" },
+        "id": { "$ref": "#/$defs/id" },
+        "operation": { "const": "library.return" },
+        "deadline_ms": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "cancel": { "const": "terminate" },
+        "capabilities": { "$ref": "#/$defs/capabilities" },
+        "case": { "enum": ["control", "changed", "missing", "reset-failed"] },
+        "returns": { "const": ["north/17", "north/17"] }
+      }
+    },
+    "reply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema", "id", "operation", "capabilities", "reset", "facts"],
+      "properties": {
+        "schema": { "const": "reply/v2" },
+        "id": { "$ref": "#/$defs/id" },
+        "operation": { "const": "library.return" },
+        "capabilities": { "$ref": "#/$defs/capabilities" },
+        "reset": { "oneOf": [{ "$ref": "#/$defs/id" }, { "type": "null" }] },
+        "facts": {
+          "type": "array",
+          "maxItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rule", "type", "value"],
+            "properties": {
+              "rule": { "const": "available" },
+              "type": { "const": "integer" },
+              "value": { "type": "integer", "minimum": 0, "maximum": 2 }
+            }
+          }
+        }
+      },
+      "if": { "properties": { "reset": { "type": "null" } } },
+      "then": { "properties": { "facts": { "maxItems": 0 } } }
+    }
+  }
+}

@@ -123,22 +123,38 @@ class Sandbox:
         grep -q ' / [^ ]* ro,' /proc/mounts
         chromium-browser --version
         node -v
+        python3 -I -B -c 'import platform, importlib.metadata, sqlite3, flask
+print(platform.python_version())
+print(importlib.metadata.version("flask"))'
         """
         info = self._run(
             "run", "--rm", *_FLAGS, "--network=none", "--memory=512m", self.image, "sh", "-c", probe
         ).splitlines()
-        if len(info) != 2 or not re.fullmatch(r"Chromium [0-9.]+.*", info[0]):
-            raise ConfigurationError("Expected an isolated Chromium runtime.")
+        if (
+            len(info) != 4
+            or not re.fullmatch(r"Chromium [0-9.]+.*", info[0])
+            or not all(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", value) for value in info[2:])
+        ):
+            raise ConfigurationError("Rebuild the isolated runtime with Chromium and Flask.")
         return {
             "image": self.image,
             "chromium": info[0].split()[1],
             "node": info[1],
+            "python": info[2],
+            "flask": info[3],
             "network": "loopback",
             "privileged": False,
             "reader": "sqlite",
         }
 
-    def observe(self, source: Snapshot, flow: str, *, reader: bool) -> dict:
+    def observe(
+        self, source: Snapshot, flow: str, *, reader: bool, experiment: str | None = None
+    ) -> dict:
+        script = "/opt/bisim/observer.cjs"
+        if experiment is not None:
+            if experiment not in ("direct", "preview-save") or not reader:
+                raise ConfigurationError("Unsupported checkout experiment.")
+            script = "/opt/bisim/reproduction.cjs"
         # No volume or writable layer survives between observations, even for
         # the two reference passes. Cleanup runs in reverse dependency order.
         lease = self.lease or secrets.token_hex(16)
@@ -181,6 +197,7 @@ class Sandbox:
                 "160",
                 "sh",
                 "/opt/bisim/start.sh",
+                source.router,
             )
             if self.cancelled():
                 raise Cancelled
@@ -211,10 +228,10 @@ class Sandbox:
                 f"type=volume,source={volume},target=/data,readonly",
                 self.image,
                 "node",
-                "/opt/bisim/observer.cjs",
+                script,
                 flow,
                 source.save_action,
-                "sqlite" if reader else "none",
+                experiment or ("sqlite" if reader else "none"),
             ]
             return self._collect(command)
 

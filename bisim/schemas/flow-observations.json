@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Synthetic reference observations for bisim flow review",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "graph_digest", "steps", "runs"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "graph_digest": {"type": "string", "pattern": "^[a-f0-9]{64}$", "maxLength": 64},
+    "steps": {
+      "type": "array", "minItems": 1, "maxItems": 32,
+      "items": {"$ref": "#/$defs/planned"}
+    },
+    "runs": {"type": "array", "maxItems": 2, "items": {"$ref": "#/$defs/run"}}
+  },
+  "$defs": {
+    "index": {"type": "integer", "minimum": 1, "maximum": 32},
+    "control": {"type": "integer", "minimum": 0, "maximum": 65535},
+    "step": {
+      "type": "object",
+      "required": ["actor", "branch", "checkpoint", "operation", "effect"],
+      "properties": {
+        "actor": {"$ref": "#/$defs/index"},
+        "branch": {"$ref": "#/$defs/index"},
+        "checkpoint": {"$ref": "#/$defs/index"},
+        "operation": {"type": "string", "pattern": "^n[1-9][0-9]{0,3}$"}
+      }
+    },
+    "planned": {
+      "$ref": "#/$defs/step",
+      "unevaluatedProperties": false,
+      "required": ["required"],
+      "properties": {
+        "effect": {"enum": ["none", "read", "write"]},
+        "required": {
+          "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true,
+          "items": {"$ref": "#/$defs/index"}
+        }
+      }
+    },
+    "observed": {
+      "$ref": "#/$defs/step",
+      "unevaluatedProperties": false,
+      "required": ["observations"],
+      "properties": {
+        "effect": {"enum": ["none", "read", "write", "unknown"]},
+        "observations": {
+          "type": "array", "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["slot", "value"],
+            "properties": {
+              "slot": {"$ref": "#/$defs/index"},
+              "value": {"type": ["boolean", "integer"], "minimum": -1024, "maximum": 1024}
+            }
+          }
+        }
+      }
+    },
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reset", "clock", "seed", "steps"],
+      "properties": {
+        "reset": {"type": "integer", "minimum": 1, "maximum": 64},
+        "clock": {"$ref": "#/$defs/control"},
+        "seed": {"$ref": "#/$defs/control"},
+        "steps": {"type": "array", "maxItems": 32, "items": {"$ref": "#/$defs/observed"}}
+      }
+    }
+  }
+}

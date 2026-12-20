@@ -1,5 +1,6 @@
 """Serve only a disposable full clone for the Playwright suite."""
 
+import json
 import os
 import subprocess
 import sys
@@ -25,18 +26,32 @@ def main():
             "PATH": os.pathsep.join((str(Path(sys.executable).parent), os.environ["PATH"])),
         }
         with patch.dict(os.environ, env):
+            if sys.argv[1:] == ["--library"]:
+                from bisim import adapters, rehearsal
+
+                for name in adapters.NAMES:
+                    adapters.install(rehearsal.directory(), name)
             subprocess.run(
                 ["git", "clone", "--no-hardlinks", "--quiet", ".", str(project)],
                 capture_output=True,
                 check=True,
                 timeout=40,
             )
-            with Server(project) as app:
+            if sys.argv[1:] == ["--record"]:
+                from bisim import rehearsal
+
+                app = Server(None, record=rehearsal.inspect(str(project)))
+            else:
+                app = Server(project)
+            with app:
                 thread = threading.Thread(target=app.serve_forever, args=(0.05,), daemon=True)
                 thread.start()
                 try:
                     # A private pipe to the parent Playwright worker only.
-                    print(app.link(), flush=True)
+                    if sys.argv[1:] == ["--task"]:
+                        print(json.dumps({"url": app.link(), "base": str(base)}), flush=True)
+                    else:
+                        print(app.link(), flush=True)
                     sys.stdin.readline()
                 finally:
                     app.shutdown()

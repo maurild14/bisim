@@ -25,6 +25,32 @@ An illustrative contract expects one order for the synthetic item `SKU-01`. Each
 
 Use exact monetary conversion with an explicit currency. Two USD 90 orders violate the count rule even when both amounts match. A USD 100 write breaks the amount rule even when both screens show USD 90. If a required reader is unavailable, record the coverage gap and withhold approval. Without a confirmed violation, the result is **inconclusive**.
 
+## Field Paper rewrite
+
+**Under evaluation · JavaScript / Next.js Pages Router → Python / Flask.** The [checkout exercise](../quickstart.md#compare-the-flask-rewrite) runs the bundled Field Paper store at `4968138` against its rewrite at `224eceb`. The [Flask server](../../examples/python-store/checkout.py) renders the order summary, computes prices and commits the order. [Browser JavaScript](../../examples/python-store/templates/checkout.html) handles selection, review, Back and submission. The [adapter](../../bisim/source.py) maps **Save** to **Place order**.
+
+The [A8 tests](../../tests/test_python_store.py) ran six cases in 17 isolated browser sessions. Each case started with two clean reference purchases. Where the reference qualified, the candidate made its own purchase on a fresh volume. Both stores use the same SQLite schema, so the [read-only observer](../../runtime/reader.cjs) can inspect each database independently. The [comparator](../../bisim/comparison.py) stayed unchanged at Git blob `617675d82a0442b192f359a14b9726d2d2b0829e`.
+
+| Case | Observed evidence | Verdict |
+| --- | --- | --- |
+| Wholesale | Review and confirmation showed USD 90. One unit of `SKU-01` persisted in one USD 90 order. | Pass |
+| Retail | Review and confirmation showed USD 100. One unit of `SKU-01` persisted in one USD 100 order. | Pass |
+| Lost discount | Confirmation showed USD 90. One order stored USD 100. | Regression at Save · amount |
+| Duplicate | Confirmation showed USD 90. Two orders stored USD 90 each. | Regression at Save · count |
+| Missing reference reader | No independent reference read. Bisim skipped the candidate. | Inconclusive |
+| Missing candidate reader | Confirmation showed USD 90. The saved order remained unverified. | Inconclusive |
+
+Both faults changed only the Python write in a disposable copy. All three confirmation screenshot hashes matched within each faulty case. The controls returned HTTP 201 for every purchase. Both missing-reader cases left coverage incomplete.
+
+| Component | Tested versions |
+| --- | --- |
+| Windows host with Linux containers | Python 3.12.10, Docker Engine 29.8.1 |
+| Reference | Node.js 24.24.0, Next.js 16.5.1, React and React DOM 19.3.1 |
+| Candidate | Python 3.14.11, Flask 3.1.3 |
+| Browser and storage | Playwright Core 1.66.0, Chromium 158.0.8127.107, SQLite 3.54.1 in Python and Node.js |
+
+This covers the two synthetic flows, one item and one currency on local Docker. The [runtime build](../../runtime/Dockerfile) obtains Python, Flask and Chromium from Alpine, so rebuilds can change versions. An independent project with its own dependencies, authorized readers and approved isolation still needs to pass [A8](acceptance.md#delivery-tests) before this pair qualifies for broader support.
+
 ## What the cross-language trial established
 
 The PRD describes two hand-built synthetic stores. Python 3.12 persisted orders in SQLite. TypeScript on Node.js 24 used JSON files. Playwright drove both interfaces in Chrome. An external program read and compared the saved orders. Each case started from independent data and ran three times.

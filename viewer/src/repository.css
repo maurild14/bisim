@@ -1,0 +1,212 @@
+.repo {
+  width: min(100%, 840px);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 36px auto 64px;
+}
+.repo h1 {
+  margin: 6px 0 10px;
+}
+.repo h2 {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 550;
+  letter-spacing: -0.03em;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.repo h3 {
+  font-size: 15px;
+  font-weight: 500;
+}
+.repo section {
+  margin: 28px 0;
+}
+.repo label:not(.choice) {
+  display: block;
+  text-align: left;
+  margin: 16px 0;
+  font-weight: 500;
+}
+.repo input,
+.repo select,
+.repo textarea {
+  display: block;
+  width: 100%;
+  color: white;
+  background: #0a0a0a;
+  border: 1px solid var(--stroke);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-top: 8px;
+  min-width: 0;
+}
+.repo input:focus-visible {
+  outline: 2px solid var(--accent) !important;
+}
+.repo label.repo-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.repo-check input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.repo textarea,
+.repo pre,
+.repo-dialog pre {
+  font:
+    13px/20px GeistMono,
+    monospace;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 340px;
+  tab-size: 2;
+}
+.repo pre,
+.repo-dialog pre {
+  background: var(--panel);
+  border-radius: 10px;
+  color: #d4d4d8;
+  padding: 12px;
+}
+.repo summary {
+  line-height: 24px;
+}
+.repo-intro {
+  text-align: center;
+  margin-bottom: 28px;
+}
+.repo-intro h1 {
+  margin-top: 24px;
+}
+.repo-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.repo-columns > * {
+  min-width: 0;
+}
+.repo .repo-pick,
+.repo article,
+.repo-editor {
+  margin: 0;
+  text-align: left;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 22px;
+  background: var(--panel);
+}
+.repo-pick .button.outline {
+  width: 100%;
+}
+.repo-pick details,
+.repo article details {
+  margin-top: 14px;
+  padding: 12px 0 0;
+}
+.repo-open {
+  max-width: 760px;
+}
+.repo-open form {
+  text-align: center;
+}
+.repo-open fieldset > .repo-pick {
+  margin-top: 16px;
+}
+.repo-open fieldset > .button {
+  margin-top: 28px;
+}
+.repo-actions,
+.repo-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 16px 0;
+}
+.repo-line {
+  margin: 4px 0;
+  justify-content: space-between;
+}
+.repo-gap,
+.repo-finding {
+  margin: 16px 0;
+  border-left: 2px solid var(--accent);
+  padding-left: 14px;
+}
+.repo-finding .repo-columns {
+  margin-top: 20px;
+}
+.repo-finding h2 {
+  font-size: 22px;
+  line-height: 30px;
+}
+.repo article p,
+.repo-dialog p,
+.repo-editor p {
+  margin: 10px 0;
+}
+.repo .button {
+  min-height: 40px;
+  height: auto;
+  max-width: 100%;
+  padding-block: 8px;
+}
+.repo-editor fieldset {
+  min-width: 0;
+}
+.repo-editor legend {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 24px;
+}
+.repo-editor details {
+  margin: 14px 0;
+}
+.repo-editor .repo-checks {
+  border: 1px solid var(--stroke);
+  border-radius: 12px;
+  padding: 0 16px 16px;
+  margin: 18px 0;
+}
+.repo-editor .repo-checks legend {
+  padding: 0 6px;
+}
+.repo-editor .repo-checks summary {
+  padding: 4px 0;
+}
+.repo-dialog {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .repo-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .repo .repo-pick,
+  .repo article,
+  .repo-editor {
+    padding: 16px;
+  }
+  .repo h1 {
+    font-size: 32px;
+    line-height: 40px;
+  }
+  .repo .button {
+    padding-inline: 12px;
+  }
+  .repo input,
+  .repo textarea,
+  .repo select {
+    font-size: 16px;
+  }
+}

@@ -14,6 +14,7 @@ from .coordinator import FLOWS, execute
 from .disclosure import public_report, public_summary
 from .project import (
     DEFAULT_STORE,
+    FLASK_STORE,
     STEPS,
     defaults,
     import_flow,
@@ -24,6 +25,7 @@ from .project import (
     save_profile,
 )
 from .registry import Registry, RegistryError
+from .rehearsal import register
 from .sandbox import Sandbox
 from .source import ConfigurationError, project_root
 from .worker import launch, listen
@@ -40,17 +42,46 @@ class Parser(argparse.ArgumentParser):
 
 
 def parser() -> Parser:
+    from .application_cli import register as register_application
+    from .data_cli import register as register_data
+    from .discovery_cli import register as register_flows
+    from .transfer_cli import register as register_transfer
+
     cli = Parser(
         prog="bisim",
-        description="Compare two revisions of a supported checkout.",
+        description="Inspect projects, rehearse migrations or compare checkout revisions.",
         epilog="Add --json for one structured response. Terminal output never uses color.",
     )
     cli.add_argument("--version", action="version", version=f"bisim {__version__}")
     cli.add_argument("--project", type=Path, default=Path.cwd(), help="Git checkout to verify")
     commands = cli.add_subparsers(dest="command", required=True)
+    commands.add_parser("repo", help="Compare or migrate independent repositories")
+    register(commands)
+    register_flows(commands)
+    register_data(commands)
+    register_application(commands)
+    register_transfer(commands)
     view = commands.add_parser("view", help="Open the private project viewer in your browser")
     view.add_argument("id", nargs="?", help="Open one run directly")
     view.add_argument("--flow", choices=FLOWS, help="Select one case in the run")
+    view.add_argument(
+        "--session",
+        choices=CLIENTS,
+        action="append",
+        default=[],
+        help="Enable supervised repair in this interactive project client (repeatable)",
+    )
+    proposal = commands.add_parser("proposal", help="Read or submit one authorized project task")
+    proposal.add_argument("id")
+    proposal.add_argument("flow", choices=FLOWS)
+    proposal.add_argument("attempt")
+    proposal.add_argument("--submit", action="store_true", help="Read replacement UTF-8 from stdin")
+    proposal.add_argument(
+        "--mcp", action="store_true", help="Serve this authorized Codex task over stdio"
+    )
+    migration = commands.add_parser("migration", help="Read or submit one approved migration task")
+    migration.add_argument("id")
+    migration.add_argument("--submit", action="store_true", help="Read one replacement from stdin")
     doctor = commands.add_parser("doctor", help="Check runtime or agent connectivity")
     doctor.add_argument("--client", choices=CLIENTS, help="Probe a project connection")
     for name in ("connect", "disconnect"):
@@ -88,6 +119,12 @@ def parser() -> Parser:
             cmd.add_argument("id", help="Prior comparison ID")
         if command != "capture":
             cmd.add_argument("--candidate", help="Candidate Git revision")
+        if command in ("init", "compare"):
+            cmd.add_argument(
+                "--target",
+                choices=("flask", "same-store"),
+                help="Use the bundled Python / Flask candidate or the reference store path",
+            )
         if command == "init":
             cmd.add_argument("--write", action="store_true", help="Save these revisions privately")
             continue
@@ -143,6 +180,12 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
         previous = reg.get(args.id)
         parent = previous["id"]
         old = previous["plan"]
+        if old["mode"] == "migration":
+            raise ConfigurationError("Review the migration in the viewer before a fresh plan.")
+        if old["mode"] == "repair":
+            raise ConfigurationError(
+                "This was a disposable proposal. Compare the reviewed working copy instead."
+            )
         if old["mode"] == "capture" and args.candidate:
             raise ConfigurationError("A capture has no candidate.")
         stores, settings = restore(root, old, args.candidate)
@@ -151,6 +194,10 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
     else:
         mode = args.command
         settings = defaults(reg.path.parent)
+        if getattr(args, "target", None) == "flask":
+            settings["candidate_folder"] = FLASK_STORE
+        elif getattr(args, "target", None) == "same-store" or args.store:
+            settings.pop("candidate_folder", None)
         for key, value in [
             ("folder", args.store),
             ("reference", args.reference),
@@ -170,7 +217,15 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
             flows = [import_flow(args.import_flow)]
 
     box = Sandbox()
-    plan = make_plan(stores, settings["folder"], mode, flows, missing, box.diagnose())
+    plan = make_plan(
+        stores,
+        settings["folder"],
+        mode,
+        flows,
+        missing,
+        box.diagnose(),
+        candidate_folder=settings.get("candidate_folder"),
+    )
     row, created = reg.register(plan, args.request_id, parent)
     run_id = row["id"]
     if args.defer:
@@ -190,6 +245,27 @@ def _submit(root: Path, reg: Registry, args, machine: bool) -> tuple[dict, int]:
 
 
 def dispatch(args, machine: bool) -> tuple[dict, int]:
+    if args.command == "transfer":
+        from .transfer_cli import dispatch as transfer
+
+        record, code = transfer(args)
+        return {"schema_version": 2, **record}, code
+    if args.command == "application":
+        from .application_cli import dispatch as application
+
+        return {"schema_version": 2, **application(args)}, 0
+    if args.command == "data":
+        from .data_cli import dispatch as dispatch_data
+
+        return dispatch_data(args)
+    if args.command == "flow":
+        from .discovery_cli import dispatch as dispatch_flow
+
+        return dispatch_flow(args)
+    if args.command == "project":
+        from .rehearsal import dispatch as dispatch_project
+
+        return dispatch_project(args)
     root = project_root(args.project)
     if args.command == "worker":
         return listen(root, args.client), 0
@@ -220,7 +296,7 @@ def dispatch(args, machine: bool) -> tuple[dict, int]:
             "free_bytes": shutil.disk_usage(root).free,
             "git": True,
             "permissions": "non-root, read-only, no capabilities",
-            "flow_adapters": ["pages", "app"],
+            "flow_adapters": ["pages", "app", "flask"],
             "steps": STEPS,
         }, 0
     if args.command == "init":
@@ -229,6 +305,8 @@ def dispatch(args, machine: bool) -> tuple[dict, int]:
             "candidate": args.candidate or "HEAD",
             "folder": args.store or DEFAULT_STORE,
         }
+        if args.target == "flask":
+            config["candidate_folder"] = FLASK_STORE
         stores = resolve(root, config)
         if args.write:
             save_profile(
@@ -241,6 +319,25 @@ def dispatch(args, machine: bool) -> tuple[dict, int]:
         }, 0
 
     reg = Registry(private_directory(root))
+    if args.command in ("proposal", "migration"):
+        if not machine:
+            raise ConfigurationError(f"Use --json for a {args.command} task.")
+        content = None
+        if args.submit:
+            try:
+                data = sys.stdin.buffer.read(131073)
+                if len(data) > 131072:
+                    raise ValueError
+                content = data.decode("utf-8-sig").replace("\r\n", "\n")
+            except ValueError:
+                raise ConfigurationError("Expected a small UTF-8 source file.") from None
+        if args.command == "migration":
+            from .migration import handoff as migrate
+
+            return migrate(root, reg, args.id, content), 0
+        from .repair import handoff
+
+        return handoff(root, reg, (args.id, args.flow), args.attempt, content), 0
     if args.command == "list":
         return {"runs": [public_summary(row) for row in reg.list_runs()]}, 0
     if args.command == "inspect":
@@ -266,9 +363,38 @@ def dispatch(args, machine: bool) -> tuple[dict, int]:
 def _display(report: dict) -> str:
     if "error" in report:
         return report["error"]
+    if report.get("schema_version") == 2:
+        if report["schema"].startswith("transfer-"):
+            from .transfer_cli import display as display_transfer
+
+            return display_transfer(report)
+        if report["schema"].startswith("application-"):
+            if report["schema"] == "application-demo/v2":
+                first = report["failure"]["differences"][0]
+                return (
+                    f"Regression in {first['case']} · {first['rule']} · {', '.join(first['files'])}\n"
+                    f"Expected {first['expected']} · observed {first['observed']}\n"
+                    "Correction passed all checks. Review a new proposal in bisim view."
+                )
+            return json.dumps(report, indent=2)
+        if report["schema"].startswith(("data/", "data-")):
+            from .data_cli import display as display_data
+
+            return display_data(report)
+        if report.get("schema", "").startswith("flow-"):
+            from .discovery_cli import display as display_flow
+
+            return display_flow(report)
+        from .rehearsal import display
+
+        return display(report)
     if "id" not in report:
         return json.dumps(report, indent=2)
     lines = [f"{report['id']}  {report['state']}"]
+    if report.get("repair"):
+        lines.append("Disposable proposal. This result covers only the proposed file.")
+    if report.get("plan", {}).get("mode") == "migration":
+        lines.append("Migration check. Review both flows in the viewer.")
     result = report.get("result") or {}
     for case in result.get("cases", []):
         line = f"{case['flow']} · {case['verdict'] or 'pending review'}"
@@ -317,25 +443,72 @@ def _mcp(args) -> int:
 def main(argv: list[str] | None = None) -> int:
     tokens = list(sys.argv[1:] if argv is None else argv)
     machine = "--json" in tokens
+    clean = [t for t in tokens if t not in ("--json", "--no-color")]
+    if clean[:1] == ["repo"]:
+        from .repo_cli import main as repo_main
+
+        return repo_main(clean[1:], machine)
+    args = None
     try:
         args = parser().parse_args([t for t in tokens if t not in ("--json", "--no-color")])
+        if args.command in ("application", "transfer") and args.action == "mcp":
+            if machine:
+                raise ConfigurationError("Choose one author transport.")
+            _require_agents()
+            if args.command == "transfer":
+                from .transfer_cli import serve_task
+            else:
+                from .application_cli import serve_task
+
+            return serve_task(args)
         if args.command == "view":
             from .viewer import serve
 
             if machine:
                 raise ConfigurationError("Use inspect for a JSON report.")
-            return serve(project_root(args.project), args.id, args.flow)
+            return serve(args.project, args.id, args.flow, providers=args.session)
+        if args.command == "proposal" and args.mcp:
+            if machine or args.submit:
+                raise ConfigurationError("Choose one proposal transport.")
+            _require_agents()
+            from .proposal_tools import ProposalTools
+            from .protocol import serve
+
+            task = ProposalTools(project_root(args.project), args.id, args.flow, args.attempt)
+            serve(task, sys.stdin.buffer, sys.stdout.buffer)
+            return 0
         if args.command == "mcp":
             machine = False
             _require_agents()
             return _mcp(args)
+        if args.command in ("project", "flow", "data") and getattr(args, "view", False) and machine:
+            raise ConfigurationError("Choose either the viewer or JSON.")
         report, code = dispatch(args, machine)
+        if args.command in ("project", "flow", "data") and getattr(args, "view", False):
+            from .viewer import serve_record
+
+            serve_record(report)
+            return code
     except (ConfigurationError, RegistryError) as exc:
         report, code = {"error": str(exc)}, 3
     except KeyboardInterrupt:
         report, code = {"error": "Interrupted."}, 5
     except Exception:  # noqa: BLE001 - never send local tracebacks or private values to callers
         report, code = {"error": "Internal error. Check the private project state and runtime."}, 4
+    # Parsing can fail before argparse returns a namespace. Preserve the v2
+    # error contract even when the caller supplied global options first.
+    if "error" in report and args is None:
+        leading = [t for t in tokens if t not in ("--json", "--no-color")]
+        while leading and (leading[0] == "--project" or leading[0].startswith("--project=")):
+            del leading[: 2 if leading[0] == "--project" else 1]
+    if "error" in report and (
+        args.command in ("project", "flow", "data", "application", "transfer")
+        if args
+        else leading[:1] in (["project"], ["flow"], ["data"], ["application"], ["transfer"])
+    ):
+        from .rehearsal import failure
+
+        report = failure(report["error"], code)
     if machine:
         print(json.dumps({"schema_version": 1, **report}, allow_nan=False))
     else:

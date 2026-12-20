@@ -1,4 +1,4 @@
-"""Resolve an immutable, bounded Next.js checkout without checking it out."""
+"""Resolve an immutable, bounded store snapshot without checking it out."""
 
 import hashlib
 import io
@@ -9,14 +9,7 @@ import tarfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# Only these two pilot adapters are supported. Never pass repository config,
-# credentials, install hooks, archives, or symlinks into a runtime.
-_SHARED = {"lib/catalog.js", "lib/checkout.js", "lib/orders.js"}
-_LAYOUTS = {
-    "pages": _SHARED | {"pages/index.js", "pages/api/orders.js"},
-    "app": _SHARED | {"app/layout.js", "app/page.js", "app/api/orders/route.js"},
-}
-_LIMIT = 256 * 1024
+from .checkout import _ALLOWED_FILES, _LAYOUTS, _LIMIT, SAVE_ACTIONS, descriptor
 
 
 class ConfigurationError(Exception):
@@ -50,7 +43,7 @@ def _layout(files: set[str]) -> str:
     for name, expected in _LAYOUTS.items():
         if files == expected:
             return name
-    raise ConfigurationError("Expected exactly the supported Pages or App checkout source files.")
+    raise ConfigurationError("Expected exactly the supported Pages, App or Flask checkout files.")
 
 
 def _worktree(root: Path, folder: str) -> dict[str, bytes]:
@@ -65,7 +58,7 @@ def _worktree(root: Path, folder: str) -> dict[str, bytes]:
             continue
         name = path.relative_to(directory).as_posix()
         if (
-            name not in _LAYOUTS["pages"] | _LAYOUTS["app"]
+            name not in _ALLOWED_FILES
             or not path.is_file()
             or path.stat().st_nlink != 1
             or path.stat().st_size > _LIMIT
@@ -97,25 +90,17 @@ class Snapshot:
     digest: str
     archive: bytes = field(repr=False)
 
+    def files(self) -> dict[str, bytes]:
+        """Read the verifier's own canonical archive without extracting any paths."""
+        with tarfile.open(fileobj=io.BytesIO(self.archive)) as archive:
+            return {item.name: archive.extractfile(item).read() for item in archive}
+
     @property
     def save_action(self) -> str:
-        return "Save" if self.router == "pages" else "Confirm purchase"
+        return SAVE_ACTIONS[self.router]
 
     def descriptor(self, reader: bool) -> dict:
-        return {
-            "revision": self.revision,
-            "router": self.router,
-            "sha256": self.digest,
-            "reader": "sqlite" if reader else None,
-            "actions": {"review": "Review order", "back": "Back", "save": self.save_action},
-            "lifecycle": {
-                "prepare": "copy verified source into the isolated Next.js runtime",
-                "start": "next dev --webpack on loopback",
-                "ready": "HTTP GET / succeeds",
-                "reset": "fresh SQLite volume",
-                "stop": "remove both containers and the volume",
-            },
-        }
+        return descriptor(self, reader)
 
 
 def snapshot(root: Path, revision: str, folder: str, *, worktree: bool = False) -> Snapshot:
@@ -136,7 +121,14 @@ def snapshot(root: Path, revision: str, folder: str, *, worktree: bool = False) 
             .strip()
         )
         files = _committed(root, folder, revision)
+    return freeze(files, None if worktree else revision)
+
+
+def freeze(files: dict[str, bytes], revision: str | None = None) -> Snapshot:
+    """Create an immutable checkout, including an in-memory candidate overlay."""
     router = _layout(set(files))
+    if any(len(data) > _LIMIT for data in files.values()):
+        raise ConfigurationError("Store sources must be small regular files.")
     content = io.BytesIO()
     with tarfile.open(fileobj=content, mode="w") as tar:
         for name, data in sorted(files.items()):
@@ -145,4 +137,4 @@ def snapshot(root: Path, revision: str, folder: str, *, worktree: bool = False) 
             tar.addfile(info, io.BytesIO(data))
     archive = content.getvalue()
     digest = hashlib.sha256(archive).hexdigest()
-    return Snapshot("worktree:" + digest if worktree else revision, router, digest, archive)
+    return Snapshot(revision or "worktree:" + digest, router, digest, archive)
