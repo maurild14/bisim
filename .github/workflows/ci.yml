@@ -12,7 +12,7 @@ jobs:
   checks:
     name: Python ${{ matrix.python }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     strategy:
       matrix:
         python: ["3.10", "3.12"]
@@ -24,6 +24,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
+      # The migration workers run Node 24, and their tests read its report format.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
       - name: Validate documentation and agent guides
         run: python -I scripts/context.py
       - name: Check the source tree for private markers
@@ -33,8 +38,8 @@ jobs:
           python -I -m pip install --no-deps .
           cd "$RUNNER_TEMP"
           bisim --help
-      - name: Install agent and local shared execution support
-        run: python -I -m pip install ".[agents,shared,repo]"
+      - name: Install agent, shared execution and example application support
+        run: python -I -m pip install ".[agents,shared,repo,pilot]"
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Check lint and formatting
