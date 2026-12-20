@@ -169,6 +169,41 @@ def retrieve(source_root: Path, routes: list, *, limit_bytes=65536, limit_symbol
     return _walk(queue, seen, sources, defs, limit_bytes, limit_symbols)
 
 
+TEXT = {*SOURCES, ".ejs", ".html", ".htm", ".hbs", ".handlebars", ".mustache", ".njk", ".pug"}
+TEXT |= {".css", ".sql"}
+
+
+def whole_source(source_root: Path) -> tuple[dict, bool]:
+    """Every small code, template and style file, with credential-like values redacted."""
+    files, size, truncated = {}, 0, False
+    for path in sorted(source_root.rglob("*")):
+        rel = path.relative_to(source_root)
+        if (
+            path.is_symlink()
+            or not path.is_file()
+            or (path.suffix and path.suffix.lower() not in TEXT and rel.name != "package.json")
+            or SKIP & set(rel.parts)
+            or any(part.startswith(".") for part in rel.parts)
+            or repo_intake._exclude(rel.as_posix())
+        ):
+            continue
+        raw = path.read_bytes()
+        # Files without a suffix count only when they are scripts, such as bin/www.
+        if not path.suffix and not raw.startswith(b"#!"):
+            continue
+        try:
+            text = raw.decode("utf8")
+        except UnicodeDecodeError:
+            truncated = True
+            continue
+        if len(raw) > LIMITS["bytes"] or size + len(raw) > LIMITS["source"]:
+            truncated = True
+            continue
+        size += len(raw)
+        files["reference/source/" + rel.as_posix()] = re.sub(workspace.DENY, "[redacted]", text)
+    return files, truncated
+
+
 def _walk(queue, seen, sources, defs, limit_bytes, limit_symbols):
     files, provenance, size, truncated = {}, [], 0, False
     while queue:
@@ -242,15 +277,27 @@ def _put(view, name, text):
 
 
 def build(
-    view: Path, role, *, slice, source_root, project_dir, public_result, contract, inputs=None
+    view: Path,
+    role,
+    *,
+    slice,
+    source_root,
+    project_dir,
+    public_result,
+    contract,
+    inputs=None,
+    extra=None,
 ):
     """Write the smallest view this role needs. Nothing outside the public prefixes.
 
     `inputs` are public synthetic startup inputs both sides load, such as the seed file.
+    `extra` are screened public files at their view path, such as whole source files.
     """
     require(role in ROLES, "invalid_role")
     for name, text in (inputs or {}).items():
         _put(view, "reference/inputs/" + name, text)
+    for name, text in (extra or {}).items():
+        _put(view, name, text)
     found = retrieve(source_root, slice.get("routes", []))
     _put(view, "job/goal.md", goal(role, slice))
     job = {

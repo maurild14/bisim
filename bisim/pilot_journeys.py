@@ -738,6 +738,24 @@ def compare_journey(journey: dict, rules_doc: dict, reference: dict, candidate: 
     return {**base, "status": "matched"}
 
 
+def excerpt(run, detail, limit=600):
+    """What one side showed where the first difference was found, as bounded JSON text."""
+    try:
+        return pluck(run["observations"][detail["index"]], detail["path"], limit)
+    except (KeyError, IndexError, TypeError):
+        return None
+
+
+def pluck(value, path, limit=600):
+    """The value at a path reported by `first_difference`, as bounded JSON text."""
+    try:
+        for key, index in re.findall(r"([^.\[\]]+)|\[(\d+)\]", path):
+            value = value[key] if key else value[int(index)]
+    except (KeyError, IndexError, TypeError):
+        return None
+    return json.dumps(value, ensure_ascii=False)[:limit]
+
+
 # ---- Stimuli ---------------------------------------------------------------------------
 
 
@@ -887,6 +905,7 @@ class Implementation:
     journeys: tuple
     fault: str = ""
     data_fault: str = ""
+    start: dict | None = None
 
     def command(self, port, db, seed):
         runner = sys.executable if self.kind == "python" else "node"
@@ -896,7 +915,7 @@ class Implementation:
 def load_implementation(directory, fault="", data_fault="") -> Implementation:
     root = Path(directory).resolve()
     manifest = json.loads((root / MANIFEST).read_text(encoding="utf8"))
-    if manifest.get("kind") not in ("node", "python"):
+    if manifest.get("kind") not in ("node", "python", "container"):
         raise RunError("unsupported_kind")
     entry = manifest.get("entry", "")
     target = (root / entry).resolve()
@@ -914,6 +933,7 @@ def load_implementation(directory, fault="", data_fault="") -> Implementation:
         tuple(manifest.get("journeys", ())),
         fault,
         data_fault,
+        manifest.get("start"),
     )
 
 
@@ -1138,8 +1158,15 @@ class Scenario:
         self.observe, self.prepare = observe, prepare
         self.states = []
 
+    def _sync(self):
+        # Remote servers copy their database file out before an independent read.
+        sync = getattr(self.server, "sync", None)
+        if sync:
+            sync()
+
     def _record(self, after):
         if self.observe is not None:
+            self._sync()
             self.states.append({"after": after, "state": self.observe(self.db)})
 
     def _log_errors(self):
@@ -1217,6 +1244,8 @@ class Scenario:
             "status": result["status"],
             "headers": headers,
             "fields": result["json"],
+            # Coverage evidence for proposed journeys. It is never compared.
+            **({"request": [body["method"], body["path"]]} if self.impl.start else {}),
         }
 
     def execute(self, step) -> dict | None:
@@ -1227,6 +1256,7 @@ class Scenario:
                 try:
                     if self.reader is None:
                         raise ReaderError("reader_missing")
+                    self._sync()
                     return {**base, "channel": "reader", "reader": self.reader(self.db)}
                 except ReaderError:
                     self.reader_missing = True
@@ -1675,9 +1705,10 @@ def run_pilot(
     budget=8,
     workers=4,
     server_factory=AppServer,
+    rules=None,
 ) -> dict:
     """Run reference and candidate journeys, evaluate, minimize, journal and return a report."""
-    rules = FrozenRules()
+    rules = rules or FrozenRules()
     doc_journeys = rules.journeys
     selected = list(journeys) if journeys else list(doc_journeys)
     unknown = [j for j in selected if j not in doc_journeys]
@@ -1756,6 +1787,14 @@ def run_pilot(
         "coverage": verdict["coverage"],
         "mutants": verdict["mutants"],
         "reproducers": reproducers,
+        "excerpts": {
+            j: {
+                "expected": excerpt(ref_runs[j], r["detail"]),
+                "actual": excerpt(cand_runs[j], r["detail"]),
+            }
+            for j, r in verdict["journeys"].items()
+            if r["status"] == "different"
+        },
         "evidence": effective,
         "released": released,
     }

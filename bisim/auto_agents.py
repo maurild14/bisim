@@ -170,6 +170,20 @@ def resolve(settings):
     return _resolve(settings, capabilities(refresh=True))
 
 
+def unchanged(resolved, *, tries=3, pause=5):
+    """True when every approved role still resolves to the same provider, model, effort, client
+    version, connection and billing. Other catalog entries may change during a job. A failed
+    lookup is repeated: it costs nothing and starts no model."""
+    requested = {name: item.get("requested", {}) for name, item in resolved["roles"].items()}
+    for left in reversed(range(tries)):
+        try:
+            return resolve({"roles": requested})["roles"] == resolved["roles"]
+        except AgentError:
+            if left:
+                time.sleep(pause)
+    return False
+
+
 def setting_for(resolved, role):
     """Per-role setting. Older plans without an extra role reuse the role it extends."""
     check(role in ROLES, UNKNOWN)
@@ -208,9 +222,7 @@ def launch(role, resolved, view_dir, *, timeout=300, cancelled=lambda: False, at
     started = time.monotonic()
     check(role in ROLES and 0 < timeout <= 1800, UNKNOWN)
     try:
-        requested = {name: item["requested"] for name, item in resolved["roles"].items()}
-        settings = {"catalog_revision": resolved["catalog_revision"], "roles": requested}
-        check(resolved == resolve(settings), STALE)
+        check(unchanged(resolved), STALE)
         setting = setting_for(resolved, role)
         provider = setting["provider"]
         adapter = providers.adapter(provider)

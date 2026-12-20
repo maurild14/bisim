@@ -233,12 +233,21 @@ def infer(sqlite_path) -> dict:
         ).fetchall()
         tables = {name: _declared(db, name, sql or "") for name, sql in rows}
         _resolve_references(tables)
+        # Views and triggers are SQLite program text: copied as declared, never inferred.
+        programs = [
+            row[0]
+            for row in db.execute(
+                "SELECT sql FROM sqlite_master WHERE type IN ('view', 'trigger')"
+                " ORDER BY type DESC, rowid"
+            )
+        ]
         sequences = {}
         if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").fetchone():
             sequences = dict(db.execute("SELECT name, seq FROM sqlite_sequence ORDER BY name"))
         return {
             "version": SCHEMA_VERSION,
             "tables": tables,
+            **({"programs": programs} if programs else {}),
             "inferred": _infer(db, tables),
             "observed": {
                 "sequences": sequences,
@@ -770,6 +779,8 @@ def main(argv=None):
         if value:
             dst.execute("INSERT INTO sqlite_sequence(name, seq) VALUES (?, ?)", (table, value))
         sequences[table] = value
+    for statement in SPEC.get("programs", []):
+        dst.execute(statement)  # After the rows: an import never fires a trigger.
     problems = dst.execute("PRAGMA foreign_key_check").fetchall()
     integrity = dst.execute("PRAGMA integrity_check").fetchone()[0]
     if problems or integrity != "ok":
@@ -826,6 +837,7 @@ def migrator_source(schema, *, fault="") -> str:
         },
         "fault_drop": [fault[5:]] if fault.startswith("drop:") else [],
         "fault_sequence": fault == "reset_sequence",
+        **({"programs": schema["programs"]} if schema.get("programs") else {}),
     }
     text = json.dumps(spec, ensure_ascii=True, sort_keys=True, indent=1)
     return _MIGRATOR.replace("__SPEC__", text)
@@ -856,6 +868,21 @@ def observe(db_path) -> dict:
     except DataError as error:
         projection = {"error": str(error)}
     return {"reader": reader, "projection": projection}
+
+
+def observe_tables(db_path) -> dict:
+    """State of an application without a dedicated reader: every table, nothing inferred."""
+    try:
+        return {"reader": {}, "projection": project(db_path)}
+    except (DataError, sqlite3.Error) as error:
+        return {"reader": {}, "projection": {"error": type(error).__name__}}
+
+
+def read_tables(db_path) -> dict:
+    try:
+        return project(db_path)
+    except (DataError, OSError, sqlite3.Error) as error:
+        raise pj.ReaderError("projection_failed") from error
 
 
 def _normal(value, since):
@@ -933,11 +960,17 @@ def _state_difference(a, b, since):
                 "kind": "missing",
                 "index": index,
             }
-        found = pj.first_difference(
-            normalize_state(sa[index]["state"], since), normalize_state(sb[index]["state"], since)
-        )
+        left, right = (normalize_state(s[index]["state"], since) for s in (sa, sb))
+        found = pj.first_difference(left, right)
         if found:
-            return {"after": sa[index]["after"], "path": found[0], "kind": found[1], "index": index}
+            return {
+                "after": sa[index]["after"],
+                "path": found[0],
+                "kind": found[1],
+                "index": index,
+                "expected": pj.pluck(left, found[0]),
+                "actual": pj.pluck(right, found[0]),
+            }
     return None
 
 
@@ -979,6 +1012,8 @@ def compare_sides(journey, rules_doc, left, right, since) -> dict | None:
             "rule": rules.get(state["after"]),
             "path": state["path"],
             "kind": state["kind"],
+            "expected": state.get("expected"),
+            "actual": state.get("actual"),
             "response_identical": response["status"] == "matched"
             or response["detail"]["step"] != state["after"],
         }
@@ -1046,6 +1081,8 @@ def _snapshot(impl, seed, workdir, server_factory) -> Path:
     server = server_factory(impl, db, seed, workdir)
     server.start()
     try:
+        if hasattr(server, "sync"):
+            server.sync()
         out = workdir / "snapshot.sqlite"
         source = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=10)
         target = sqlite3.connect(out)
@@ -1086,13 +1123,16 @@ def four_way(
     browser=None,
     workers=4,
     server_factory=pj.AppServer,
+    rules=None,
+    reader=pj.read_committed,
+    observer=None,
 ) -> dict:
     """Run R1, R2, T and M for the selected journeys and classify every journey.
 
     `fault` seeds a candidate data fault (BISIM_DATA_FAULT). `migrator(schema) -> str` builds
     the importer text; the default is the delivered `migrator_source`.
     """
-    rules = pj.FrozenRules()
+    rules = rules or pj.FrozenRules()
     doc, journey_map = rules.doc, rules.journeys
     selected = list(journeys) if journeys else list(journey_map)
     if any(j not in journey_map for j in selected):
@@ -1143,10 +1183,10 @@ def four_way(
         runner = pj.Runner(
             browser,
             seed,
-            pj.read_committed,
+            reader,
             work / "runs",
             server_factory=server_factory,
-            observe=observe,
+            observe=observer or observe,
         )
         sides = {
             "R1": (reference, None),

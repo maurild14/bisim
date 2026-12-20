@@ -381,6 +381,24 @@ def _get(url, limit):
         raise _Refusal("github_unavailable") from None
 
 
+def omitted_blob(item, snapshot, limit=16 * MIB) -> bytes:
+    """One declared omission of a public snapshot, checked against its recorded object id.
+
+    The caller reads it in a disposable folder. It never joins the snapshot."""
+    if snapshot["origin"] != "github" or not SHA1.fullmatch(item.get("revision") or ""):
+        raise _Refusal("omission_unavailable")
+    prefix = "" if snapshot["component"] == "." else snapshot["component"] + "/"
+    data = _get(
+        "https://raw.githubusercontent.com/"
+        + quote(f"{snapshot['project']}/{snapshot['revision']}/{prefix}{item['path']}"),
+        limit,
+    )
+    git = hashlib.sha1(f"blob {len(data)}\0".encode() + data, usedforsecurity=False)
+    if git.hexdigest() != item["revision"]:
+        raise _Refusal("pin_mismatch")
+    return data
+
+
 def _metadata(url):
     return inventory._json(_get(url, LIMITS["metadata"]).decode("utf8"))
 

@@ -16,6 +16,12 @@ from .inventory import _json
 from .project import state_directory
 from .repo_store import Denied, digest, require, uid, valid
 
+# A whole commit, or one folder inside it. Branches and tags move, so they stay refused.
+PINNED = re.compile(
+    r"https://github\.com/[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+/"
+    r"(?:commit/[a-f0-9]{40}|tree/[a-f0-9]{40}(?:/[A-Za-z0-9_.-]+)*)"
+)
+
 
 def rpc(host, data, token=""):
     connection = http.client.HTTPSConnection(host, timeout=12)
@@ -174,7 +180,7 @@ def main():
     p.add_argument(
         "--inference",
         action="store_true",
-        help="Permit one migration of up to seven starts per approved commit.",
+        help="Permit one migration per approved commit, within its profile's start budget.",
     )
     p.add_argument("--profile", default="preview")
     args = p.parse_args()
@@ -190,12 +196,7 @@ def main():
             "https_origin_required",
         )
         require(
-            all(
-                re.fullmatch(
-                    r"https://github\.com/[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+/commit/[a-f0-9]{40}", v
-                )
-                for v in args.allow
-            ),
+            all(PINNED.fullmatch(v) and not {".", ".."} & set(v.split("/")) for v in args.allow),
             "approve_pinned_commits_only",
         )
         config = {

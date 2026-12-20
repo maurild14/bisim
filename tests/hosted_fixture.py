@@ -6,7 +6,7 @@ import json
 import os
 import secrets
 import threading
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, suppress
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -122,7 +122,9 @@ def preview(pin):
 
             def poll():
                 while not done.wait(0.15):
-                    device.poll()
+                    # The real runner also keeps polling after a dropped connection.
+                    with suppress(OSError, http.client.HTTPException):
+                        device.poll()
 
             web = threading.Thread(target=site.serve_forever, daemon=True)
             worker = threading.Thread(target=poll, daemon=True)

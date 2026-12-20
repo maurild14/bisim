@@ -116,6 +116,11 @@ def _pretty(value) -> bytes:
 # ---- Content policy ---------------------------------------------------------------------
 
 
+# Program text of the original. Styles, images and license texts legitimately carry over.
+REFERENCE_CODE = {".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".ejs", ".hbs", ".handlebars"}
+REFERENCE_CODE |= {".html", ".htm", ".mustache", ".njk", ".pug", ".json"}
+
+
 def _reference_digests(reference_dir) -> set[str]:
     root = Path(reference_dir) if reference_dir else None
     if root is None or not root.is_dir():
@@ -123,7 +128,12 @@ def _reference_digests(reference_dir) -> set[str]:
     found = set()
     for path in root.rglob("*"):
         rel = path.relative_to(root).parts
-        if path.is_file() and not {"node_modules", ".git"} & set(rel) and path.stat().st_size:
+        if (
+            path.is_file()
+            and path.suffix.lower() in REFERENCE_CODE
+            and not {"node_modules", ".git"} & set(rel)
+            and path.stat().st_size
+        ):
             found.add(sha256(path.read_bytes()))
     return found
 
@@ -312,6 +322,23 @@ if __name__ == "__main__":
     unittest.main()
 '''
 
+# The same startup proof for an application whose pages are not known in advance.
+PROPOSED_TEST = (
+    PUBLIC_TEST[: PUBLIC_TEST.index("                    page = urllib")]
+    + """                    page = urllib.request.urlopen(base + "/__missing__", timeout=2)
+                    break
+                except urllib.error.HTTPError as error:
+                    page = error
+                    break
+                except OSError:
+                    time.sleep(0.05)
+            else:
+                self.fail("the application did not start")
+            self.assertLess(page.status, 500)
+"""
+    + PUBLIC_TEST[PUBLIC_TEST.index("        finally:") :]
+).replace("test_empty_start_serves_sign_in_and_rejects_anonymous_api", "test_empty_start_responds")
+
 CONFIG_TEMPLATE = """# Configuration template. It holds no secrets; copy it to config.env and fill it in.
 # Secret values come from the separate recovery kit, never from this bundle.
 APP_PORT=8000
@@ -330,7 +357,7 @@ Every command runs from the bundle root after installation (see BUILD.md).
    `venv/bin/python -c "import sqlite3,sys; s=sqlite3.connect(sys.argv[1]);
    d=sqlite3.connect(sys.argv[2]); s.backup(d); d.close()" data/app.sqlite backup/app.sqlite`
 3. Restore: stop the app, replace `data/app.sqlite` with the backup copy, start the app and
-   confirm sign-in and the bookmark count.
+   confirm that it opens and shows the restored records.
 4. Re-import history into an empty database with `import_data.py --dry-run` first.
 5. Secrets live in the separate recovery kit delivered out of band. It is not in this bundle.
 """
@@ -416,7 +443,7 @@ def _data_tools(db_path, schema):
     else:
         try:
             inferred = app_data.infer(str(db_path))
-            ddl = _statements(app_data.ddl(inferred, "sqlite"))
+            ddl = _statements(app_data.ddl(inferred, "sqlite") + inferred.get("programs", []))
             importer = app_data.migrator_source(inferred)
         except Exception as error:  # noqa: BLE001 - recorded as a gap, never hidden
             gaps.append("importer_unavailable")
@@ -430,7 +457,14 @@ def _data_tools(db_path, schema):
 
 
 def collect(
-    project_dir, *, seed, schema=None, inventory=None, notices=(), wheel_cache=None
+    project_dir,
+    *,
+    seed,
+    schema=None,
+    inventory=None,
+    notices=(),
+    wheel_cache=None,
+    proposed=False,
 ) -> tuple[dict[str, bytes], dict]:
     """Assemble bundle files (without seals) and the provenance parameters."""
     root = Path(project_dir).resolve()
@@ -495,10 +529,12 @@ def collect(
     files["build-recipe.json"] = _pretty(recipe)
     files["BUILD.md"] = _build_md(recipe)
     files["config.example.env"] = CONFIG_TEMPLATE.encode()
-    files["config/seed.empty.json"] = _pretty(EMPTY_SEED)
-    files["tests/test_public.py"] = PUBLIC_TEST.replace(
-        'ROOT / "app" / ENTRY', f'ROOT / "app" / {entry!r}'
-    ).encode()
+    files["config/seed.empty.json"] = _pretty({} if proposed else EMPTY_SEED)
+    files["tests/test_public.py"] = (
+        (PROPOSED_TEST if proposed else PUBLIC_TEST)
+        .replace('ROOT / "app" / ENTRY', f'ROOT / "app" / {entry!r}')
+        .encode()
+    )
     files["RECOVERY.md"] = RECOVERY.encode()
     notice = ["# Notices", "", "Third-party components shipped in `wheels/`:", ""]
     notice += [f"- {c['name']} {c['version']} ({c['license']})" for c in components]
@@ -651,6 +687,7 @@ def build(
     notices=(),
     signing_key=None,
     wheel_cache=None,
+    proposed=False,
 ) -> tuple[Path, dict]:
     """Build, sign and write the bundle, its detached signature, receipt and recovery kit."""
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -663,6 +700,7 @@ def build(
         inventory=inventory,
         notices=notices,
         wheel_cache=wheel_cache,
+        proposed=proposed,
     )
     data, manifest, signature = seal(files, params, key)
     out = Path(out_dir)
@@ -1031,8 +1069,10 @@ class ContainerApp:
         self.start()
 
 
-def _reader_for(machine: Machine, container_db: str, scratch: Path):
+def _reader_for(machine: Machine, container_db: str, scratch: Path, project=None):
     from .pilot_journeys import ReaderError, read_committed
+
+    project = project or read_committed
 
     def read(_host_path=None):
         raw = machine.get(container_db)
@@ -1043,7 +1083,7 @@ def _reader_for(machine: Machine, container_db: str, scratch: Path):
         copy = Path(name)
         try:
             copy.write_bytes(raw)
-            return read_committed(copy)
+            return project(copy)
         finally:
             copy.unlink(missing_ok=True)
 
@@ -1160,8 +1200,12 @@ def cold_install(
     reference_dir=DEFAULT_REFERENCE,
     browser=None,
     image=BASE_IMAGE,
+    app=None,
 ) -> dict:
-    """Install the bundle on a fresh container and prove it end to end. Returns the report."""
+    """Install the bundle on a fresh container and prove it end to end. Returns the report.
+
+    `app` is the frozen harness of an agent-proposed application. Without it the bookmark
+    pilot's own phases run."""
     from .pilot_journeys import (
         DEFAULT_SEED,
         BrowserClient,
@@ -1205,7 +1249,7 @@ def cold_install(
             },
             keyid=verified["keyid"],
         )
-        app = manifest["app"]
+        bundled = manifest["app"]
         files = read_bundle(data)
         has_lock = bool(files.get("requirements.lock", b"").strip())
         has_importer = "import_data.py" in files
@@ -1334,8 +1378,8 @@ def cold_install(
             str(APP_PORT),
         )
         runner_box.put("/in/seed.json", seed.read_bytes())
-        runner_box.put("/in/seed.empty.json", canonical(EMPTY_SEED))
-        entry = app["entry"]
+        runner_box.put("/in/seed.empty.json", canonical({} if app else EMPTY_SEED))
+        entry = bundled["entry"]
         db = "/data/app.sqlite"
         read = _reader_for(runner_box, db, scratch)
         server = ContainerApp(runner_box, host_port, db, "/in/seed.empty.json", entry)
@@ -1350,196 +1394,216 @@ def cold_install(
                 (evidence / "app.log").write_bytes(log[-4000:])
                 phases.add(code, "fail", f"{code}_{error}")
 
-        # 5. Start empty on its own file; the importer requires blank target storage.
-        server.db = "/data/empty.sqlite"
-        start("empty_start")
-        api = Api(server.base)
-        status, _ = api.call("GET", "/api/me")
-        empty = _reader_for(runner_box, server.db, scratch)()
-        server.stop()
-        server.db = db
-        if status != 401 or any(empty["bookmarks"].values()):
-            phases.add("empty_start", "fail", "empty_start_not_empty", status=status)
-        phases.add("empty_start", "pass", digests={"projection": sha256(canonical(empty))})
+        if app is not None:
+            from .app_cold import prove
 
-        # 6. Import the pre-built history: dry run first, then for real.
-        if history is None:
-            history = scratch / "history.sqlite"
-            make_history(reference_dir, seed, history)
-        history = Path(history)
-        source = read_committed_file(history)
-        runner_box.put("/in/history.sqlite", history.read_bytes())
-        if has_importer:
-            flags = ["--reset-sessions"] if any(source["sessions"].values()) else []
-
-            def importer(*extra):
-                done = runner_box.run(
-                    f"{APP_ROOT}/venv/bin/python",
-                    "-I",
-                    f"{APP_ROOT}/import_data.py",
-                    "--source",
-                    "/in/history.sqlite",
-                    "--target",
-                    db,
-                    *flags,
-                    *extra,
-                    workdir=APP_ROOT,
-                )
-                return done, (done.stdout + done.stderr).decode("utf8", "replace")[-300:]
-
-            dry, said = importer("--dry-run")
-            wrote = runner_box.sh(f"test -e {db}").returncode == 0
-            if dry.returncode or wrote:
-                code = "dry_run_wrote" if wrote else "dry_run_failed"
-                phases.add("import", "fail", code, detail=said)
-            real, said = importer()
-            if real.returncode:
-                phases.add("import", "fail", "import_failed", detail=said)
-            imported = read()
-            if not _compare(source, imported):
-                phases.add("import", "fail", "import_mismatch")
-            phases.add(
-                "import",
-                "pass",
-                digests={
-                    "history_sha256": sha256(history.read_bytes()),
-                    "projection": sha256(canonical({k: imported[k] for k in COMPARED})),
-                },
+            if browser is None:
+                browser = owned_browser = BrowserClient()
+            prove(
+                phases,
+                report,
+                evidence,
+                app,
+                box=runner_box,
+                port=host_port,
+                manifest=manifest["app"],
+                scratch=scratch,
+                reference_dir=reference_dir,
+                browser=browser,
             )
         else:
-            runner_box.sh(f"cp /in/history.sqlite {db}")
+            # 5. Start empty on its own file; the importer requires blank target storage.
+            server.db = "/data/empty.sqlite"
+            start("empty_start")
+            api = Api(server.base)
+            status, _ = api.call("GET", "/api/me")
+            empty = _reader_for(runner_box, server.db, scratch)()
+            server.stop()
+            server.db = db
+            if status != 401 or any(empty["bookmarks"].values()):
+                phases.add("empty_start", "fail", "empty_start_not_empty", status=status)
+            phases.add("empty_start", "pass", digests={"projection": sha256(canonical(empty))})
+
+            # 6. Import the pre-built history: dry run first, then for real.
+            if history is None:
+                history = scratch / "history.sqlite"
+                make_history(reference_dir, seed, history)
+            history = Path(history)
+            source = read_committed_file(history)
+            runner_box.put("/in/history.sqlite", history.read_bytes())
+            if has_importer:
+                flags = ["--reset-sessions"] if any(source["sessions"].values()) else []
+
+                def importer(*extra):
+                    done = runner_box.run(
+                        f"{APP_ROOT}/venv/bin/python",
+                        "-I",
+                        f"{APP_ROOT}/import_data.py",
+                        "--source",
+                        "/in/history.sqlite",
+                        "--target",
+                        db,
+                        *flags,
+                        *extra,
+                        workdir=APP_ROOT,
+                    )
+                    return done, (done.stdout + done.stderr).decode("utf8", "replace")[-300:]
+
+                dry, said = importer("--dry-run")
+                wrote = runner_box.sh(f"test -e {db}").returncode == 0
+                if dry.returncode or wrote:
+                    code = "dry_run_wrote" if wrote else "dry_run_failed"
+                    phases.add("import", "fail", code, detail=said)
+                real, said = importer()
+                if real.returncode:
+                    phases.add("import", "fail", "import_failed", detail=said)
+                imported = read()
+                if not _compare(source, imported):
+                    phases.add("import", "fail", "import_mismatch")
+                phases.add(
+                    "import",
+                    "pass",
+                    digests={
+                        "history_sha256": sha256(history.read_bytes()),
+                        "projection": sha256(canonical({k: imported[k] for k in COMPARED})),
+                    },
+                )
+            else:
+                runner_box.sh(f"cp /in/history.sqlite {db}")
+                phases.add(
+                    "import",
+                    "gap",
+                    "importer_unavailable",
+                    detail="history attached by file copy; importer not delivered",
+                )
+
+            start("history_start")
+            api.login("alice")
+            status, _mine = api.call("GET", "/api/me", actor="alice")
+            live = read()
+            if status != 200 or not _compare(source, live):
+                phases.add("history_start", "fail", "history_mismatch", status=status)
             phases.add(
-                "import",
-                "gap",
-                "importer_unavailable",
-                detail="history attached by file copy; importer not delivered",
+                "history_start",
+                "pass",
+                digests={"projection": sha256(canonical({k: live[k] for k in COMPARED}))},
+            )
+            server.stop()
+
+            # 7. J01-J10 against the reference, which runs from its own source on the host.
+            rules = FrozenRules()
+            selected = list(journeys or rules.journeys)
+            if sorted(selected) != sorted(rules.journeys):
+                report["gaps"].append("journeys_subset")
+            manifest_journeys = tuple(bundled.get("journeys", ()))
+            candidate = Implementation(
+                bundled.get("name") or "candidate", Path("."), "python", entry, manifest_journeys
+            )
+            if browser is None:
+                browser = owned_browser = BrowserClient()
+            reference = load_implementation(reference_dir)
+            host_runner = Runner(browser, seed, workdir=scratch / "reference")
+            cold_runner = _container_runner(browser, seed, runner_box, host_port, entry, scratch)
+            results = {}
+            for jid in selected:
+                journey = rules.journeys[jid]
+                ref = host_runner.run(reference, journey)
+                cand = cold_runner.run(candidate, journey)
+                verdict = compare_journey(journey, rules.doc, ref, cand)
+                results[jid] = {
+                    "status": verdict["status"],
+                    "rule": verdict["rule"],
+                    "candidate": cand.get("status"),
+                    "error": cand.get("error"),
+                }
+            (evidence / "journeys.json").write_bytes(_pretty(results))
+            if any(r["status"] != "matched" for r in results.values()):
+                phases.add("journeys", "fail", "journeys_failed", journeys=results)
+            phases.add("journeys", "pass", journeys=results, rules_digest=rules.digest)
+
+            # 8. Crash and restart on the history database.
+            start("restart")
+            api = Api(server.base)
+            api.login("alice")
+            api.login("bob")
+            mark = secrets.token_hex(6)
+            status, made = api.call(
+                "POST",
+                "/api/bookmarks",
+                {"title": f"durable {mark}", "url": f"https://example.test/d/{mark}"},
+                actor="alice",
+            )
+            server.stop()  # SIGKILL: a crash, not a clean shutdown
+            start("restart")
+            got, _body = api.call("GET", f"/api/bookmarks/{made['bookmark']['id']}", actor="alice")
+            durable = [b for b in read()["bookmarks"]["alice"] if mark in b["title"]]
+            if status != 201 or got != 200 or len(durable) != 1:
+                phases.add("restart", "fail", "restart_lost_write", status=got)
+            phases.add("restart", "pass")
+
+            # 9. Fresh hidden controls the author never saw.
+            context = _Context(api, read)
+            outcomes = []
+            for control in hidden_controls:
+                try:
+                    ok, detail = control(context)
+                except Exception as error:  # noqa: BLE001 - a crashing control is a failure
+                    ok, detail = False, {"error": type(error).__name__}
+                outcomes.append({"control": control.__name__.lstrip("_"), "ok": ok, **detail})
+            if not all(o["ok"] for o in outcomes):
+                phases.add("challenge", "fail", "hidden_control_failed", controls=outcomes)
+            phases.add(
+                "challenge", "pass", controls=outcomes, token_sha256=sha256(context.token.encode())
             )
 
-        start("history_start")
-        api.login("alice")
-        status, _mine = api.call("GET", "/api/me", actor="alice")
-        live = read()
-        if status != 200 or not _compare(source, live):
-            phases.add("history_start", "fail", "history_mismatch", status=status)
-        phases.add(
-            "history_start",
-            "pass",
-            digests={"projection": sha256(canonical({k: live[k] for k in COMPARED}))},
-        )
-        server.stop()
+            # 10. Back up while running, lose a later write, restore and compare.
+            backup = runner_box.run(
+                f"{APP_ROOT}/venv/bin/python", "-c", BACKUP, db, "/backup/app.sqlite"
+            )
+            saved = read()
+            api.call(
+                "POST",
+                "/api/bookmarks",
+                {"title": "after backup", "url": "https://example.test/after"},
+                actor="alice",
+            )
+            server.stop()
+            restored = runner_box.sh(f"rm -f {db} && cp /backup/app.sqlite {db}")
+            start("restore")
+            back = read()
+            backup_digest = sha256(runner_box.get("/backup/app.sqlite") or b"")
+            if backup.returncode or restored.returncode or not _compare(saved, back):
+                phases.add("restore", "fail", "restore_mismatch")
+            phases.add(
+                "restore",
+                "pass",
+                digests={"backup_sha256": backup_digest, "projection": sha256(canonical(back))},
+            )
 
-        # 7. J01-J10 against the reference, which runs from its own source on the host.
-        rules = FrozenRules()
-        selected = list(journeys or rules.journeys)
-        if sorted(selected) != sorted(rules.journeys):
-            report["gaps"].append("journeys_subset")
-        manifest_journeys = tuple(app.get("journeys", ()))
-        candidate = Implementation(
-            app.get("name") or "candidate", Path("."), "python", entry, manifest_journeys
-        )
-        if browser is None:
-            browser = owned_browser = BrowserClient()
-        reference = load_implementation(reference_dir)
-        host_runner = Runner(browser, seed, workdir=scratch / "reference")
-        cold_runner = _container_runner(browser, seed, runner_box, host_port, entry, scratch)
-        results = {}
-        for jid in selected:
-            journey = rules.journeys[jid]
-            ref = host_runner.run(reference, journey)
-            cand = cold_runner.run(candidate, journey)
-            verdict = compare_journey(journey, rules.doc, ref, cand)
-            results[jid] = {
-                "status": verdict["status"],
-                "rule": verdict["rule"],
-                "candidate": cand.get("status"),
-                "error": cand.get("error"),
-            }
-        (evidence / "journeys.json").write_bytes(_pretty(results))
-        if any(r["status"] != "matched" for r in results.values()):
-            phases.add("journeys", "fail", "journeys_failed", journeys=results)
-        phases.add("journeys", "pass", journeys=results, rules_digest=rules.digest)
-
-        # 8. Crash and restart on the history database.
-        start("restart")
-        api = Api(server.base)
-        api.login("alice")
-        api.login("bob")
-        mark = secrets.token_hex(6)
-        status, made = api.call(
-            "POST",
-            "/api/bookmarks",
-            {"title": f"durable {mark}", "url": f"https://example.test/d/{mark}"},
-            actor="alice",
-        )
-        server.stop()  # SIGKILL: a crash, not a clean shutdown
-        start("restart")
-        got, _body = api.call("GET", f"/api/bookmarks/{made['bookmark']['id']}", actor="alice")
-        durable = [b for b in read()["bookmarks"]["alice"] if mark in b["title"]]
-        if status != 201 or got != 200 or len(durable) != 1:
-            phases.add("restart", "fail", "restart_lost_write", status=got)
-        phases.add("restart", "pass")
-
-        # 9. Fresh hidden controls the author never saw.
-        context = _Context(api, read)
-        outcomes = []
-        for control in hidden_controls:
-            try:
-                ok, detail = control(context)
-            except Exception as error:  # noqa: BLE001 - a crashing control is a failure
-                ok, detail = False, {"error": type(error).__name__}
-            outcomes.append({"control": control.__name__.lstrip("_"), "ok": ok, **detail})
-        if not all(o["ok"] for o in outcomes):
-            phases.add("challenge", "fail", "hidden_control_failed", controls=outcomes)
-        phases.add(
-            "challenge", "pass", controls=outcomes, token_sha256=sha256(context.token.encode())
-        )
-
-        # 10. Back up while running, lose a later write, restore and compare.
-        backup = runner_box.run(
-            f"{APP_ROOT}/venv/bin/python", "-c", BACKUP, db, "/backup/app.sqlite"
-        )
-        saved = read()
-        api.call(
-            "POST",
-            "/api/bookmarks",
-            {"title": "after backup", "url": "https://example.test/after"},
-            actor="alice",
-        )
-        server.stop()
-        restored = runner_box.sh(f"rm -f {db} && cp /backup/app.sqlite {db}")
-        start("restore")
-        back = read()
-        backup_digest = sha256(runner_box.get("/backup/app.sqlite") or b"")
-        if backup.returncode or restored.returncode or not _compare(saved, back):
-            phases.add("restore", "fail", "restore_mismatch")
-        phases.add(
-            "restore",
-            "pass",
-            digests={"backup_sha256": backup_digest, "projection": sha256(canonical(back))},
-        )
-
-        # 11. Write again after the restore and survive one more restart.
-        api = Api(server.base)
-        api.login("alice")
-        status, made = api.call(
-            "POST",
-            "/api/bookmarks",
-            {"title": "after restore", "url": "https://example.test/again", "tags": ["again"]},
-            actor="alice",
-        )
-        highest = max((b["id"] for rows in saved["bookmarks"].values() for b in rows), default=0)
-        server.restart()
-        final = read()
-        new_id = made["bookmark"]["id"] if made and "bookmark" in made else 0
-        present = any(b["id"] == new_id for b in final["bookmarks"]["alice"])
-        server.stop()
-        if status != 201 or new_id <= highest or not present:
-            phases.add("write_again", "fail", "write_after_restore_failed", status=status)
-        phases.add(
-            "write_again",
-            "pass",
-            digests={"projection": sha256(canonical({k: final[k] for k in COMPARED}))},
-        )
+            # 11. Write again after the restore and survive one more restart.
+            api = Api(server.base)
+            api.login("alice")
+            status, made = api.call(
+                "POST",
+                "/api/bookmarks",
+                {"title": "after restore", "url": "https://example.test/again", "tags": ["again"]},
+                actor="alice",
+            )
+            highest = max(
+                (b["id"] for rows in saved["bookmarks"].values() for b in rows), default=0
+            )
+            server.restart()
+            final = read()
+            new_id = made["bookmark"]["id"] if made and "bookmark" in made else 0
+            present = any(b["id"] == new_id for b in final["bookmarks"]["alice"])
+            server.stop()
+            if status != 201 or new_id <= highest or not present:
+                phases.add("write_again", "fail", "write_after_restore_failed", status=status)
+            phases.add(
+                "write_again",
+                "pass",
+                digests={"projection": sha256(canonical({k: final[k] for k in COMPARED}))},
+            )
     except ColdError as error:
         if phases.failure is None:
             phases.failure = error.code

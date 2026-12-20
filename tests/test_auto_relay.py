@@ -59,6 +59,15 @@ class Relay(Workspace):
             "signature": relay.signature(relay.fingerprint(self.config["token"]), grant),
         }
 
+    def test_runner_allows_only_immutable_selections(self):
+        from bisim.auto_runner import PINNED
+
+        root = "https://github.com/demo/app/"
+        for good in ("commit/" + "a" * 40, "tree/" + "a" * 40, "tree/" + "a" * 40 + "/web/api"):
+            self.assertTrue(PINNED.fullmatch(root + good), good)
+        for bad in ("tree/main", "commit/" + "a" * 39, "tree/" + "a" * 40 + "/a?b", "tree/v1/web"):
+            self.assertIsNone(PINNED.fullmatch(root + bad), bad)
+
     def test_local_envelope(self):
         with patch("time.time", return_value=100):
             expired = self.packet({"action": "recent"})

@@ -372,7 +372,8 @@ class Dispatch(JobsTests):
             self.jobs.change(command)
 
     def test_prelaunch_catalog_change_releases_a_proven_unused_reservation(self):
-        changed = dict(self.settings, catalog_revision="refreshed")
+        changed = json.loads(json.dumps(self.settings))
+        changed["roles"]["analyst"]["version"] = "refreshed"
         with (
             patch.object(auto_agents, "resolve", side_effect=[self.settings, changed]),
             patch.object(auto_agents, "launch") as client,
@@ -388,6 +389,22 @@ class Dispatch(JobsTests):
             resumed = self.jobs.request(command, background=False)
         self.assertEqual(resumed["state"], "verified", resumed.get("reason"))
         self.assertEqual(resumed["starts"], 3)
+
+    def test_an_unrelated_catalog_change_does_not_stop_approved_roles(self):
+        changed = dict(self.settings, catalog_revision="refreshed")
+        with (
+            patch.object(auto_agents, "resolve", side_effect=[self.settings, *[changed] * 9]),
+            patch.object(auto_agents, "launch", side_effect=self.launch),
+        ):
+            report = self.jobs.request(self.request, background=False)
+        self.assertEqual(report["state"], "verified", report.get("reason"))
+
+    def test_a_brief_lookup_failure_is_repeated_and_a_lasting_one_stops(self):
+        offline = auto_agents.AgentError("offline")
+        for failures, expected in ((2, True), (3, False)):
+            answers = [offline] * failures + [self.settings]
+            with patch.object(auto_agents, "resolve", side_effect=answers):
+                self.assertIs(auto_agents.unchanged(self.settings, pause=0), expected)
 
     def test_uncertain_dispatch_cannot_be_released(self):
         from bisim.auto_flow import release

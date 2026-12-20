@@ -374,6 +374,23 @@ class Flow(Workspace):
         self.assertEqual(resumed["max_starts"], 17)
 
 
+class DataFindings(unittest.TestCase):
+    def test_a_repair_sees_where_data_differs_but_not_withheld_rows(self):
+        def found(step, proposed=False):
+            first = {"via": "state", "step": step, "path": "projection.sequences.tags"}
+            first.update(expected="22", actual="8")
+            rows = {"J01": {"code": "matched"}, "J02": {"code": "target_only", "T": first}}
+            with patch.object(auto_app, "harness") as harness:
+                harness.return_value.proposed = proposed
+                (finding,) = auto_app._data_findings(None, {"journeys": rows})
+            self.assertEqual(finding["where"]["path"], "projection.sequences.tags")
+            return finding.get("expected"), finding.get("actual")
+
+        self.assertEqual(found("start"), ("22", "8"))
+        self.assertEqual(found("s02"), (None, None))
+        self.assertEqual(found("s02", proposed=True), ("22", "8"))
+
+
 class Detection(unittest.TestCase):
     def test_my_sqlite_names_are_not_mysql(self):
         from bisim.repo_detect import STORE_SIGNALS

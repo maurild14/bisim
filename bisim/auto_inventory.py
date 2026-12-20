@@ -205,6 +205,15 @@ def selected(info, report):
     require(not report["truncated"], "select_smaller_component")
     require(nodes and nodes[0]["entry"], "no_supported_entrypoint")
     best = nodes[0]
-    require(len(nodes) == 1 or best["rank"] > nodes[1]["rank"], "multiple_products_select_subtree")
+    # Several server files in one package are one application: its start command is proposed
+    # and proven later. Equal candidates in other folders, and libraries, stay ambiguous.
+    root = {c["id"]: c["root"] for c in info["components"]}
+    rivals = [
+        n
+        for n in nodes[1:]
+        if n["rank"] >= best["rank"]
+        and not (n["shape"] == best["shape"] == "http" and root[n["id"]] == root[best["id"]])
+    ]
+    require(not rivals, "multiple_products_select_subtree")
     require(not best["requires"], "workspace_dependencies_need_prepared_cache")
     return next(c for c in info["components"] if c["id"] == best["id"])

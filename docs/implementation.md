@@ -1,6 +1,6 @@
 # Implementation in five phases
 
-The [0.8 application migration proposal](product/application-migration-prd.md) defines three additional deliveries with separate acceptance gates. All are pending.
+The [0.8 application migration proposal](product/application-migration-prd.md) defines three additional deliveries with separate acceptance gates. Phases 1 and 2 have [laboratory records](product/application-results.md). Phase 2 still needs a public deployment and a separate installation machine. Phase 3 has not started.
 
 The [0.7 engineering preview](engineering/autonomous.md) adds one automatic workflow alongside the earlier five deliveries. The [qualification record](product/autonomous-results.md) distinguishes implemented paths, laboratory controls and independent release requirements.
 

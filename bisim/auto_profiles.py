@@ -168,11 +168,34 @@ if __name__ == "__main__":
 """
 
 
-def scaffold(dest: Path, name="destination", journeys=()):
+BLANK_ROUTE = """@app.get("/api/me")
+def me():
+    return jsonify(error="unauthorized"), 401
+
+
+"""
+BLANK_TEST = """import unittest
+
+from app import app
+
+
+class Startup(unittest.TestCase):
+    def test_unknown_page(self):
+        app.config.update(DB=":memory:")
+        self.assertEqual(app.test_client().get("/__missing__").status_code, 404)
+
+
+if __name__ == "__main__":
+    unittest.main()
+"""
+
+
+def scaffold(dest: Path, name="destination", journeys=(), schema=None):
     """Write a buildable empty destination. Never overwrite existing files.
 
     The controller owns bisim-pilot.json: it declares the agreed obligations, and the
-    author scope excludes it, so a candidate cannot narrow what is checked."""
+    author scope excludes it, so a candidate cannot narrow what is checked. `schema` is the
+    original's table definitions for an application without a dedicated pilot."""
     files = {
         "app.py": APP,
         "requirements.txt": "flask==3.1.3\n",
@@ -190,6 +213,10 @@ def scaffold(dest: Path, name="destination", journeys=()):
         )
         + "\n",
     }
+    if schema is not None:
+        files["app.py"] = APP.replace(BLANK_ROUTE, "").replace("g, jsonify", "g")
+        files["tests/test_startup.py"] = BLANK_TEST
+        files["schema.sql"] = schema
     written = []
     for rel, body in files.items():
         path = dest / rel

@@ -49,7 +49,40 @@ function extract() {
           tags: document.querySelector("#tags-input").value,
         }
       : null,
+    outline: outline(),
   };
+
+  // Application-independent view: text fragments, links and forms in document order.
+  function outline() {
+    const squeeze = (value) => (value ?? "").replace(/\s+/g, " ").trim();
+    const texts = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const value = squeeze(walker.currentNode.nodeValue);
+      if (value && !walker.currentNode.parentElement.closest("script,style,noscript,template"))
+        texts.push(value);
+    }
+    const field = (item) => ({
+      name: item.name,
+      type: item.type,
+      value: item.value,
+      checked: Boolean(item.checked),
+      disabled: item.disabled,
+    });
+    return {
+      title: squeeze(document.title),
+      texts,
+      links: [...document.querySelectorAll("a[href]")].map((a) => ({
+        text: squeeze(a.textContent),
+        href: a.getAttribute("href").trim(),
+      })),
+      forms: [...document.querySelectorAll("form")].map((form) => ({
+        action: (form.getAttribute("action") ?? "").trim(),
+        method: form.method,
+        fields: [...form.elements].map(field),
+      })),
+    };
+  }
 }
 
 async function open({ ctx, base }) {
@@ -57,7 +90,18 @@ async function open({ ctx, base }) {
   const context = await browser.newContext({ baseURL: base });
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
-  const state = { context, page, base, last: { status: null } };
+  const state = { context, page, base, last: { status: null }, trail: [] };
+  // Both applications are untrusted: their pages load nothing from outside.
+  await context.route(
+    (url) => url.origin !== new URL(base).origin,
+    (route) => route.abort(),
+  );
+  page.on("request", (req) => {
+    if (req.isNavigationRequest() && req.frame() === page.mainFrame()) {
+      const url = new URL(req.url());
+      state.trail.push({ method: req.method(), path: url.pathname + url.search });
+    }
+  });
   page.on("response", (response) => {
     const req = response.request();
     if (req.isNavigationRequest() && req.frame() === page.mainFrame()) {
@@ -130,7 +174,12 @@ const commands = {
     return settled(state);
   },
   async fill({ ctx, selector, value }) {
-    await pick(ctx).page.fill(selector, value);
+    const item = pick(ctx).page.locator(selector).first();
+    const kind = await item.evaluate((node) => (node.tagName === "SELECT" ? "select" : node.type));
+    if (kind === "select") await item.selectOption(value);
+    else if (kind === "checkbox" || kind === "radio")
+      await item.setChecked(!["", "0", "false", "off"].includes(value));
+    else await item.fill(value);
     return {};
   },
   async click({ ctx, selector }) {
@@ -143,7 +192,10 @@ const commands = {
     return { value: await pick(ctx).page.inputValue(selector) };
   },
   async read({ ctx }) {
-    return { page: await pick(ctx).page.evaluate(extract) };
+    const state = pick(ctx);
+    const page = await state.page.evaluate(extract);
+    page.outline.requests = state.trail.splice(0);
+    return { page };
   },
   async cookie({ ctx }) {
     const cookies = await pick(ctx).context.cookies();

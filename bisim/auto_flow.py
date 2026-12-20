@@ -339,7 +339,9 @@ class Workflow:
                 a.get("purpose", a["role"]) == purpose and a["outcome"] != "released"
                 for a in job["attempts"]
             )
-            require(used < budget.get(purpose, 0), "role_limit")
+            # Extra starts are granted one by one and still count toward the job limit.
+            allowed = budget.get(purpose, 0) + job.get("extra", {}).get(purpose, 0)
+            require(used < allowed, "role_limit")
         if build:
             plan = {"profile": job.get("profile"), "purpose": purpose}
         else:
@@ -387,18 +389,9 @@ class Workflow:
             job["repairs"] = job.get("repairs", 0) + int(repair)
             self.save("Reserving the " + role)
             require(not self.cancelled(), "cancelled")
-            # Refresh the catalog before launch. A change releases this reservation:
-            # it was durably recorded as not dispatched, so no provider call exists.
-            requested = {
-                name: item.get("requested", {}) for name, item in settings["roles"].items()
-            }
-            try:
-                fresh = auto_agents.resolve(
-                    {"catalog_revision": settings.get("catalog_revision"), "roles": requested}
-                )
-            except auto_agents.AgentError:
-                fresh = None
-            if fresh != settings:
+            # Refresh the catalog before launch. A change to an approved role releases this
+            # reservation: it was durably recorded as not dispatched, so no provider call exists.
+            if not auto_agents.unchanged(settings):
                 release(job, attempt)
                 job["reason"] = "The model catalog changed before launch. Review and resume."
                 self.save(job["reason"], state="blocked")

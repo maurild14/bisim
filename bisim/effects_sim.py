@@ -268,6 +268,8 @@ class _Handler(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") == f"Bearer {FAKE_API_KEY}":
             return True
         self.sim.rejections.append({"path": self.path, "reason": "unrecognized_key"})
+        # Read the body first: closing with unread data can reset the client's connection.
+        self.rfile.read(int(self.headers.get("Content-Length") or 0))
         self._send(401, {"error": "unrecognized_key"})
         return False
 

@@ -108,7 +108,8 @@ class Scenario(unittest.TestCase):
                 sim.deliver(order["payment_id"], plan)
             if wait:
                 sim.wait_for([wait], timeout=20)
-            time.sleep(WINDOW + settle)
+            # The job is acknowledged just after the email: watch a little past the window.
+            time.sleep(WINDOW + 0.3 + settle)
             report = check(sim.snapshot(), SHOP_CONTRACT, window_s=WINDOW, observed_until=sim.now())
             stock = http("GET", shop.url + "/stock/sku-widget")[1]["qty"]
             shop.stop()

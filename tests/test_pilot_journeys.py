@@ -522,6 +522,7 @@ class ReaderTests(unittest.TestCase):
     def scenario(self, reader):
         scenario = pj.Scenario.__new__(pj.Scenario)
         scenario.reader, scenario.db, scenario.reader_missing = reader, self.path, False
+        scenario.server = None
         return scenario
 
     def test_reader_failure_marks_the_run_missing(self):

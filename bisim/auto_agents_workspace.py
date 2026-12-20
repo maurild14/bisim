@@ -20,7 +20,14 @@ LIMIT = 2**21
 _ASSIGNED = r"\s*[:=]\s*\S+)"
 _LITERAL = r"""\s*[:=]\s*(?:["'][^"'\s]{8,}["']|[A-Za-z0-9+/_-]{20,}(?![\w(.\[])))"""
 assert _ASSIGNED in repo_codex.PRIVATE.pattern
-DENY = repo_codex.PRIVATE.pattern.replace(_ASSIGNED, _LITERAL) + (
+# Reserved documentation domains (RFC 2606) identify nobody: synthetic rows may use them.
+_EMAIL = r"@[\w.-]+\.[a-z]{2,}"
+assert _EMAIL in repo_codex.PRIVATE.pattern
+_REAL_EMAIL = (
+    r"@(?!(?:[\w-]+\.)*(?:example\.(?:com|org|net|test)|(?:example|invalid)\.test)(?![\w.-]))"
+    r"[\w.-]+\.[a-z]{2,}"
+)
+DENY = repo_codex.PRIVATE.pattern.replace(_ASSIGNED, _LITERAL).replace(_EMAIL, _REAL_EMAIL) + (
     r"|(?:https?|ftp)://[^\s/]+@|(?:AKIA|ASIA)[A-Z0-9]{16}"
     # Header-style secrets only as literals: never ordinary code such as `cookie = r.headers`.
     r"|\b(?:authorization|cookie|bearer)\s*[:= ]\s*(?:[\w-]+=)?"
@@ -277,11 +284,13 @@ def projection(view):
     return files
 
 
-def entry(role, output):
+def entry(role, output, proposal=False):
     task = (
         "Write a standalone installable implementation with tests and usage notes. "
         "Preserve existing files. Do not rely on a source checkout or memorize example answers."
         if output == "work/project"
+        else "Follow job/proposal.md and write contract.json completely."
+        if proposal
         else "Identify likely omissions independently before inspecting candidate files. "
         "Write probes.json as a JSON array of objects with args (an array of one typed "
         "argument and optional options object). Optional gaps.json is a JSON array of "
@@ -333,7 +342,8 @@ def collect(docker, container, output, view, inputs):
     _validate(files, known)
     check(previous.keys() <= files.keys(), "Deletion requires explicit approval.")
     if output == "work/findings":
-        check("probes.json" in files, "The agent did not submit review probes.")
+        wanted = "contract.json" if "job/proposal.md" in inputs else "probes.json"
+        check(wanted in files, f"The agent did not submit {wanted}.")
     target = view / output
     target.parent.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as folder:
@@ -355,7 +365,7 @@ def collect(docker, container, output, view, inputs):
 def workspace(role, view, directory, timeout):
     output = "work/project" if role in WRITERS else "work/findings"
     inputs = projection(view)
-    prompt = entry(role, output)
+    prompt = entry(role, output, "job/proposal.md" in inputs)
     inputs.update({"AGENTS.md": prompt, "CLAUDE.md": prompt})
     docker, image, runtime = worker()
     container = "bisim-agent-" + secrets.token_hex(16)

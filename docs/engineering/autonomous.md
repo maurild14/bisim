@@ -80,7 +80,7 @@ Use a dedicated, access-restricted test project. Keep the deployment disabled un
 1. Provision private PostgreSQL with TLS. Apply [the additive migration](../../scripts/relay.sql) once with a migration role. Give the runtime role table access only for the three preview tables. Protect the database and its backups as sensitive. Use connection pooling and limit ingress, request rates and concurrency outside the preview.
 2. Set server secrets `DATABASE_URL`, `BISIM_ORIGIN` (exact HTTPS origin without a trailing slash), `BISIM_RELAY_KEY` (fresh Fernet key) and `BISIM_RELAY_ACCOUNTS`. The last is a JSON object keyed by an opaque account name. Each entry has `password_hash` and `enrollment_hash`, lowercase SHA-256 hex of two distinct randomly generated secrets of at least 32 characters each. Use high-entropy machine-generated values, never human passwords. Add `"assigned": true` only for an administratively managed account. Never prefix secrets with a client-exposed environment name.
 3. Set `BISIM_PRIVATE_PREVIEW=1` for the approved test deployment only. Verify HTTPS, origin checks and the single `POST /api/auto` route. The browser sends the application sign-in per request and keeps it in memory. The runner must be able to reach the handler without unrelated interactive access challenges. Use authenticated network controls compatible with both clients.
-4. On the dedicated runner install the same release and set `BISIM_ENROLLMENT` to the enrollment secret. Provision local image, driver and connection variables in the service environment as above. Run one of the following with the real host, account and full approved lowercase commit SHA. Repeat `--allow` for additional approved inputs. The default is deterministic only. Add `--inference` solely to authorize one migration per allowed source on this device. Each can use up to seven starts with no currency cap.
+4. On the dedicated runner install the same release and set `BISIM_ENROLLMENT` to the enrollment secret. Provision local image, driver and connection variables in the service environment as above. Run one of the following with the real host, account and full approved lowercase commit SHA. Repeat `--allow` for additional approved inputs. The default is deterministic only. Add `--inference` solely to authorize one migration per allowed source on this device. Each can use its profile's start limit, seven for libraries and 17 for web applications, with no currency cap. An approved URL names a full commit, as `/commit/SHA` or as `/tree/SHA/FOLDER` for one folder. Branches and tags are refused.
 
 ```sh
 python -m bisim.auto_runner paired --profile preview --account NAME --origin https://HOST --allow https://github.com/ORG/REPO/commit/SHA
@@ -89,6 +89,14 @@ python -m bisim.auto_runner assigned --profile managed --account NAME --origin h
 
 5. For pairing, sign in as the same account, open **Pair a runner** and enter the one-time code within five minutes. An assigned runner skips that code. Refresh connections. Use the exact approved URL. The device polls outbound over HTTPS. It listens on no inbound port. Remove enrollment secrets from the service environment after setup. Restart the existing profile with `python -m bisim.auto_runner serve --profile preview`. Pairing expires after seven days. Only one device per account is supported.
 6. Verify inspection first. For a separately approved live trial use [the browser harness](../../viewer/trial.mjs) with `node viewer/trial.mjs hosted`. It requires `BISIM_AUTHORIZE_TRIAL=one-public-migration`, `BISIM_TRIAL_SITE`, `BISIM_TRIAL_ACCOUNT`, `BISIM_TRIAL_PASSWORD`, `BISIM_TRIAL_PROVIDER`, `BISIM_TRIAL_MODEL` and `BISIM_TRIAL_EFFORT`. Use a fresh dedicated profile and reviewed public pin per authorized trial. Never run this in ordinary CI.
+
+### Rehearse the hosted path without deploying
+
+[The live harness](../../tests/live_hosted.py) runs the same handler, viewer, relay and paired runner on loopback with an ephemeral PostgreSQL. Prepare the runner environment above, build the viewer, then run it from the repository root. `--rehearse` stops before Migrate and starts no agent. Without it a real migration spends the signed-in account.
+
+```sh
+PYTHONPATH=.:tests python tests/live_hosted.py OUTPUT https://github.com/ORG/REPO/tree/SHA/FOLDER --provider codex --effort medium --rehearse
+```
 
 ## Interruption, retention and rollback
 

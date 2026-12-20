@@ -1,6 +1,10 @@
-# Bisim 0.8 Phase 1 record
+# Bisim 0.8 phase records
 
-**Phase 1 engineering record · 18 December 2026.** This record covers [V01–V17](application-migration-prd.md#phase-1--trustworthy-comparison-and-automatic-intake) in a local laboratory with synthetic data. No provider was called and no model request was made. Automatic app authorship stays disabled. Phases 2 and 3 have not started. The [0.7 record](autonomous-results.md) keeps its original scope.
+[Phase 1](#phase-1) · [Phase 2](#phase-2)
+
+## Phase 1
+
+**Phase 1 engineering record · 18 December 2026.** This record covers [V01–V17](application-migration-prd.md#phase-1--trustworthy-comparison-and-automatic-intake) in a local laboratory with synthetic data. No provider was called and no model request was made. Automatic app authorship was disabled at that point. The [0.7 record](autonomous-results.md) keeps its original scope.
 
 | Evidence level | Outcome |
 | --- | --- |
@@ -8,7 +12,7 @@
 | Exercised in the lab | Unit and integration controls listed below, a real Docker cold start and port fault for V15, PostgreSQL relay controls for V08, Chromium viewer controls for V13 and the pilot journeys for V16 and V17 |
 | Independently validated | None. No outside operator, gVisor host or hosted deployment |
 
-## Requirements
+### Phase 1 requirements
 
 Each row names the positive control, the targeted failure and the disable path. `BISIM_AUTONOMOUS=0` stops new automatic Compare and Migrate work for every row and keeps inspection, guided mode and historical receipts.
 
@@ -32,10 +36,88 @@ Each row names the positive control, the targeted failure and the disable path. 
 | V16 | Passed | [Pilot journeys](../../tests/test_pilot_journeys.py) run an Express reference and a Flask candidate in `examples/bookmarks` from one synthetic history, with one Chromium context per actor, the JSON API, reloads, restarts and an independent SQLite reader. All ten journeys match on clean controls, including the reference against itself. Each seeded fault in the candidate fails for its intended rule. A missing reader prevents approval. Run with `BISIM_PILOT_E2E=1` after `npm ci` in the Express example and installing the `pilot` extra. |
 | V17 | Passed | All 49 frozen obligations are exercised and matched. 83 inputs count as 57 stimuli because reads do not create new stimuli. A mutant counts as killed only when its intended rule fails first. A startup failure is uncertain. Without the pagination journey the J06 mutant survives, and full coverage is blocked. Each difference keeps its original witness and a minimized reproducer. The evidence journal reloads to the same verdict and never replaces an earlier difference. |
 
-## Limits
+### Phase 1 limits
 
 - gVisor was not available on the laboratory host. Docker controls used the default runtime with the same restricted flags.
 - Live providers, billing reconciliation and hosted deployment were not exercised.
 - The J05 fault is detected by the reader before the restart step runs. The restart itself is exercised only on clean runs.
 - The pilot driver and example applications run from a checkout, not from an installed wheel.
-- The V15 graph runtime is a controller library. Wiring it into the repository driver remains a Phase 2 task for M01.
+- The V15 graph runtime is a controller library. The repository driver does not use it yet.
+
+## Phase 2
+
+**Phase 2 engineering record · 19 December 2026.** This record covers [M01–M10](application-migration-prd.md#phase-2--autonomous-authoring-through-cold-installation) with live Codex and Claude sessions on one Windows laboratory host. All data was synthetic. Phase 3 has not started.
+
+**Exit decision: not fully met.** Both providers completed a live journey from the browser through repair and download, a job shared between providers was verified, and a second repository was verified without a hand-written recipe. The hosted journeys used the [real handler, viewer, relay and paired runner on loopback](../../tests/live_hosted.py) with an ephemeral PostgreSQL. No public deployment was exercised, so the hosted condition stays open. Keep automatic authorship a private, opt-in preview.
+
+### Verified journeys
+
+| Journey | Agents | Checks | Starts | Repairs | Reported usage | Artifact SHA-256 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Hosted stand-in, bookmarks | Codex `gpt-6.3-astra`, low and medium for the author | 10 of 10 | 15 | 1 | 2.43M input and 26k output tokens, cost unknown | `bc77e2c4…` |
+| Hosted stand-in, bookmarks | Claude `claude-sonnet-5-5`, low and high for the author | 10 of 10 | 17 | 2 | $2.60 client estimate | `fd3fbeb0…` |
+| Local, Reference Manager | Codex writes, Claude reviews | 13 of 13 | 11 | 0 | 1.23M input and 17k output Codex tokens, $0.36 Claude estimate | `35db02cf…` |
+| Local, bookmarks | Codex writes, Claude reviews | 10 of 10 | 17 | 2 | 1.91M input and 24k output Codex tokens, $0.63 Claude estimate | `40f596a2…` |
+| Local, bookmarks | Claude, low and high for the author | 10 of 10 | 15 | 1 | $2.22 client estimate | `a89a6b06…` |
+| Local, bookmarks | Codex, low and medium for the author | 10 of 10 | 17 | 2 | 3.17M input and 31k output tokens, cost unknown | `52afeff9…` |
+
+The last job needed one manual resume. The others needed none. Claude ran on a subscription, so its figures are client estimates and not charges. Codex reports no cost. In both hosted journeys the page was reloaded after Start, one migration existed at the end, and the downloaded bytes matched the receipt. The viewer, local handler, CLI, MCP and CI returned the same receipt from the runner's store. CLI and MCP have no option to select a paired runner's store, so the [harness](../../tests/live_hosted.py) pointed them at it.
+
+The first local Codex receipt is now `disputed`, because Bisim changed afterwards. Any controller change has that effect. These journeys therefore ran on successive Bisim revisions, not on one frozen release.
+
+### Every live attempt
+
+Thirty-three jobs used 274 recorded agent starts. Reported totals are 19.8M input and 244k output tokens for Codex and about $18 in Claude estimates. Interrupted sessions did not always report usage.
+
+| Series | Jobs | Starts | Outcome of the jobs that were not delivered |
+| --- | --- | --- | --- |
+| Codex, local | 7 | 51 | Out-of-scope README, host memory exhaustion, refused cache files, misread seed format, unusable review probes. One delivery was revoked after cache files changed its tree |
+| Claude, local | 17 | 115 | Eight submissions refused: four for password-like test literals, two by an overbroad filter and two for out-of-scope files. Three workers lost, two to low memory. One genuine difference at 9 of 10. One session failure with unconfirmed cause. One timeout. One cost-record error. One packaging error |
+| Codex with Claude, local | 2 | 28 | Host memory exhaustion at 11 starts |
+| Reference Manager | 3 | 26 | Stopped at no starts because two server files in one package counted as two products. Then 14 of 15 checks |
+| Hosted stand-in | 4 | 54 | Codex stopped at 17 starts on a counter difference that its repair agent was never told about. Codex stopped at 5 starts when the model catalog changed |
+
+Between attempts the maintainer corrected Bisim itself. These corrections count as development help, even where a job records no manual action. The success rate of one frozen release was not measured.
+
+Three corrections followed directly from observed failures:
+
+- **Crash pages.** The 14 of 15 result came from an original page that crashes and prints internal file paths. Such pages now return to the analyst as unusable checks. This rule was added after the failure was seen, and the next run used a new proposal.
+- **Data differences.** Repairs now receive the location of the first difference, and its values when they derive from the public seed. Claude then repaired the same counter difference that had stopped Codex.
+- **Model catalog.** A change now stops a job only when it affects an approved provider, model, effort, client version, connection or billing route. Before, any entry of any provider stopped it. The entry that changed in the stopped run was not recorded.
+
+### Selection of the second repository
+
+The rules were fixed before the search: a small public Express application with server-rendered HTML, SQLite, npm, one application per repository, a permissive license and no login. [Reference Manager](https://github.com/john-guerra/nodeExpressSqliteEJS_ReferenceManager/tree/22cf90b085b81241176c9f8c983b43e1f1d6691a) was chosen after four candidates failed the rules. Judgment settled a final tie. Its server code was read before use. Its third-party packages were not reviewed. Its committed database stayed out of every model request, and only table definitions were read.
+
+### Phase 2 requirements
+
+`BISIM_AUTONOMOUS=0` stops new automatic work for every row. Removing a provider's connection variable disables that provider alone.
+
+| ID | Status | Controls and boundary |
+| --- | --- | --- |
+| M01 | Passed | [Dispatch controls](../../tests/test_auto_app.py) reach authorship from a buildable scaffold, keep existing files and leave the library profile unchanged. A mismatched profile pauses before spend. |
+| M02 | Passed | [Patch controls](../../tests/test_auto_patch.py) allow scoped markup, style, service and schema edits. Hidden evidence, aliases, unapproved deletions and stale patches are denied. |
+| M03 | Passed on loopback | Live journey with two efforts, one repair, download and recorded usage. Public hosting not exercised. |
+| M04 | Passed on loopback | The same journey with Claude and two repairs. [Live and scripted controls](../../tests/test_auto_providers.py) deny unrelated tools and hand over files only. |
+| M05 | Passed | Reviewers challenge green slices. Separate scripted trials repair a behavior fault, a migrated-data fault and a [startup crash](../../tests/test_app_proposal.py) without weakening earlier checks. |
+| M06 | Passed in the simulator | [Effect controls](../../tests/test_effects_sim.py) duplicate, delay and reorder events and restart the app. One order, stock change and confirmation result. Seeded faults fail. The web application profile does not connect this simulator to migrated applications. |
+| M07 | Passed | [Schema controls](../../tests/test_app_data.py) install on blank SQLite and PostgreSQL 17 storage and separate target, shared and infrastructure faults. |
+| M08 | Passed | Four-way controls catch wrong-owner deletion with an identical response, bad values, duplicate writes and migrated-only faults. Recovery loses no accepted edit. |
+| M09 | Partial | [Cold installation](../../tests/test_app_package.py) passes in a clean container without source, and wrappers, missing components and [memorized answers](../../tests/test_app_proposal.py) fail. It shares the laboratory host, so a separate machine remains untested. |
+| M10 | Passed on loopback | Identical receipts in five interfaces, no duplicate job after reload and no routine help in the hosted runs. |
+
+### Regression checks
+
+After the last live run, two small changes followed: the effects simulator reads a refused request fully, and the original application moved to another folder inside its container. On that final code the full suite ran 867 tests with no failure and 96 opt-in skips. The opt-in suites for cold installation, the bookmarks export, PostgreSQL, the relay and the unfamiliar application also passed. The browser journeys and four-way data suites passed just before the folder change. The live journeys were not repeated on the final code.
+
+One older discovery test fails intermittently, once in 60 repetitions and once in an earlier full run. It refuses a newly created file, probably because of clock resolution on Windows. The cause is unconfirmed and the code is outside Phase 2.
+
+### Phase 2 limits
+
+- One host, two applications and one profile. The bookmarks application is Bisim's own example. No outside operator took part.
+- No gVisor. Desktop isolation needs a reviewed source pin. The bookmarks reference and all candidates run as ordinary runner processes until cold installation. The cold container has outside network access.
+- Packages carry a local Ed25519 signature, not a Sigstore identity or independent provenance.
+- For an unfamiliar application an agent proposes the checks and no person agrees them. Receipts say `checks_proposed_by_agent`. Receipts also list reviewer concerns such as `missing_test`, which do not block delivery.
+- An unfamiliar original must start with `node`, use one SQLite file, install with npm and listen on every interface. Visual appearance and the HTML of direct requests are not compared.
+- A killed worker can leave containers and networks labeled `org.bisim.reference=1`. Remove them by label after checking that no job is running.
+- A verified scope covers the listed checks only. `project_verified` stays false.
