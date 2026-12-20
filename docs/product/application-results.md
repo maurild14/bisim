@@ -1,6 +1,6 @@
 # Bisim 0.8 phase records
 
-[Phase 1](#phase-1) · [Phase 2](#phase-2)
+[Phase 1](#phase-1) · [Phase 2](#phase-2) · [Phase 3](#phase-3)
 
 ## Phase 1
 
@@ -46,7 +46,7 @@ Each row names the positive control, the targeted failure and the disable path. 
 
 ## Phase 2
 
-**Phase 2 engineering record · 19 December 2026.** This record covers [M01–M10](application-migration-prd.md#phase-2--autonomous-authoring-through-cold-installation) with live Codex and Claude sessions on one Windows laboratory host. All data was synthetic. Phase 3 has not started.
+**Phase 2 engineering record · 19 December 2026.** This record covers [M01–M10](application-migration-prd.md#phase-2--autonomous-authoring-through-cold-installation) with live Codex and Claude sessions on one Windows laboratory host. All data was synthetic.
 
 **Exit decision: not fully met.** Both providers completed a live journey from the browser through repair and download, a job shared between providers was verified, and a second repository was verified without a hand-written recipe. The hosted journeys used the [real handler, viewer, relay and paired runner on loopback](../../tests/live_hosted.py) with an ephemeral PostgreSQL. No public deployment was exercised, so the hosted condition stays open. Keep automatic authorship a private, opt-in preview.
 
@@ -121,3 +121,68 @@ One older discovery test fails intermittently, once in 60 repetitions and once i
 - An unfamiliar original must start with `node`, use one SQLite file, install with npm and listen on every interface. Visual appearance and the HTML of direct requests are not compared.
 - A killed worker can leave containers and networks labeled `org.bisim.reference=1`. Remove them by label after checking that no job is running.
 - A verified scope covers the listed checks only. `project_verified` stays false.
+
+## Phase 3
+
+**Phase 3 engineering record · 20 December 2026.** This record covers [S01–S07](application-migration-prd.md#phase-3--distributed-operation-and-reversible-transition) on one Windows laboratory host with synthetic data. Agent roles were scripted, so no migration spent provider usage.
+
+**Exit decision: not met.** The code exists and its laboratory controls pass. No independent person reviewed the tenant boundary or installed an unseen project, nothing was deployed publicly, and the release portfolio was not run. Keep the managed service and the cutover controller in the laboratory.
+
+### Phase 3 requirements
+
+| ID | Status | Controls and boundary |
+| --- | --- | --- |
+| S01 | Passed in the lab | [Real processes](../../tests/test_control_worker.py) for the service, coordinator and worker were killed after two settled starts. After restart and redelivery the job finished with three starts, three settled charges and one job. A second trial with the Temporal development server recovered a lost coordinator and lease, replayed the real history without effects and rejected an incompatible workflow. |
+| S02 | Implemented, review open | [Two tenants](../../tests/test_control.py) cannot read, start or download across the boundary, also with the application filters removed. Expired grants and lost devices stop running work. Private sources get a token for one repository and never reach a model. The GitHub exchange ran against a local stand-in. Outbound network rules were not tested. |
+| S03 | Partial | [Orders example](../engineering/services.md), original and rewrite: the worker is killed after its commit, the message returns, and one order, one stock change and one confirmation remain. An unrelated public project ran with no manual recipe, but failed one of eight journeys because of its own crash defect. It was not migrated. |
+| S04 | Passed in the lab | [PostgreSQL 17 controls](../engineering/transfer-stream.md) cover a lost acknowledgement, stale offset, log gap, schema drift and generated keys. Writes open only after a fenced comparison. SQLite uses its backup interface and a final freeze. |
+| S05 | Passed in the lab, split across runs | [Rehearsal](../engineering/cutover.md): an order created after the switch was recovered once, after a replay that was interrupted and repeated. Missing synchronization and missing authority each prevent every traffic change. See the runs below. |
+| S06 | Passed in the lab | One saturated tenant does not block another. Alerts, cancellation, expiry and erasure have controls. The capacity trial below met its targets. |
+| S07 | Open | `bisim control funnel` counts every accepted job and blocker. `BISIM_AUTONOMOUS=0` refuses new jobs and keeps receipts, downloads and guided mode. The independent operator and portfolio are missing. |
+
+### Capacity trial
+
+[The script](../../scripts/qualify_capacity.py) submitted 100 jobs for ten tenants, 80% of them from one, then a burst of 500. Twelve workers did a minimal inspection, so these figures measure the control plane and not a migration. At most twelve jobs ran at once. The other open jobs were queued.
+
+| Measure, worst of six repetitions | Target | Result |
+| --- | --- | --- |
+| Receipt, p95 | Under 2 s | 0.34 s |
+| Cached small inventory, p95 | Under 60 s | 2.7 s |
+| Time to first execution, p95 | Under 2 min | 8.3 s |
+| Burst accepted and finished | 500 | 500, no duplicates |
+
+Three repetitions opened new database connections and three reused them. The tenant queue limit was raised from 100 to 600 for the burst. With the default, the excess is refused with 429.
+
+### Cutover rehearsal
+
+Three writers kept working while reads moved from the old service to the new one. No single run covered both the default thresholds and the recovery.
+
+| Run | Read ramp | Switch and recovery |
+| --- | --- | --- |
+| Default thresholds, 600 s and 1,000 reads per step | Reached 100%, ready to switch | Not reached. The test ended on an unexpected pause |
+| 60 s and 1,000 reads per step | Reached 100% | 1,042 acknowledged writes, none lost or duplicated. Recovery took 1.1 s at 1,235 rows |
+
+The pause was correct. The host clock moved back 1.3 s during the first step, so the controller counted under 600 s and waited for more data. The test now accepts a pause. Two other attempts at the default thresholds were stopped before finishing: one because its observer of double write authority had died unnoticed, which now fails the test, and one by the host for low memory. To repeat it, set `BISIM_CUTOVER_FULL=1` and `BISIM_STREAM_E2E=1`.
+
+### Review findings
+
+A separate Claude session that had not written the code reviewed the control plane. It is not independent evidence. A Codex session declined the same request and reviewed nothing. The review traced ten defects and found no access across tenants. All ten were reproduced or confirmed in code and corrected, with [regression tests](../../tests/test_control.py):
+
+- Resuming after the original time limit ended the job, and an action the worker could not perform removed a valid download.
+- A detected profile or a new provider did not change the budget or the queue.
+- A busy service could stop a worker, and replacing a checkpoint could lose both copies if the commit failed.
+- An ordinary database owner could not provision tenants, and one retention error stopped the rest.
+- Waiting jobs and abandoned working copies could stay forever, and spend alerts never cleared.
+
+### Regression checks of Phase 3
+
+The full suite ran one process per module: 1,061 tests, no failure and 218 skips. Most skips are opt-in suites. Of those, these also passed on the same code: the relay, service graph, pilot journeys, application data, repository transfer, PostgreSQL 18 replay, offline transfer, application authorship, proposals and cold installation. Live provider sessions and the browser viewer suites were not repeated.
+
+### Phase 3 limits
+
+- One host. The service, databases and workers shared its kernel, memory and clock. No gVisor, public network or TLS was exercised.
+- No managed job ran with a live Codex or Claude session.
+- The hosted viewer handler was tested over HTTP with the managed service, not in a browser.
+- Separate services support PostgreSQL queues only, with one worker replica.
+- Both cutover databases ran in one server with durable writes disabled. Database crashes, failover and large volumes are untested.
+- Production cutover is refused even with both approvals.

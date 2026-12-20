@@ -39,7 +39,7 @@ jobs:
           cd "$RUNNER_TEMP"
           bisim --help
       - name: Install agent, shared execution and example application support
-        run: python -I -m pip install ".[agents,shared,repo,pilot]"
+        run: python -I -m pip install ".[agents,shared,repo,pilot,managed]"
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
       - name: Check lint and formatting

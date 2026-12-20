@@ -1,0 +1,46 @@
+# A lab stack. Credentials are synthetic and valid only inside the private network.
+services:
+  orders-db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: lab
+      POSTGRES_DB: orders
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "lab"]
+  queue-db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: lab
+      POSTGRES_PASSWORD: lab
+      POSTGRES_DB: queue
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "lab"]
+  api:
+    build: ./server
+    command: ["python", "api.py"]
+    environment:
+      ORDERS_URL: postgres://lab:lab@orders-db:5432/orders
+      QUEUE_URL: postgres://lab:lab@queue-db:5432/queue
+      PORT: "8080"
+    ports: ["8080:8080"]
+    depends_on:
+      orders-db: { condition: service_healthy }
+      queue-db: { condition: service_healthy }
+  worker:
+    build: ./server
+    command: ["python", "worker.py"]
+    environment:
+      ORDERS_URL: postgres://lab:lab@orders-db:5432/orders
+      QUEUE_URL: postgres://lab:lab@queue-db:5432/queue
+    depends_on:
+      orders-db: { condition: service_healthy }
+      queue-db: { condition: service_healthy }
+      api: { condition: service_started }
+  frontend:
+    build: ./frontend
+    environment:
+      API_URL: http://api:8080
+      PORT: "3000"
+    ports: ["3000:3000"]
+    depends_on: [api]

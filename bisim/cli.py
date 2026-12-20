@@ -56,6 +56,7 @@ def parser() -> Parser:
     cli.add_argument("--project", type=Path, default=Path.cwd(), help="Git checkout to verify")
     commands = cli.add_subparsers(dest="command", required=True)
     commands.add_parser("repo", help="Compare or migrate independent repositories")
+    commands.add_parser("control", help="Operate a managed control plane")
     register(commands)
     register_flows(commands)
     register_data(commands)
@@ -448,6 +449,10 @@ def main(argv: list[str] | None = None) -> int:
         from .repo_cli import main as repo_main
 
         return repo_main(clean[1:], machine)
+    if clean[:1] == ["control"]:
+        from .control_cli import main as control_main
+
+        return control_main(clean[1:])
     args = None
     try:
         args = parser().parse_args([t for t in tokens if t not in ("--json", "--no-color")])

@@ -80,7 +80,8 @@ def release(job, attempt):
 
 
 class Workflow:
-    def __init__(self, store, job, *, connected=lambda: True, policy=None):
+    def __init__(self, store, job, *, connected=lambda: True, policy=None, sync=None):
+        self.sync = sync
         self.connected = connected
         self.policy = policy
         self.batch = uid()
@@ -130,6 +131,9 @@ class Workflow:
                 job["lease"] = None
             event(job, message, state)
             tx.save(job, "transition", "worker")
+        if self.sync:
+            # A managed worker commits this step to the control plane before the next effect.
+            self.sync(job)
 
     def block(self, reason):
         with self.lock, self.store.transaction() as tx:
