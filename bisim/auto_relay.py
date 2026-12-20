@@ -33,7 +33,7 @@ def account(user):
     return config[user]
 
 
-def authenticate(header):
+def sign_in(header):
     require(header.startswith("Basic "), "sign_in")
     user, sep, password = base64.b64decode(header[6:], validate=True).decode("ascii").partition(":")
     require(
@@ -42,7 +42,11 @@ def authenticate(header):
         and secrets.compare_digest(account(user)["password_hash"], fingerprint(password)),
         "sign_in",
     )
-    return fingerprint(user)
+    return user
+
+
+def authenticate(header):
+    return fingerprint(sign_in(header))
 
 
 def enroll(db, data, now):

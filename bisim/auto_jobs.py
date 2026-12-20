@@ -15,6 +15,7 @@ from pathlib import Path
 from . import auto_profiles
 from . import repo_intake as intake
 from . import repo_technologies as tech
+from .control_state import advance_local
 from .repo_store import Denied, Store, digest, require, uid, valid
 
 ACTIVE = {"running", "queued"}
@@ -31,6 +32,7 @@ def enabled():
 
 def event(job, message, state=None):
     if state:
+        advance_local(job.get("state"), state)
         job["state"] = state
     job["operation"] = message
     events = job["events"]
@@ -249,8 +251,17 @@ def validate_start(data, *, local=False):
 
 
 class Jobs:
-    def __init__(self, *, namespace=NAMESPACE, authorize=None, connected=lambda: True, policy=None):
+    def __init__(
+        self,
+        *,
+        namespace=NAMESPACE,
+        authorize=None,
+        connected=lambda: True,
+        policy=None,
+        sync=None,
+    ):
         self.namespace = namespace
+        self.sync = sync
         self.policy = policy
         self.authorize = authorize
         self.connected = connected
@@ -555,7 +566,9 @@ class Jobs:
             job.update(lease=lease, lease_until=tx.now + LEASE, generation=job["generation"] + 1)
             event(job, "Runner connected", "running")
             tx.save(job, "claim", "worker")
-        flow = Workflow(self.store, job, connected=self.connected, policy=self.policy)
+        flow = Workflow(
+            self.store, job, connected=self.connected, policy=self.policy, sync=self.sync
+        )
         done = threading.Event()
 
         def renew():

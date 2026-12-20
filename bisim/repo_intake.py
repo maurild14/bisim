@@ -18,6 +18,7 @@ import urllib.request
 import zipfile
 import zlib
 from contextlib import nullcontext
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote, urlsplit
@@ -364,10 +365,17 @@ class _Redirect(urllib.request.HTTPRedirectHandler):
         return urllib.request.Request(newurl, headers={"User-Agent": "Bisim-Intake"})
 
 
+# A managed worker sets one short-lived, repository-scoped installation token per job.
+TOKEN = ContextVar("github_installation_token", default=None)
+
+
 def _get(url, limit):
     # Deliberately do not inherit proxy credentials, auth handlers or browser cookies.
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}), _Redirect)
     request = urllib.request.Request(url, headers={"User-Agent": "Bisim-Intake"})
+    if (token := TOKEN.get()) and urlsplit(url).netloc in ARCHIVE_HOSTS:
+        # Redirects build a new request, so this header never follows one.
+        request.add_unredirected_header("Authorization", "Bearer " + token)
     deadline = time.monotonic() + 90
     try:
         with client.open(request, timeout=20) as response:

@@ -1,0 +1,8 @@
+{
+  "name": "orders-server",
+  "private": true,
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": { "start": "node api.mjs", "worker": "node worker.mjs" },
+  "dependencies": { "express": "^5.1.0", "pg": "^8.16.0" }
+}

@@ -4,9 +4,25 @@ import json
 import os
 from http.server import BaseHTTPRequestHandler
 
+from bisim import auto_relay
 from bisim.auto_relay import dispatch
 from bisim.inventory import _json
 from bisim.repo_store import Denied, require
+
+
+def managed(body, auth, origin):
+    """Managed mode keeps the same sign-in. The account names one tenant grant on the server."""
+    from bisim.control_cli import control
+    from bisim.control_viewer import browser
+
+    require(origin and origin == os.environ["BISIM_ORIGIN"], "invalid_origin")
+    token = auto_relay.account(auto_relay.sign_in(auth))["grant"]
+    if not PLANE:
+        PLANE.append(control())
+    return browser(PLANE[0], token, body)
+
+
+PLANE = []
 
 
 class handler(BaseHTTPRequestHandler):
@@ -25,12 +41,14 @@ class handler(BaseHTTPRequestHandler):
             )
             body = _json(self.rfile.read(length))
             require(length <= 8192 or body["action"] == "complete")
-            with psycopg.connect(
-                os.environ["DATABASE_URL"], autocommit=True, connect_timeout=4
-            ) as db:
-                result = dispatch(
-                    db, body, self.headers.get("Authorization", ""), self.headers.get("Origin", "")
-                )
+            auth, origin = self.headers.get("Authorization", ""), self.headers.get("Origin", "")
+            if os.environ.get("BISIM_MANAGED") == "1":
+                result = managed(body, auth, origin)
+            else:
+                with psycopg.connect(
+                    os.environ["DATABASE_URL"], autocommit=True, connect_timeout=4
+                ) as db:
+                    result = dispatch(db, body, auth, origin)
             code = (
                 409
                 if result.get("error") == "stale_revision"
