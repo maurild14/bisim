@@ -96,6 +96,7 @@ function Repair({ job, onJob }: { job: Job; onJob: (job: Job) => void }) {
 
 function Evidence({ job }: { job: Job }) {
   const inventory = job.inventory;
+  const counts = Object.entries(job.counts ?? {});
   const install = job.install || job.receipt?.install;
   return (
     <>
@@ -116,13 +117,22 @@ function Evidence({ job }: { job: Job }) {
         <section>
           <h2>Checks</h2>
           <dl className="auto-counts">
-            {Object.entries(job.counts).map(([key, n]) => (
-              <div key={key}>
-                <dt>{name(key)}</dt>
-                <dd>{n}</dd>
-              </div>
-            ))}
+            {counts.map(
+              ([key, n]) =>
+                typeof n === "number" && (
+                  <div key={key}>
+                    <dt>{name(key)}</dt>
+                    <dd>{n}</dd>
+                  </div>
+                ),
+            )}
           </dl>
+          {counts.map(
+            ([key, breakdown]) =>
+              typeof breakdown !== "number" && (
+                <RecordDetails key={key} label={name(key)} value={breakdown} />
+              ),
+          )}
         </section>
       )}
       {!!job.gaps?.length && (

@@ -10,6 +10,7 @@ import re
 import threading
 import time
 from contextlib import suppress
+from contextvars import copy_context
 from pathlib import Path
 
 from . import auto_profiles
@@ -626,7 +627,9 @@ class Jobs:
         result = self.create(data, local=local) if action == "start" else self.change(data)
         if result["state"] == "queued":
             if background:
-                threading.Thread(target=self.run, args=(result["id"],), daemon=True).start()
+                threading.Thread(
+                    target=copy_context().run, args=(self.run, result["id"]), daemon=True
+                ).start()
             else:
                 self.run(result["id"])
                 return self.status(result["id"])

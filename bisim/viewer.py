@@ -31,6 +31,11 @@ class Server(ThreadingHTTPServer):
     def __init__(self, root: Path | None, *, providers=(), record=None, repository=None):
         if sum(x is not None for x in (root, record, repository)) != 1:
             raise ConfigurationError("Open one project or one record.")
+        self.accounts = None
+        if hasattr(repository, "automatic"):
+            from .local_accounts import Accounts
+
+            self.accounts = Accounts()
         self.repository = repository
         self.review = Review(root, providers=providers) if root is not None else None
         self.record = record
@@ -70,6 +75,8 @@ class Server(ThreadingHTTPServer):
             child.shutdown()
             child.server_close()
         self.children.clear()
+        if self.accounts:
+            self.accounts.close()
         super().server_close()
 
     def link(self, run_id=None, flow=None):
@@ -167,13 +174,17 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = self.rfile.read(int(length))
             if repository is not None:
-                if self.path == "/api/auto" and hasattr(repository, "automatic"):
+                if self.path in ("/api/auto", "/api/connection") and self.server.accounts:
                     from .auto_agents import AgentError
                     from .inventory import _json
                     from .repo_store import Denied
 
                     try:
-                        return self.reply(200, repository.automatic(_json(body)))
+                        accounts = self.server.accounts
+                        data = _json(body)
+                        if self.path == "/api/connection":
+                            return self.reply(200, accounts.change(data))
+                        return self.reply(200, accounts.request(repository, data))
                     except (Denied, AgentError) as exc:
                         return self.reply(
                             409 if str(exc) == "stale_revision" else 422,

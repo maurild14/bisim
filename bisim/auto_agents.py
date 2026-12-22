@@ -9,7 +9,10 @@ from pathlib import Path
 
 from . import auto_agents_workspace as rooms
 from . import auto_providers as providers
-from . import session  # noqa: F401  (tests and native suites reach the executable lookup here)
+from . import (
+    local_accounts,
+    session,  # noqa: F401  (tests and native suites reach the executable lookup here)
+)
 from .auto_agents_workspace import AgentError, check
 from .auto_providers import DISABLED, _hash, _models, _token  # noqa: F401
 from .source import ConfigurationError
@@ -68,14 +71,30 @@ def capabilities(refresh=False):
     for provider, adapter in providers.ADAPTERS.items():
         row = adapter.describe()
         rows.append(row)
+        if local_accounts.native(provider):
+            row.update(
+                connection="local",
+                catalog="cli",
+                reason="",
+                billing="Your ChatGPT subscription"
+                if provider == "codex"
+                else "Your Claude subscription",
+            )
         if not adapter.configured():
             continue
-        if not worker:
+        if not worker and not local_accounts.selection(provider):
             row.update(state="restricted", reason=rooms.UNAVAILABLE)
             continue
         try:
-            with tempfile.TemporaryDirectory() as folder:
-                binding.append(_inspect(provider, Path(folder).resolve(), row))
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+                signature = _inspect(provider, Path(folder).resolve(), row)
+                if local_accounts.selection(provider):
+                    signature = local_accounts.binding(signature)
+                    row["_binding"] = signature
+                binding.append(signature)
+                if not worker:
+                    # Local users can prepare preferences before provisioning Docker.
+                    row.update(state="restricted", reason=rooms.UNAVAILABLE)
         except AgentError as error:
             row.update(state="restricted", reason=str(error), models=[])
         except ERRORS:
@@ -162,6 +181,7 @@ def _resolve(settings, catalog):
             "connection": row["connection"],
             "billing": row["billing"],
             "requested": requested,
+            **({"_binding": row["_binding"]} if "_binding" in row else {}),
         }
     return {"catalog_revision": revision, "roles": roles}
 
@@ -226,6 +246,8 @@ def launch(role, resolved, view_dir, *, timeout=300, cancelled=lambda: False, at
         setting = setting_for(resolved, role)
         provider = setting["provider"]
         adapter = providers.adapter(provider)
+        if provider == "codex" and setting["connection"] == "local":
+            rooms.screen_codex_instructions(local_accounts.profile(provider))
         prepared = adapter.prepare(role, setting, view_dir, attempt=attempt)
         outcome = None
         try:

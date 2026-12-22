@@ -3,6 +3,7 @@ import { api } from "./api";
 export const roles = ["analyst", "author", "reviewer"] as const;
 export type Role = (typeof roles)[number];
 type Provider = {
+  local?: "connect" | "disconnect" | "enable";
   provider: string;
   state: string;
   reason: string;
@@ -67,28 +68,35 @@ export function name(value: string) {
 
 // Preview only. The controller validates each request against its frozen revision.
 export function resolve(catalog: Catalog, choice: Choice) {
-  const provider = catalog.providers.find((p) =>
+  const provider =
     choice.provider === "auto"
-      ? p.state === "ready"
-      : p.provider === choice.provider,
-  );
+      ? (catalog.providers.find((p) => p.state === "ready") ??
+        catalog.providers.find(
+          (p) => p.state === "restricted" && p.models.length,
+        ))
+      : catalog.providers.find((p) => p.provider === choice.provider);
   const model = provider?.models.find((m) =>
     choice.model === "auto" ? m.is_default : m.id === choice.model,
   );
   const efforts = model?.efforts ?? [];
-  const valid =
-    provider?.state === "ready" &&
+  const supported =
+    !!provider &&
     ((choice.model === "auto" && provider.provider === "claude") || !!model) &&
     (choice.effort === "auto" || efforts.includes(choice.effort));
-  const summary = valid
-    ? [
-        name(provider.provider),
-        model?.label || "Default model",
-        choice.effort === "auto"
-          ? model?.default_effort || "Default effort"
-          : choice.effort,
-      ].join(" · ")
-    : "Setup needed";
+  const valid = supported && provider.state === "ready";
+  const summary =
+    supported &&
+    (valid || (provider.state === "restricted" && provider.models.length))
+      ? [
+          name(provider.provider),
+          model?.label || "Default model",
+          choice.effort === "auto"
+            ? model?.default_effort
+              ? name(model.default_effort)
+              : "Default effort"
+            : name(choice.effort),
+        ].join(" · ")
+      : "Setup needed";
   return { provider, model, efforts, valid, summary };
 }
 
@@ -143,7 +151,7 @@ export type Job = Recent & {
     profile?: string | null;
   };
   reason?: string;
-  counts?: Record<string, number>;
+  counts?: Record<string, number | Record<string, number>>;
   gaps?: string[];
   findings?: Finding[];
   receipt?: { install?: string; artifact_digest?: string; revoked?: boolean };

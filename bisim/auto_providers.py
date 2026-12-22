@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlencode
 
-from . import repo_codex, session
+from . import local_accounts, repo_codex, session
 from .auto_agents_workspace import AgentError, check
 
 UNKNOWN = "unknown"
@@ -448,7 +448,7 @@ class Codex(Adapter):
     SENT = frozenset({"item.started", "item.updated", "item.completed", "turn.completed"})
 
     def configured(self):
-        return bool(os.getenv("BISIM_AGENT_CODEX_HOME"))
+        return local_accounts.native(self.provider) or local_accounts.managed(self.provider)
 
     def describe(self):
         return {
@@ -463,7 +463,9 @@ class Codex(Adapter):
         }
 
     def home(self):
-        home = Path(os.environ.get("BISIM_AGENT_CODEX_HOME", ""))
+        if local_accounts.native(self.provider):
+            return local_accounts.profile(self.provider)
+        home = Path(os.getenv("BISIM_AGENT_CODEX_HOME", ""))
         check(
             home.is_absolute()
             and home.is_dir()
@@ -498,11 +500,19 @@ class Codex(Adapter):
         row["version"] = version[0]
         check(
             session._signed_in(binary, "codex", directory, env),
-            "Sign in with ChatGPT on the dedicated Codex runner.",
+            "Sign in with ChatGPT."
+            if local_accounts.native(self.provider)
+            else "Sign in with ChatGPT on the dedicated Codex runner.",
         )
         catalog = session._codex_catalog(binary, directory, env, identify=True)
         models = _models("codex", catalog["data"])
         check(sum(item["is_default"] for item in models) == 1, SELECTION)
+        if local_accounts.native(self.provider):
+            for item in models:
+                name = item["id"]
+                if re.fullmatch(r"gpt-[0-9.]+(?:-[a-z]+)*", name):
+                    version, *suffix = name[4:].split("-")
+                    item["label"] = " ".join(["GPT-" + version, *[s.title() for s in suffix]])
         row["models"] = models
         return _hash([catalog["identity"], binary])
 
@@ -519,6 +529,11 @@ class Codex(Adapter):
             "--json",
             *repo_codex.model_flags(model, effort),
             *ISOLATION,
+            *(
+                ["-c", "project_doc_max_bytes=0", "--no-subagents"]
+                if setting.get("connection") == "local"
+                else []
+            ),
             *(["-c", 'windows.sandbox="mxc"'] if os.name == "nt" else []),
             "-c",
             f"mcp_servers.bisim.command={json.dumps(sys.executable)}",
@@ -594,12 +609,38 @@ ISOLATION = (
 )
 
 
+def _claude_models(entries):
+    # A CLI alias and its versioned id may describe the same model. Always pin the id.
+    models = {}
+    for entry in entries:
+        model = entry.get("resolvedModel")
+        if not _token(model) or not re.fullmatch(r"claude-[a-z]+(?:-[0-9]+)+", model):
+            continue
+        default = entry.get("value") == "default"
+        if model in models and not default:
+            continue
+        levels = entry.get("supportedEffortLevels") if entry.get("supportsEffort") is True else []
+        if not isinstance(levels, list):
+            levels = []
+        label = model.removeprefix("claude-").split("-")
+        models[model] = {
+            "id": model,
+            "label": label[0].title() + " " + ".".join(label[1:]),
+            "efforts": [e for e in levels if e in ("low", "medium", "high", "xhigh", "max")],
+            "is_default": default,
+            "default_effort": None,
+        }
+    return list(models.values())
+
+
 class Claude(Adapter):
     provider = "claude"
     SENT = frozenset({"assistant", "user", "result", "stream_event"})
 
     def mode(self):
-        key = os.getenv("BISIM_AGENT_CLAUDE_KEY")
+        if local_accounts.native(self.provider):
+            return "local"
+        key = local_accounts.api_key()
         token = os.getenv("BISIM_AGENT_CLAUDE_TOKEN")
         check(
             not (key and token),
@@ -608,7 +649,10 @@ class Claude(Adapter):
         return "subscription" if token else "api"
 
     def configured(self):
-        return bool(os.getenv("BISIM_AGENT_CLAUDE_KEY") or os.getenv("BISIM_AGENT_CLAUDE_TOKEN"))
+        return local_accounts.selection(self.provider) in (
+            "local",
+            "api",
+        ) or local_accounts.managed(self.provider)
 
     def describe(self):
         subscription = bool(os.getenv("BISIM_AGENT_CLAUDE_TOKEN"))
@@ -634,12 +678,16 @@ class Claude(Adapter):
             CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
             DISABLE_AUTOUPDATER="1",
         )
-        if self.mode() == "subscription":
+        mode = self.mode()
+        if mode == "local":
+            env["CLAUDE_CONFIG_DIR"] = str(local_accounts.profile(self.provider))
+            env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+        elif mode == "subscription":
             # Long-lived token from `claude setup-token`. Environment only, never argv.
             env["CLAUDE_CODE_OAUTH_TOKEN"] = os.environ["BISIM_AGENT_CLAUDE_TOKEN"]
             env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
         else:
-            env["ANTHROPIC_API_KEY"] = os.environ["BISIM_AGENT_CLAUDE_KEY"]
+            env["ANTHROPIC_API_KEY"] = local_accounts.api_key()
         return env
 
     def catalog(self, credential, subscription):
@@ -674,6 +722,79 @@ class Claude(Adapter):
             check(_token(cursor), SELECTION)
         raise AgentError(SELECTION)
 
+    def local_catalog(self, binary, directory, env, row):
+        # Request only the native control handshake. No user turn, MCP tools or API request.
+        status = subprocess.run(
+            [binary, "--setting-sources", "", "auth", "status", "--json"],
+            cwd=directory,
+            env=session.provider_env(),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            check=False,
+            timeout=10,
+        )
+        info = json.loads(status.stdout) if status.returncode == 0 else {}
+        check(
+            info.get("loggedIn") is True
+            and info.get("authMethod") == "claude.ai"
+            and info.get("apiProvider") == "firstParty"
+            and not info.get("apiKeySource")
+            and info.get("email")
+            and info.get("subscriptionType"),
+            "Sign in to Claude Code with your subscription.",
+        )
+        request = {
+            "type": "control_request",
+            "request_id": "catalog",
+            "request": {"subtype": "initialize"},
+        }
+        response = subprocess.run(
+            [
+                binary,
+                "--safe-mode",
+                "--print",
+                "--input-format",
+                "stream-json",
+                "--output-format",
+                "stream-json",
+                "--verbose",
+                "--no-session-persistence",
+                "--setting-sources",
+                "",
+                "--strict-mcp-config",
+                "--tools",
+                "",
+            ],
+            cwd=directory,
+            env=env,
+            timeout=18,
+            check=False,
+            input=(json.dumps(request) + "\n").encode(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+        )
+        message = "Refresh or update Claude Code to load subscription models."
+        check(response.returncode == 0 and len(response.stdout) <= 2**20, message)
+        for line in response.stdout.splitlines():
+            packet = json.loads(line)
+            reply = packet.get("response", {})
+            if packet.get("type") != "control_response" or reply.get("request_id") != "catalog":
+                continue
+            result = reply["response"]
+            account = result.get("account") or {}
+            check(
+                account.get("subscriptionType")
+                and not account.get("apiKeySource")
+                and account.get("apiProvider") == "firstParty",
+                "Check your Claude subscription.",
+            )
+            row["models"] = _claude_models(result["models"])
+            check(row["models"], message)
+            return _hash(
+                [info["email"], info.get("orgId"), account.get("subscriptionType"), binary]
+            )
+        raise AgentError(message)
+
     def pinned(self, binary, supported):
         """Explicit ids the installed CLI ships with. Never aliases."""
         configured = os.getenv("BISIM_AGENT_CLAUDE_MODELS")
@@ -701,6 +822,8 @@ class Claude(Adapter):
         version = re.search(r"\b\d+\.\d+\.\d+\b", _query(binary, "--version", directory, env))
         check(version, "Check the installed client version.")
         row["version"] = version[0]
+        if mode == "local":
+            return self.local_catalog(binary, directory, env, row)
         help_text = _query(binary, "--help", directory, env)
         check(
             all(
@@ -729,7 +852,7 @@ class Claude(Adapter):
     def command(self, binary, setting, directory):
         model, effort = setting["model"], setting["effort"]
         server = {"command": sys.executable, "args": _bridge(directory)}
-        subscription = setting.get("connection") == "subscription"
+        subscription = setting.get("connection") in ("subscription", "local")
         return [
             binary,
             *(() if subscription else ("--bare",)),
@@ -749,6 +872,14 @@ class Claude(Adapter):
                 )
                 if subscription
                 else ()
+            ),
+            *(
+                [
+                    "--system-prompt",
+                    "Use only the Bisim workspace tool to complete the assigned role.",
+                ]
+                if setting.get("connection") == "local"
+                else []
             ),
             "--strict-mcp-config",
             "--mcp-config",

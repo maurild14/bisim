@@ -116,7 +116,11 @@ class Selection(unittest.TestCase):
             command = clients._command("native", setting, Path("folder"))
             self.assertIn(setting["model"], command)
             if role == "author":
-                self.assertIn("--bare", command)
+                self.assertNotIn("--bare", command)
+                self.assertIn("--disable-slash-commands", command)
+                self.assertIn("--no-session-persistence", command)
+                api = clients._command("native", dict(setting, connection="api"), Path("folder"))
+                self.assertIn("--bare", api)
                 self.assertIn("--strict-mcp-config", command)
                 self.assertEqual(command[command.index("--effort") + 1], "high")
             else:

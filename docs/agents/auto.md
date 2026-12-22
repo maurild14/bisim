@@ -2,6 +2,17 @@
 
 The [automatic path](../product/autonomous-migration-prd.md) uses [one resolver](../../bisim/auto_agents.py) for the viewer, CLI and worker. The [manual connection](connection.md) and the low-effort 0.6 text author retain their existing grants. A ready connection only establishes that the runner can discover an authorized client and a compatible local Docker engine. It does not establish that a particular repository can run or that the provider will accept a request.
 
+## Connect from the local viewer
+
+Open **Agent settings** in `bisim repo view` on your own trusted desktop. Bisim detects the installed clients' subscription logins without starting a model turn. **Sign in** starts the official client in an empty directory. If it cannot open the browser, sign in through `codex login` or `claude auth login` in a trusted terminal, then choose **Refresh connections**. Signing in changes the shared CLI profile. You can choose a model and effort before Docker is ready. Starting a migration still requires the isolated worker below.
+
+- **Codex** checks the [ChatGPT session](https://developers.openai.com/codex/auth/) and discovers models and reasoning levels through the app server. Execution uses the same authentication directory with user configuration and rules disabled. Review global Codex instructions before starting. The CLI can include user-level instructions even in an ephemeral session.
+- **Claude Code** checks the subscription with `auth status` and requests the CLI's initialization metadata without sending a user prompt. The picker uses resolved model IDs and their advertised effort levels. This protocol is version-dependent. Refresh or update the client if discovery fails. A listed model can still be unavailable under account limits. [Programmatic turns](https://code.claude.com/docs/en/headless) use the unmodified CLI with a new workspace and the Bisim MCP tool. No subscription token is requested by the viewer. [Anthropic's integration conditions](https://code.claude.com/docs/en/legal-and-compliance) apply.
+
+Local usage counts against the selected plan, including any extra usage enabled with the provider. The viewer never switches a selected subscription to an API key automatically. To deliberately use separate Anthropic billing, select the API option under **Advanced** and enter the key in the masked desktop prompt (Python Tk required). The key stays in memory for this viewer and its running jobs. **Disconnect** disables that connection for future work in the current viewer and leaves the CLI signed in. Choose **Enable** to detect the subscription again. Stop running jobs before switching accounts.
+
+The browser sends only an action and provider to the authenticated local connection endpoint. Preferences survive reload in the same tab. Account identifiers and raw client output stay out of the catalog and reports. A changed login or billing method requires a fresh selection. Hosted viewers cannot initiate desktop logins. Explicitly provisioned runner accounts take precedence and remain operator-managed.
+
 ## Provision a private runner
 
 1. Use one trusted OS account per runner owner. Install the official client outside the projects and use a trusted, absolute executable search path. Keep unrelated MCP servers, skills, plugins and hooks out of the runner account, including managed policy. Do not let a server choose environment variables, commands or local directories. Remote production operation requires independent review.
