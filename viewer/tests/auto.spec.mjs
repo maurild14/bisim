@@ -51,6 +51,7 @@ async function layout(page) {
 async function fixture(
   page,
   {
+    setup = false,
     hosted = false,
     offline = false,
     loseAck = false,
@@ -93,6 +94,9 @@ async function fixture(
     enabled: true,
     languages: ["python", "javascript", "cpp", "csharp"],
   };
+  if (setup)
+    for (const p of catalog.providers)
+      Object.assign(p, { state: "setup", local: "connect", models: [] });
   const calls = [];
   let waitingForHeartbeat = false;
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -101,6 +105,20 @@ async function fixture(
       path = new URL(request.url()).pathname;
     if (path === "/api/repo" && !hosted)
       return route.fulfill({ json: { ids: [], handle: "private-handle" } });
+    if (path === "/api/connection" && setup && !hosted) {
+      const body = request.postDataJSON();
+      calls.push(body);
+      const row = catalog.providers.find((p) => p.provider === body.provider);
+      if (body.action === "connect") {
+        Object.assign(row, provider(body.provider), { local: "disconnect" });
+        if (row.provider === "claude") {
+          row.models[0].is_default = false;
+          row.models[0].label = "Claude Sonnet";
+        }
+      } else
+        Object.assign(row, { state: "setup", local: "connect", models: [] });
+      return route.fulfill({ json: { changed: true } });
+    }
     if (path === "/api/auto") {
       const headers = await request.allHeaders();
       if (
@@ -164,6 +182,8 @@ async function fixture(
             revision: job.revision + 1,
           });
           break;
+        case "devices":
+          return route.fulfill({ json: { devices: [] } });
         case "pair":
           waitingForHeartbeat = true;
           return route.fulfill({ json: { paired: true } });
@@ -467,4 +487,40 @@ test("Hosted sign-in, pairing, application zoom and draft recovery", async ({
   await expect(page.getByText(/Inspect public GitHub metadata/)).toBeVisible();
   await button(page, "Sign out").click();
   await expect(heading(page, "Sign in")).toBeVisible();
+});
+
+test("Local accounts expose verified choices without sending credentials", async ({
+  page,
+}) => {
+  const { calls } = await fixture(page, { setup: true });
+  await fill(page);
+  await page.locator(".auto-settings > summary").click();
+  const select = (name) =>
+    page.getByRole("combobox", { name, exact: true }).first();
+  await expect(select("Model")).toHaveCount(0);
+  await layout(page);
+  await button(page, "Connect Claude Code").click();
+  await button(page, "Enter key on device").click();
+  await expect(select("Effort")).toBeDisabled();
+  await select("Model").selectOption("claude-default");
+  await select("Effort").selectOption("high");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await layout(page);
+  await button(page, "Disconnect Claude Code").click();
+  await button(page, "Disconnect").click();
+  await button(page, "Connect Codex").click();
+  await button(page, "Continue with ChatGPT").click();
+  await expect(select("Provider")).toHaveValue("codex");
+  await expect(select("Effort")).toBeEnabled();
+  await select("Effort").selectOption("high");
+  await page.reload();
+  await page.locator(".auto-settings > summary").click();
+  await expect(select("Effort")).toHaveValue("high");
+  expect(
+    calls.filter((c) => ["connect", "disconnect"].includes(c.action)),
+  ).toEqual([
+    { action: "connect", provider: "claude" },
+    { action: "disconnect", provider: "claude" },
+    { action: "connect", provider: "codex" },
+  ]);
 });

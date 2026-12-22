@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { Alert, Busy, Input, Modal } from "./parts";
 import { Button } from "./ui";
-import { hosted, useAction } from "./api";
+import { api, hosted, useAction } from "./api";
 import {
   auto,
   defaults,
@@ -21,6 +21,29 @@ export function useCatalog() {
     () => sessionStorage.getItem("auto.export") !== "off",
   );
   const { perform, error, busy } = useAction();
+  const [pending, wait] = useState("");
+  const connect = (provider: string, action: string) =>
+    perform(async () => {
+      wait(action === "connect" ? provider : "");
+      try {
+        const result = await api<{ changed: boolean }>("connection", {
+          provider,
+          action,
+        });
+        if (!result.changed) return;
+        wait("");
+        const next = await auto<Catalog>("capabilities", { refresh: true });
+        set(next);
+        if (action === "connect")
+          choose((old) => ({ ...old, ...defaults, provider }));
+        else
+          choose((old) =>
+            old.provider === provider ? { ...old, ...defaults } : old,
+          );
+      } finally {
+        wait("");
+      }
+    });
   const refresh = (force = true, waitForRunner = false) =>
     perform(async () => {
       let result = await auto<Catalog>("capabilities", { refresh: force });
@@ -59,6 +82,8 @@ export function useCatalog() {
   };
   return {
     catalog,
+    pending,
+    connect,
     settings,
     choose,
     refresh,
@@ -98,8 +123,12 @@ function Connection({
           >
             <option value="auto">Auto</option>
             {catalog.providers.map((p) => (
-              <option key={p.provider} value={p.provider}>
-                {name(p.provider)} · {name(p.state)}
+              <option
+                key={p.provider}
+                value={p.provider}
+                disabled={p.local === "connect"}
+              >
+                {name(p.provider)}
               </option>
             ))}
             {value.provider !== "auto" && !provider && (
@@ -110,6 +139,7 @@ function Connection({
         <label>
           Model
           <select
+            disabled={!provider?.models.length}
             value={value.model}
             onChange={(e) =>
               reset({ ...value, model: e.target.value, effort: "auto" })
@@ -129,6 +159,7 @@ function Connection({
         <label>
           Effort
           <select
+            disabled={!efforts.length && value.effort === "auto"}
             value={value.effort}
             onChange={(e) => {
               notify("");
@@ -148,17 +179,96 @@ function Connection({
         </label>
       </div>
       <span role="status">{message}</span>
-      <p className="dim">
-        {provider &&
-          [provider.connection, provider.version, model?.id, provider.reason]
-            .filter(Boolean)
-            .join(" · ")}
-      </p>
-      <p className="dim">
-        {efforts.length
-          ? "Higher effort can take longer and use more of your allowance."
-          : "This selection has no verified effort override."}
-      </p>
+      {provider?.reason && (
+        <p className="dim">
+          {provider.local === "connect"
+            ? "Connect " + name(provider.provider) + " to use this selection."
+            : provider.reason}
+        </p>
+      )}
+      {!!provider?.models.length && !efforts.length && (
+        <p className="dim">
+          {model
+            ? "No verified effort options for this model."
+            : "Choose a model to see effort options."}
+        </p>
+      )}
+    </>
+  );
+}
+
+function Accounts({ options }: { options: ReturnType<typeof useCatalog> }) {
+  const { catalog, busy, pending, connect } = options;
+  const [selected, select] = useState("");
+  const account = catalog?.providers.find((p) => p.provider === selected);
+  const disconnect = account?.local === "disconnect";
+  const claude = selected === "claude";
+  return (
+    <>
+      <div className="agent-accounts">
+        {catalog?.providers.map(
+          (p) =>
+            p.local && (
+              <Button
+                key={p.provider}
+                type="button"
+                variant={p.local === "connect" ? "outline" : "ghost"}
+                disabled={busy}
+                onClick={() => select(p.provider)}
+              >
+                {name(p.local)} {name(p.provider)}
+              </Button>
+            ),
+        )}
+      </div>
+      {pending && (
+        <p role="status">
+          {pending === "codex"
+            ? "Finish signing in with ChatGPT in your browser."
+            : "Enter your API key in the Bisim desktop window."}
+        </p>
+      )}
+      {account?.local && (
+        <Modal
+          title={name(account.local) + " " + name(selected)}
+          close={() => select("")}
+          description={
+            disconnect
+              ? "Disconnect from this viewer? Running jobs may continue and incur charges."
+              : claude
+                ? "Use an Anthropic API key for this viewer session. API usage is billed separately from Claude subscriptions."
+                : "Sign in with ChatGPT in your browser. Bisim uses a separate Codex login for this viewer session."
+          }
+        >
+          <div className="repo-actions">
+            {claude && !disconnect && (
+              <Button variant="ghost" asChild>
+                <a
+                  href="https://platform.claude.com/settings/keys"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Get API key
+                </a>
+              </Button>
+            )}
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                select("");
+                void connect(selected, account.local!);
+              }}
+            >
+              {disconnect
+                ? "Disconnect"
+                : claude
+                  ? "Enter key on device"
+                  : "Continue with ChatGPT"}
+            </Button>
+          </div>
+        </Modal>
+      )}
     </>
   );
 }
@@ -188,7 +298,7 @@ function Pair({
         <ul>
           {devices.map((d) => (
             <li key={d.id}>
-              {d.kind} runner �{d.id.slice(-6)}
+              {d.kind} runner ending {d.id.slice(-6)}
               {d.paired ? "" : " (waiting for pairing)"}{" "}
               <Button
                 variant="ghost"
@@ -305,6 +415,10 @@ export function AgentSettings({
     save,
   } = options;
   const summary = [...new Set(plan.map((p) => p.summary))];
+  const setup =
+    !hosted &&
+    catalog?.providers.some((p) => p.local) &&
+    !catalog.providers.some((p) => p.models.length);
   const missing = available && plan.some((p) => !p.valid);
   const bill = [
     ...new Set(plan.map((p) => p.provider?.billing).filter(Boolean)),
@@ -329,93 +443,123 @@ export function AgentSettings({
             <summary>
               Agent settings{" "}
               <span className="dim">
-                {summary.length === 1 ? summary[0] : "Per role"}
+                {setup
+                  ? "Connect an account"
+                  : summary.length === 1
+                    ? summary[0]
+                    : "Per role"}
               </span>
             </summary>
-            <Connection
-              catalog={catalog}
-              value={settings}
-              change={(next) => choose({ ...settings, ...next })}
-            />
-            <details>
-              <summary>Advanced · Settings by role</summary>
-              {roles.map((role, i) => {
-                const override = settings.roles?.[role];
-                const assign = (value?: typeof defaults) =>
-                  choose({
-                    ...settings,
-                    roles: { ...settings.roles, [role]: value },
-                  });
-                return (
-                  <fieldset key={role}>
-                    <legend>{name(role)}</legend>
-                    <p>{plan[i].summary}</p>
-                    <label className="repo-check">
-                      <input
-                        type="checkbox"
-                        checked={!!override}
-                        onChange={(e) =>
-                          assign(
-                            e.target.checked
-                              ? {
-                                  provider: settings.provider,
-                                  model: settings.model,
-                                  effort: settings.effort,
-                                }
-                              : undefined,
-                          )
-                        }
-                      />
-                      Override for {role}
-                    </label>
-                    {override && (
-                      <Connection
-                        value={override}
-                        change={assign}
-                        catalog={catalog}
-                      />
-                    )}
-                  </fieldset>
-                );
-              })}
-              <p className="dim">Repairs use the author settings.</p>
-            </details>
-            <label className="repo-check">
-              <input
-                type="checkbox"
-                checked={grant.export}
-                onChange={(e) => save(e.target.checked)}
-              />
-              Export privately after verification
-            </label>
-            <div className="repo-line">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  choose(defaults);
-                  save(true);
-                }}
-              >
-                Restore defaults
-              </Button>
+            {!hosted && <Accounts options={options} />}
+            {setup ? (
+              catalog.providers.map(
+                (p) =>
+                  p.state !== "setup" && (
+                    <p className="dim" key={p.provider}>
+                      {p.reason}
+                    </p>
+                  ),
+              )
+            ) : (
+              <>
+                <Connection
+                  catalog={catalog}
+                  value={settings}
+                  change={(next) => choose({ ...settings, ...next })}
+                />
+                <details>
+                  <summary>Advanced · Settings by role</summary>
+                  {roles.map((role, i) => {
+                    const override = settings.roles?.[role];
+                    const assign = (value?: typeof defaults) =>
+                      choose({
+                        ...settings,
+                        roles: { ...settings.roles, [role]: value },
+                      });
+                    return (
+                      <fieldset key={role}>
+                        <legend>{name(role)}</legend>
+                        <p>{plan[i].summary}</p>
+                        <label className="repo-check">
+                          <input
+                            type="checkbox"
+                            checked={!!override}
+                            onChange={(e) =>
+                              assign(
+                                e.target.checked
+                                  ? {
+                                      provider: settings.provider,
+                                      model: settings.model,
+                                      effort: settings.effort,
+                                    }
+                                  : undefined,
+                              )
+                            }
+                          />
+                          Override for {role}
+                        </label>
+                        {override && (
+                          <Connection
+                            value={override}
+                            change={assign}
+                            catalog={catalog}
+                          />
+                        )}
+                      </fieldset>
+                    );
+                  })}
+                  <p className="dim">Repairs use the author settings.</p>
+                </details>
+                <label className="repo-check">
+                  <input
+                    type="checkbox"
+                    checked={grant.export}
+                    onChange={(e) => save(e.target.checked)}
+                  />
+                  Export privately after verification
+                </label>
+                <div className="repo-line">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      choose(defaults);
+                      save(true);
+                    }}
+                  >
+                    Restore defaults
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => refresh()}
+                  >
+                    <RefreshCw />
+                    Refresh connections
+                  </Button>
+                </div>
+              </>
+            )}
+            {setup && catalog.providers.some((p) => p.state !== "setup") && (
               <Button
                 type="button"
                 variant="ghost"
                 disabled={busy}
                 onClick={() => refresh()}
               >
-                <RefreshCw />
-                Refresh connections
+                <RefreshCw /> Refresh connections
               </Button>
-            </div>
+            )}
             <p className="dim" role="status">
-              {busy
-                ? "Refreshing"
-                : catalog.refreshed_at
-                  ? "Updated " +
-                    new Date(catalog.refreshed_at * 1000).toLocaleString()
-                  : "No refresh recorded"}
+              {options.pending || (setup && !busy)
+                ? ""
+                : busy
+                  ? "Refreshing"
+                  : catalog.refreshed_at
+                    ? "Updated " +
+                      new Date(catalog.refreshed_at * 1000).toLocaleString()
+                    : "No refresh recorded"}
             </p>
           </details>
           {hosted && <Pair refresh={refresh} online={catalog.online} />}
@@ -438,7 +582,11 @@ export function AgentSettings({
                     ? "Pair or reconnect the runner, then refresh connections. Your draft stays in this tab."
                     : !catalog.enabled
                       ? "Autonomous starts are disabled on this runner."
-                      : "Connect an authorized agent on your runner and refresh connections."}
+                      : !hosted && catalog.providers.some((p) => p.local)
+                        ? setup
+                          ? "Connect an account to migrate."
+                          : "Set up the isolated worker to migrate."
+                        : "Connect an authorized agent on your runner and refresh connections."}
                 </p>
                 {hosted && !catalog.online ? (
                   <p>

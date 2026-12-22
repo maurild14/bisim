@@ -35,7 +35,7 @@ export async function api<T>(op: string, data: unknown = {}): Promise<T> {
       credentials: "omit",
       // The native picker can stay open until the user makes a choice.
       signal:
-        op === "folder" || op === "repo"
+        op === "folder" || op === "repo" || op === "connection"
           ? undefined
           : AbortSignal.timeout(55000),
     });

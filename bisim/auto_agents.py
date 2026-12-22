@@ -70,12 +70,15 @@ def capabilities(refresh=False):
         rows.append(row)
         if not adapter.configured():
             continue
-        if not worker:
+        if not worker and providers.local_accounts.get() is None:
             row.update(state="restricted", reason=rooms.UNAVAILABLE)
             continue
         try:
             with tempfile.TemporaryDirectory() as folder:
                 binding.append(_inspect(provider, Path(folder).resolve(), row))
+                if not worker:
+                    # Local users can prepare preferences before provisioning Docker.
+                    row.update(state="restricted", reason=rooms.UNAVAILABLE)
         except AgentError as error:
             row.update(state="restricted", reason=str(error), models=[])
         except ERRORS:

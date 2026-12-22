@@ -17,12 +17,21 @@ import sys
 import tempfile
 import threading
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlencode
 
 from . import repo_codex, session
 from .auto_agents_workspace import AgentError, check
+
+# Only authenticated local viewer requests bind these. Never mutate the process environment.
+local_accounts = ContextVar("local_accounts", default=None)
+
+
+def _credential(name):
+    return (local_accounts.get() or {}).get(name) or os.getenv(name)
+
 
 UNKNOWN = "unknown"
 CHANGED = "The observed agent settings differ from the authorized selection."
@@ -448,7 +457,7 @@ class Codex(Adapter):
     SENT = frozenset({"item.started", "item.updated", "item.completed", "turn.completed"})
 
     def configured(self):
-        return bool(os.getenv("BISIM_AGENT_CODEX_HOME"))
+        return bool(_credential("BISIM_AGENT_CODEX_HOME"))
 
     def describe(self):
         return {
@@ -463,7 +472,8 @@ class Codex(Adapter):
         }
 
     def home(self):
-        home = Path(os.environ.get("BISIM_AGENT_CODEX_HOME", ""))
+        local = (local_accounts.get() or {}).get("BISIM_AGENT_CODEX_HOME")
+        home = local.path if local else Path(os.getenv("BISIM_AGENT_CODEX_HOME", ""))
         check(
             home.is_absolute()
             and home.is_dir()
@@ -599,7 +609,7 @@ class Claude(Adapter):
     SENT = frozenset({"assistant", "user", "result", "stream_event"})
 
     def mode(self):
-        key = os.getenv("BISIM_AGENT_CLAUDE_KEY")
+        key = _credential("BISIM_AGENT_CLAUDE_KEY")
         token = os.getenv("BISIM_AGENT_CLAUDE_TOKEN")
         check(
             not (key and token),
@@ -608,7 +618,7 @@ class Claude(Adapter):
         return "subscription" if token else "api"
 
     def configured(self):
-        return bool(os.getenv("BISIM_AGENT_CLAUDE_KEY") or os.getenv("BISIM_AGENT_CLAUDE_TOKEN"))
+        return bool(_credential("BISIM_AGENT_CLAUDE_KEY") or os.getenv("BISIM_AGENT_CLAUDE_TOKEN"))
 
     def describe(self):
         subscription = bool(os.getenv("BISIM_AGENT_CLAUDE_TOKEN"))
@@ -639,7 +649,7 @@ class Claude(Adapter):
             env["CLAUDE_CODE_OAUTH_TOKEN"] = os.environ["BISIM_AGENT_CLAUDE_TOKEN"]
             env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
         else:
-            env["ANTHROPIC_API_KEY"] = os.environ["BISIM_AGENT_CLAUDE_KEY"]
+            env["ANTHROPIC_API_KEY"] = _credential("BISIM_AGENT_CLAUDE_KEY")
         return env
 
     def catalog(self, credential, subscription):

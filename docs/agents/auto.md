@@ -2,6 +2,14 @@
 
 The [automatic path](../product/autonomous-migration-prd.md) uses [one resolver](../../bisim/auto_agents.py) for the viewer, CLI and worker. The [manual connection](connection.md) and the low-effort 0.6 text author retain their existing grants. A ready connection only establishes that the runner can discover an authorized client and a compatible local Docker engine. It does not establish that a particular repository can run or that the provider will accept a request.
 
+## Connect from the local viewer
+
+Open **Agent settings** in `bisim repo view` on a trusted desktop with the official clients installed. Choose **Connect Codex** to sign in with ChatGPT through the [native CLI](https://developers.openai.com/codex/auth/). Choose **Connect Claude Code** to enter an [Anthropic API key](https://platform.claude.com/settings/keys) in a masked desktop prompt (requires Python Tk). API charges are separate from Claude subscriptions. The viewer follows [Anthropic's integration rules](https://code.claude.com/docs/en/legal-and-compliance).
+
+Choose a model to see its supported effort levels. Preferences survive reload in this tab. Discovery does not start a model turn. You can prepare settings before Docker is ready. Migrations still require the isolated worker below.
+
+The local server keeps the Claude key in memory and gives Codex a private temporary login directory. The browser sends only an action and provider to the local connection endpoint. **Disconnect** releases that viewer's connection for future work. Active jobs retain their original access. Stop the viewer process when finished. Closing a tab alone does not stop it. After an abnormal exit a temporary login directory may remain. Revoke credentials with the provider if necessary. Hosted viewers and operator-managed connections use runner provisioning below.
+
 ## Provision a private runner
 
 1. Use one trusted OS account per runner owner. Install the official client outside the projects and use a trusted, absolute executable search path. Keep unrelated MCP servers, skills, plugins and hooks out of the runner account, including managed policy. Do not let a server choose environment variables, commands or local directories. Remote production operation requires independent review.
