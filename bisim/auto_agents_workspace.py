@@ -172,6 +172,25 @@ def _markers():
 NOTES = (".md", ".txt")
 
 
+def screen_codex_instructions(home):
+    # Codex can include its global instructions even with --ignore-user-config.
+    # Screen in place and never copy rejected profile lines into diagnostics.
+    message = "Review your global Codex instructions for private data before starting."
+    for name in ("AGENTS.override.md", "AGENTS.md"):
+        path = home / name
+        if not path.exists():
+            continue
+        info = path.lstat()
+        check(
+            stat.S_ISREG(info.st_mode) and not inventory._link(info) and info.st_size <= LIMIT,
+            message,
+        )
+        text = path.read_text(encoding="utf8")
+        check(
+            not re.search(DENY, text) and not any(m in text.casefold() for m in _markers()), message
+        )
+
+
 def _note_refusal(name, line):
     """Runner-local diagnostic for the owner: the refused line, never reported or sent."""
     folder = Path(os.getenv("BISIM_AGENT_STATE") or Path.home() / ".bisim" / "agent-attempts")

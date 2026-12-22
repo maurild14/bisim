@@ -52,6 +52,7 @@ async function fixture(
   page,
   {
     setup = false,
+    local = false,
     hosted = false,
     offline = false,
     loseAck = false,
@@ -94,9 +95,12 @@ async function fixture(
     enabled: true,
     languages: ["python", "javascript", "cpp", "csharp"],
   };
-  if (setup)
-    for (const p of catalog.providers)
-      Object.assign(p, { state: "setup", local: "connect", models: [] });
+  if (setup || local)
+    for (const p of catalog.providers) {
+      p.connection = "local";
+      p.local = setup ? "connect" : "disconnect";
+      if (setup) Object.assign(p, { state: "setup", models: [] });
+    }
   const calls = [];
   let waitingForHeartbeat = false;
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -105,18 +109,26 @@ async function fixture(
       path = new URL(request.url()).pathname;
     if (path === "/api/repo" && !hosted)
       return route.fulfill({ json: { ids: [], handle: "private-handle" } });
-    if (path === "/api/connection" && setup && !hosted) {
+    if (path === "/api/connection" && (setup || local) && !hosted) {
       const body = request.postDataJSON();
       calls.push(body);
       const row = catalog.providers.find((p) => p.provider === body.provider);
-      if (body.action === "connect") {
-        Object.assign(row, provider(body.provider), { local: "disconnect" });
+      if (body.action !== "disconnect") {
+        Object.assign(row, provider(body.provider), {
+          local: "disconnect",
+          connection: body.action === "api" ? "api" : "local",
+        });
         if (row.provider === "claude") {
           row.models[0].is_default = false;
           row.models[0].label = "Claude Sonnet";
         }
       } else
-        Object.assign(row, { state: "setup", local: "connect", models: [] });
+        Object.assign(row, {
+          state: "setup",
+          local: "enable",
+          connection: "local",
+          models: [],
+        });
       return route.fulfill({ json: { changed: true } });
     }
     if (path === "/api/auto") {
@@ -499,8 +511,8 @@ test("Local accounts expose verified choices without sending credentials", async
     page.getByRole("combobox", { name, exact: true }).first();
   await expect(select("Model")).toHaveCount(0);
   await layout(page);
-  await button(page, "Connect Claude Code").click();
-  await button(page, "Enter key on device").click();
+  await button(page, "Sign in to Claude Code").click();
+  await expect(page.getByText("Using your Claude subscription")).toBeVisible();
   await expect(select("Effort")).toBeDisabled();
   await select("Model").selectOption("claude-default");
   await select("Effort").selectOption("high");
@@ -508,8 +520,10 @@ test("Local accounts expose verified choices without sending credentials", async
   await layout(page);
   await button(page, "Disconnect Claude Code").click();
   await button(page, "Disconnect").click();
-  await button(page, "Connect Codex").click();
-  await button(page, "Continue with ChatGPT").click();
+  await button(page, "Enable Claude Code").click();
+  await expect(page.getByText("Using your Claude subscription")).toBeVisible();
+  await button(page, "Sign in to Codex").click();
+  await expect(page.getByText("Using your ChatGPT subscription")).toBeVisible();
   await expect(select("Provider")).toHaveValue("codex");
   await expect(select("Effort")).toBeEnabled();
   await select("Effort").selectOption("high");
@@ -517,10 +531,53 @@ test("Local accounts expose verified choices without sending credentials", async
   await page.locator(".auto-settings > summary").click();
   await expect(select("Effort")).toHaveValue("high");
   expect(
-    calls.filter((c) => ["connect", "disconnect"].includes(c.action)),
+    calls.filter((c) =>
+      ["connect", "disconnect", "enable", "api"].includes(c.action),
+    ),
   ).toEqual([
     { action: "connect", provider: "claude" },
     { action: "disconnect", provider: "claude" },
+    { action: "enable", provider: "claude" },
     { action: "connect", provider: "codex" },
+  ]);
+});
+
+test("Local subscriptions work before provisioning a worker and API billing requires consent", async ({
+  page,
+}) => {
+  const { calls, catalog } = await fixture(page, { local: true });
+  await fill(page);
+  for (const p of catalog.providers) {
+    p.state = "restricted";
+    p.reason =
+      "Connect a local isolated Docker worker with a pinned Python image.";
+  }
+  await page.locator(".auto-settings > summary").click();
+  await button(page, "Refresh connections").click();
+  await expect(button(page, "Inspect repository")).toBeVisible();
+  await expect(page.getByText("Connected", { exact: true })).toHaveCount(2);
+  await expect(page.getByText("Using your ChatGPT subscription")).toBeVisible();
+  await page
+    .getByRole("combobox", { name: "Provider", exact: true })
+    .selectOption("claude");
+  await page
+    .getByRole("combobox", { name: "Model", exact: true })
+    .selectOption("claude-default");
+  await page
+    .getByRole("combobox", { name: "Effort", exact: true })
+    .selectOption("high");
+  await expect(page.getByText("Using your Claude subscription")).toBeVisible();
+  await expect(button(page, "Use an Anthropic API key")).toBeHidden();
+  await layout(page);
+  await page.getByText(/Advanced/).click();
+  await button(page, "Use an Anthropic API key").click();
+  await expect(page.getByRole("dialog")).toContainText("billed separately");
+  expect(calls.filter((c) => c.provider)).toEqual([]);
+  await button(page, "Enter key on device").click();
+  await expect(
+    page.getByText("Using the Anthropic API. Billed separately."),
+  ).toBeVisible();
+  expect(calls.filter((c) => c.provider)).toEqual([
+    { provider: "claude", action: "api" },
   ]);
 });

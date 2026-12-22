@@ -3,7 +3,7 @@ import { api } from "./api";
 export const roles = ["analyst", "author", "reviewer"] as const;
 export type Role = (typeof roles)[number];
 type Provider = {
-  local?: "connect" | "disconnect";
+  local?: "connect" | "disconnect" | "enable";
   provider: string;
   state: string;
   reason: string;
@@ -79,18 +79,22 @@ export function resolve(catalog: Catalog, choice: Choice) {
     choice.model === "auto" ? m.is_default : m.id === choice.model,
   );
   const efforts = model?.efforts ?? [];
-  const valid =
-    provider?.state === "ready" &&
+  const supported =
+    !!provider &&
     ((choice.model === "auto" && provider.provider === "claude") || !!model) &&
     (choice.effort === "auto" || efforts.includes(choice.effort));
+  const valid = supported && provider.state === "ready";
   const summary =
-    valid || (provider && model && provider.state === "restricted")
+    supported &&
+    (valid || (provider.state === "restricted" && provider.models.length))
       ? [
           name(provider.provider),
           model?.label || "Default model",
           choice.effort === "auto"
-            ? model?.default_effort || "Default effort"
-            : choice.effort,
+            ? model?.default_effort
+              ? name(model.default_effort)
+              : "Default effort"
+            : name(choice.effort),
         ].join(" · ")
       : "Setup needed";
   return { provider, model, efforts, valid, summary };

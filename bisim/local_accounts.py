@@ -1,14 +1,15 @@
 """Session-only connections for the authenticated loopback repository viewer."""
 
+import hmac
 import os
 import re
+import secrets
 import subprocess
 import tempfile
 import threading
-import weakref
+from contextvars import ContextVar
 from pathlib import Path
 
-from . import auto_providers as providers
 from . import session
 from .auto_agents_workspace import AgentError, check
 
@@ -37,17 +38,53 @@ def ask_key():
         raise AgentError("Open Bisim on a desktop with Tk installed.") from None
 
 
-def login(binary, home):
-    env = providers._base_environment(home)
-    env["CODEX_HOME"] = str(home)
-    for key in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):
-        if key in os.environ:
-            env[key] = os.environ[key]
+# A snapshot belongs to one authenticated viewer request and its background job.
+# Absent outside the local viewer, including managed, relay and CLI jobs.
+_current = ContextVar("viewer_accounts", default=None)
+
+
+def binding(signature):
+    # Keep account fingerprints unlinkable across viewer launches and out of public reports.
+    return hmac.digest(_current.get()["salt"], signature.encode(), "sha256").hex()
+
+
+def managed(provider):
+    return bool(
+        os.getenv(NAMES[provider])
+        or (provider == "claude" and os.getenv("BISIM_AGENT_CLAUDE_TOKEN"))
+    )
+
+
+def selection(provider):
+    values = _current.get()
+    if values is None or managed(provider):
+        return None
+    return values.get(provider, "local")
+
+
+def native(provider):
+    return selection(provider) == "local"
+
+
+def api_key():
+    return (_current.get() or {}).get("key") or os.getenv(NAMES["claude"])
+
+
+def profile(provider):
+    variable = "CODEX_HOME" if provider == "codex" else "CLAUDE_CONFIG_DIR"
+    path = Path(os.getenv(variable) or Path.home() / ("." + provider))
+    check(path.is_absolute(), "Use an absolute client profile directory.")
+    return path.resolve()
+
+
+def login(provider, binary, directory):
+    # Only the official client handles browser authentication and session storage.
+    command = ["login"] if provider == "codex" else ["auth", "login", "--claudeai"]
     try:
         subprocess.run(
-            [binary, "login"],
-            cwd=home,
-            env=env,
+            [binary, *command],
+            cwd=directory,
+            env=session.provider_env(),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -55,29 +92,13 @@ def login(binary, home):
             timeout=180,
         )
     except (OSError, subprocess.SubprocessError):
-        raise AgentError("ChatGPT sign-in did not finish. Try again.") from None
-
-
-class LoginHome:
-    """Retain the directory until all authorized job snapshots release it."""
-
-    def __init__(self, binary):
-        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
-        self.path = Path(folder.name).resolve()
-        cleanup = weakref.finalize(self, folder.cleanup)
-        try:
-            login(binary, self.path)
-        except Exception:
-            cleanup()
-            raise
+        raise AgentError("Sign-in did not finish. Sign in through the CLI and refresh.") from None
 
 
 class Accounts:
-    """One viewer owns its credentials. Jobs inherit a snapshot, never a new login."""
-
     def __init__(self):
         self.lock = threading.Lock()
-        self.values = {}
+        self.values = {"salt": secrets.token_bytes(32)}
         self.closed = False
 
     def close(self):
@@ -85,42 +106,38 @@ class Accounts:
         self.values = {}
 
     def request(self, repository, data):
-        values = self.values.copy()
-        token = providers.local_accounts.set(values)
+        check(not self.closed, "Viewer closed.")
+        token = _current.set(self.values)
         try:
             result = repository.automatic(data)
             if data.get("action") == "capabilities":
                 for row in result["providers"]:
-                    provider = row["provider"]
-                    if NAMES[provider] in values:
-                        row["local"] = "disconnect"
-                    elif row["state"] == "setup":
-                        row["local"] = "connect"
+                    row.pop("_binding", None)
+                    mode = selection(row["provider"])
+                    if mode == "off":
+                        row.update(local="enable", connection="local", reason="")
+                    elif mode:
+                        row["local"] = "disconnect" if mode == "api" or row["models"] else "connect"
             return result
         finally:
-            providers.local_accounts.reset(token)
+            _current.reset(token)
 
     def change(self, data):
         check(set(data) == {"provider", "action"}, "Invalid connection request.")
         provider, action = data["provider"], data["action"]
-        check(provider in NAMES and action in ("connect", "disconnect"), "Invalid connection.")
+        check(provider in NAMES and not managed(provider), "Refresh connections.")
+        check(
+            action in ("connect", "disconnect", "enable")
+            or (action == "api" and provider == "claude"),
+            "Invalid connection.",
+        )
         check(self.lock.acquire(blocking=False), "Finish the open connection first.")
         try:
             check(not self.closed, "Viewer closed.")
-            name = NAMES[provider]
-            if action == "disconnect":
-                check(name in self.values, "Refresh connections.")
-                self.values = {k: v for k, v in self.values.items() if k != name}
-                return {"changed": True}
-            check(
-                name not in self.values and not providers.adapter(provider).configured(),
-                "Refresh connections.",
-            )
-            binary = session._executable(provider, Path.cwd().resolve())
-            check(binary, "Install the official agent client on this device.")
-            if provider == "codex":
-                value = LoginHome(binary)
-            else:
+            values = self.values.copy()
+            if provider == "claude":
+                values.pop("key", None)
+            if action == "api":
                 value = ask_key()
                 if not value:
                     return {"changed": False}
@@ -129,8 +146,19 @@ class Accounts:
                     re.fullmatch(r"sk-ant-api[A-Za-z0-9_-]{20,500}", value),
                     "Enter an Anthropic API key from Claude Console.",
                 )
+                values["key"] = value
+                values[provider] = "api"
+            elif action == "disconnect":
+                values[provider] = "off"
+            else:
+                if action == "connect":
+                    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+                        binary = session._executable(provider, Path.cwd().resolve())
+                        check(binary, "Install the official agent client on this device.")
+                        login(provider, binary, Path(folder).resolve())
+                values[provider] = "local"
             check(not self.closed, "Viewer closed.")
-            self.values = {**self.values, name: value}
+            self.values = values
             return {"changed": True}
         finally:
             self.lock.release()

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { RefreshCw } from "lucide-react";
+import { Check, RefreshCw } from "lucide-react";
 import { Alert, Busy, Input, Modal } from "./parts";
 import { Button } from "./ui";
 import { api, hosted, useAction } from "./api";
@@ -22,9 +22,12 @@ export function useCatalog() {
   );
   const { perform, error, busy } = useAction();
   const [pending, wait] = useState("");
-  const connect = (provider: string, action: string) =>
+  const connect = (
+    provider: string,
+    action: "connect" | "enable" | "disconnect" | "api",
+  ) =>
     perform(async () => {
-      wait(action === "connect" ? provider : "");
+      wait(action === "connect" ? provider : action === "api" ? "api" : "");
       try {
         const result = await api<{ changed: boolean }>("connection", {
           provider,
@@ -34,7 +37,7 @@ export function useCatalog() {
         wait("");
         const next = await auto<Catalog>("capabilities", { refresh: true });
         set(next);
-        if (action === "connect")
+        if (action !== "disconnect")
           choose((old) => ({ ...old, ...defaults, provider }));
         else
           choose((old) =>
@@ -126,7 +129,7 @@ function Connection({
               <option
                 key={p.provider}
                 value={p.provider}
-                disabled={p.local === "connect"}
+                disabled={p.local === "connect" || p.local === "enable"}
               >
                 {name(p.provider)}
               </option>
@@ -179,12 +182,17 @@ function Connection({
         </label>
       </div>
       <span role="status">{message}</span>
-      {provider?.reason && (
+      {provider?.local === "disconnect" && !!provider.models.length && (
         <p className="dim">
-          {provider.local === "connect"
-            ? "Connect " + name(provider.provider) + " to use this selection."
-            : provider.reason}
+          {provider.connection === "api"
+            ? "Using the Anthropic API. Billed separately."
+            : provider.provider === "codex"
+              ? "Using your ChatGPT subscription. Global Codex instructions may apply."
+              : "Using your Claude subscription"}
         </p>
+      )}
+      {!provider?.local && provider?.reason && (
+        <p className="dim">{provider.reason}</p>
       )}
       {!!provider?.models.length && !efforts.length && (
         <p className="dim">
@@ -197,79 +205,125 @@ function Connection({
   );
 }
 
-function Accounts({ options }: { options: ReturnType<typeof useCatalog> }) {
+type LocalOptions = { options: ReturnType<typeof useCatalog> };
+
+function Accounts({ options }: LocalOptions) {
   const { catalog, busy, pending, connect } = options;
-  const [selected, select] = useState("");
-  const account = catalog?.providers.find((p) => p.provider === selected);
-  const disconnect = account?.local === "disconnect";
-  const claude = selected === "claude";
+  const [disconnect, select] = useState("");
   return (
     <>
       <div className="agent-accounts">
-        {catalog?.providers.map(
-          (p) =>
-            p.local && (
+        {catalog?.providers.map(({ provider, local, reason, models }) => {
+          if (!local) return null;
+          const label = local === "connect" ? "Sign in" : name(local);
+          return (
+            <div key={provider} className="agent-account">
+              <div>
+                {name(provider)}
+                {local === "disconnect" && !!models.length && (
+                  <span className="dim">
+                    <Check aria-hidden size={16} /> Connected
+                  </span>
+                )}
+                {local !== "enable" && !models.length && reason && (
+                  <p className="dim">{reason}</p>
+                )}
+              </div>
               <Button
-                key={p.provider}
                 type="button"
-                variant={p.local === "connect" ? "outline" : "ghost"}
+                variant={local === "disconnect" ? "ghost" : "outline"}
                 disabled={busy}
-                onClick={() => select(p.provider)}
+                aria-label={
+                  label + (local === "connect" ? " to " : " ") + name(provider)
+                }
+                onClick={() =>
+                  local === "disconnect"
+                    ? select(provider)
+                    : connect(provider, local)
+                }
               >
-                {name(p.local)} {name(p.provider)}
+                {label}
               </Button>
-            ),
-        )}
+            </div>
+          );
+        })}
       </div>
       {pending && (
         <p role="status">
-          {pending === "codex"
-            ? "Finish signing in with ChatGPT in your browser."
-            : "Enter your API key in the Bisim desktop window."}
+          {pending === "api"
+            ? "Enter your API key in the Bisim desktop window."
+            : "Finish signing in with " + name(pending) + " on this device."}
         </p>
       )}
-      {account?.local && (
+      {disconnect && (
         <Modal
-          title={name(account.local) + " " + name(selected)}
+          title={"Disconnect " + name(disconnect) + "?"}
           close={() => select("")}
-          description={
-            disconnect
-              ? "Disconnect from this viewer? Running jobs may continue and incur charges."
-              : claude
-                ? "Use an Anthropic API key for this viewer session. API usage is billed separately from Claude subscriptions."
-                : "Sign in with ChatGPT in your browser. Bisim uses a separate Codex login for this viewer session."
-          }
+          description="This only disconnects the account from this viewer. Running jobs may continue and incur charges."
         >
           <div className="repo-actions">
-            {claude && !disconnect && (
-              <Button variant="ghost" asChild>
-                <a
-                  href="https://platform.claude.com/settings/keys"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  Get API key
-                </a>
-              </Button>
-            )}
+            <Button type="button" variant="outline" onClick={() => select("")}>
+              Cancel
+            </Button>
             <Button
               type="button"
               disabled={busy}
               onClick={() => {
                 select("");
-                void connect(selected, account.local!);
+                void connect(disconnect, "disconnect");
               }}
             >
-              {disconnect
-                ? "Disconnect"
-                : claude
-                  ? "Enter key on device"
-                  : "Continue with ChatGPT"}
+              Disconnect
             </Button>
           </div>
         </Modal>
       )}
     </>
+  );
+}
+
+function ClaudeApi({ options }: LocalOptions) {
+  const [open, show] = useState(false);
+  return (
+    <div className="repo-actions">
+      <Button
+        type="button"
+        variant="outline"
+        disabled={options.busy}
+        onClick={() => show(true)}
+      >
+        Use an Anthropic API key
+      </Button>
+      {open && (
+        <Modal
+          title="Use the Anthropic API?"
+          close={() => show(false)}
+          description="Claude Code will use this key for the viewer session. API usage is billed separately from your Claude subscription."
+        >
+          <div className="repo-actions">
+            <Button variant="ghost" asChild>
+              <a
+                href="https://platform.claude.com/settings/keys"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Get API key
+              </a>
+            </Button>
+            <Button
+              type="button"
+              disabled={options.busy}
+              onClick={() => {
+                show(false);
+                void options.connect("claude", "api");
+              }}
+            >
+              Enter key on device
+            </Button>
+          </div>
+        </Modal>
+      )}
+    </div>
   );
 }
 
@@ -419,6 +473,11 @@ export function AgentSettings({
     !hosted &&
     catalog?.providers.some((p) => p.local) &&
     !catalog.providers.some((p) => p.models.length);
+  const offerApi =
+    !hosted &&
+    catalog?.providers.some(
+      (p) => p.provider === "claude" && p.local && p.connection !== "api",
+    );
   const missing = available && plan.some((p) => !p.valid);
   const bill = [
     ...new Set(plan.map((p) => p.provider?.billing).filter(Boolean)),
@@ -452,13 +511,11 @@ export function AgentSettings({
             </summary>
             {!hosted && <Accounts options={options} />}
             {setup ? (
-              catalog.providers.map(
-                (p) =>
-                  p.state !== "setup" && (
-                    <p className="dim" key={p.provider}>
-                      {p.reason}
-                    </p>
-                  ),
+              offerApi && (
+                <details>
+                  <summary>Advanced</summary>
+                  <ClaudeApi options={options} />
+                </details>
               )
             ) : (
               <>
@@ -509,6 +566,7 @@ export function AgentSettings({
                     );
                   })}
                   <p className="dim">Repairs use the author settings.</p>
+                  {offerApi && <ClaudeApi options={options} />}
                 </details>
                 <label className="repo-check">
                   <input
@@ -541,7 +599,7 @@ export function AgentSettings({
                 </div>
               </>
             )}
-            {setup && catalog.providers.some((p) => p.state !== "setup") && (
+            {setup && (
               <Button
                 type="button"
                 variant="ghost"
@@ -585,7 +643,9 @@ export function AgentSettings({
                       : !hosted && catalog.providers.some((p) => p.local)
                         ? setup
                           ? "Connect an account to migrate."
-                          : "Set up the isolated worker to migrate."
+                          : catalog.providers.find((p) => p.models.length)
+                              ?.reason ||
+                            "Set up the isolated worker to migrate."
                         : "Connect an authorized agent on your runner and refresh connections."}
                 </p>
                 {hosted && !catalog.online ? (
