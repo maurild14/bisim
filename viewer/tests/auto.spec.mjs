@@ -355,7 +355,12 @@ test("Start from two fields, retain focus on refresh, recover and download verif
     state: "verified",
     revision: 4,
     download: true,
-    counts: { inputs: 83, strings: 79, assertions: 120 },
+    counts: {
+      inputs: 83,
+      strings: 79,
+      assertions: 120,
+      provenance: { upstream: 11, sealed: 72 },
+    },
     gaps: ["Standalone CLI"],
     receipt: {
       install: "Install from the archive.",
@@ -364,6 +369,7 @@ test("Start from two fields, retain focus on refresh, recover and download verif
   });
   await expect(heading(page, "Verified scope")).toBeVisible();
   await expect(page.getByText("Standalone CLI")).toBeVisible();
+  await expect(page.getByText("Provenance")).toBeVisible();
   await layout(page);
   const download = page.waitForEvent("download");
   await button(page, "Download verified scope").click();

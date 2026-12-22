@@ -151,7 +151,7 @@ export type Job = Recent & {
     profile?: string | null;
   };
   reason?: string;
-  counts?: Record<string, number>;
+  counts?: Record<string, number | Record<string, number>>;
   gaps?: string[];
   findings?: Finding[];
   receipt?: { install?: string; artifact_digest?: string; revoked?: boolean };
